@@ -296,6 +296,20 @@ async function itemPorId(itemId: number, clienteId: number): Promise<typeof plan
 }
 
 /**
+ * Passo 12 do Opus, a visão Semana: tocar num sugerido leva ao Criar já com o que a agenda disse
+ * daquele momento (o mesmo caminho de "Escrever o roteiro" em "o seu plano de hoje", agora também
+ * para um dia que não é hoje). `null` sem lançar: quem chama decide o que fazer (ignorar, por
+ * exemplo, se o item já virou roteiro entre a lista carregar e o toque).
+ */
+export async function itemPlanoPorId(itemId: number, clienteId: number): Promise<ItemPlano | null> {
+  const [linha] = await db()
+    .select()
+    .from(planoGravacoes)
+    .where(and(eq(planoGravacoes.id, itemId), eq(planoGravacoes.clienteId, clienteId)));
+  return linha ? linhaParaItem(linha) : null;
+}
+
+/**
  * Aceitar um item do plano (item 3 do `PROXIMO.md`, V9b): gera o roteiro
  * com a mesma `gerarRoteiro` do momento (`origem: "momento"`), usando os
  * campos que a pessoa confirmou na folha "Gravar agora" (que pode ter

@@ -266,27 +266,37 @@
   background: var(--cor-superficie);
 }
 
-.cabecaSemana {
+/**
+ * Passo 12: o pé de cada visão (`.pe-plano`/`.pe-semana`/`.pe-mes` do desenho). "Criar roteiro
+ * para este dia" e, só no celular, "Contar a minha agenda" (o do cabeçalho, `CabecaPlano`, já
+ * cobre do tablet para cima).
+ */
+.pePlano {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--espaco-3);
+  gap: var(--espaco-2) var(--espaco-3);
 }
 
-/* E39c, parte 1: as setas de semana e "Ver o mês" juntos, à direita do rótulo. */
-.acoesSemana {
-  display: flex;
+.botaoTexto {
+  display: inline-flex;
   align-items: center;
-  gap: var(--espaco-1);
-}
-
-.rotulo {
-  font-family: var(--fonte-mono);
-  font-size: var(--tamanho-rodape);
-  text-transform: uppercase;
-  letter-spacing: var(--espacamento-legenda);
-  color: var(--cor-texto-dica);
+  gap: var(--espaco-2);
+  min-height: var(--altura-toque);
+  padding: 0 var(--espaco-2);
+  border: 0;
+  background: transparent;
+  color: var(--cor-acao);
   font-weight: var(--peso-medio);
+  font-size: var(--tamanho-rodape);
+  font-family: var(--fonte-texto);
+  cursor: pointer;
+}
+
+@media (min-width: 768px) {
+  .soCelular {
+    display: none !important;
+  }
 }
 
 /**

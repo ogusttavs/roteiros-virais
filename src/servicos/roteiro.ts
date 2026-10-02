@@ -1914,6 +1914,111 @@ export async function mesDaAgenda(clienteId: number, anoMes: string): Promise<Di
   return dias;
 }
 
+export type ItemSemanaPlano = {
+  id: number;
+  /** Quando verdadeiro, `id` é de `planoGravacoes` (ainda sem roteiro); senão, é o roteiro mesmo. */
+  sugerido: boolean;
+  tipo: FormatoRoteiro;
+  momentoDoDia: MomentoDoDia | null;
+  /** Só em itens sugeridos, sem `momentoDoDia` guardado (ele só nasce quando o item vira roteiro,
+   * em `aceitar`): o lugar que a pessoa contou é o melhor rótulo curto que já existe. */
+  lugar: string | null;
+  titulo: string;
+  status: "gerado" | "gravado" | "postado";
+  objetivo: Objetivo;
+};
+
+export type DiaSemanaPlano = {
+  data: string;
+  diaDoMes: number;
+  diaDaSemanaCurto: string;
+  hoje: boolean;
+  passado: boolean;
+  itens: ItemSemanaPlano[];
+};
+
+/**
+ * Passo 12 do Opus, a visão Semana do planejador: os sete dias de `dataReferencia`, com todos os
+ * itens de cada um (roteiros já escritos e os ainda "sugeridos" do plano, juntos, na ordem em que
+ * entraram). Até quatro por dia e "Ver mais N" ficam com quem desenha a tela, não aqui.
+ */
+export async function semanaPlanoDaAgenda(clienteId: number, dataReferencia: string): Promise<DiaSemanaPlano[]> {
+  const hoje = hojeISO();
+  const segunda = segundaDaSemanaISO(dataReferencia);
+  const domingo = somarDiasISO(segunda, 6);
+
+  const [linhasRoteiro, linhasPlano] = await Promise.all([
+    db()
+      .select()
+      .from(roteiros)
+      .where(
+        and(
+          eq(roteiros.clienteId, clienteId),
+          gte(roteiros.data, segunda),
+          lte(roteiros.data, domingo),
+          isNull(roteiros.arquivadoEm),
+          SEM_VERSAO_MAIS_NOVA,
+        ),
+      )
+      .orderBy(roteiros.criadoEm),
+    db()
+      .select()
+      .from(planoGravacoes)
+      .where(
+        and(
+          eq(planoGravacoes.clienteId, clienteId),
+          eq(planoGravacoes.estado, "sugerido"),
+          gte(planoGravacoes.dia, segunda),
+          lte(planoGravacoes.dia, domingo),
+        ),
+      )
+      .orderBy(planoGravacoes.ordem),
+  ]);
+
+  const porDia = new Map<string, ItemSemanaPlano[]>();
+  function adicionar(data: string, item: ItemSemanaPlano) {
+    const lista = porDia.get(data);
+    if (lista) lista.push(item);
+    else porDia.set(data, [item]);
+  }
+  for (const linha of linhasRoteiro) {
+    adicionar(linha.data, {
+      id: linha.id,
+      sugerido: false,
+      tipo: linha.formato,
+      momentoDoDia: linha.momentoDoDia,
+      lugar: null,
+      titulo: corpoDoRoteiro(linha).titulo,
+      status: linha.status,
+      objetivo: linha.objetivo,
+    });
+  }
+  for (const linha of linhasPlano) {
+    adicionar(linha.dia, {
+      id: linha.id,
+      sugerido: true,
+      tipo: linha.formato,
+      momentoDoDia: null,
+      lugar: linha.lugar,
+      titulo: linha.situacao,
+      status: "gerado",
+      objetivo: linha.objetivo,
+    });
+  }
+
+  return Array.from({ length: 7 }, (_, indice) => {
+    const data = somarDiasISO(segunda, indice);
+    return {
+      data,
+      diaDoMes: Number(data.split("-")[2]),
+      diaDaSemanaCurto: DIAS_DA_SEMANA_CURTO[indice],
+      hoje: data === hoje,
+      passado: data < hoje,
+      itens: porDia.get(data) ?? [],
+    };
+  });
+}
+
 /**
  * R1, item 0c: a base da recuperação quando a tela de espera acha que a conexão caiu, mas o
  * servidor pode ter terminado de gerar mesmo assim (geração não depende da aba continuar
