@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Check, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
+import { Check, ChevronRight, Mic, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 
@@ -8,13 +8,9 @@ import { ROTULO_TEMA_CARTAO } from "@/ia/enums";
 import type { AgendaDoDia, DiaDaSemanaAgenda, ItemAgendaDoDia, ItemAtrasado } from "@/servicos/roteiro";
 import { textosCriar } from "@/textos/criar";
 import { textosHoje } from "@/textos/hoje";
-import { textosNav } from "@/textos/nav";
-import { BarraTopo } from "@/ui/componentes/BarraTopo";
+import { textosPlano } from "@/textos/plano";
 import type { EvidenciaTema } from "@/ui/componentes/TemaCartao";
-import { useConexao, useTratarFalha } from "@/ui/ConexaoContext";
-
-import { SeletorMarcaCelular, type MarcaResumo } from "../../_casca/SeletorMarcaCelular";
-import { useTrocaMarca } from "../../_casca/TrocaMarcaContext";
+import { useTratarFalha } from "@/ui/ConexaoContext";
 
 import {
   arquivarAtrasadoAction,
@@ -23,8 +19,8 @@ import {
   type RespostaAindaVale,
 } from "./agenda-acoes";
 import { FolhaMudarDia } from "./FolhaMudarDia";
-import { HojeCabecalho } from "./HojeCabecalho";
 import styles from "./HojeTela.module.css";
+import { useAbrirContarAgenda } from "./PlanejadorShell";
 
 export type AvisoBriefingAgenda = { nota: string; meta: string };
 export type ProximoMarcado = { quando: string; rotuloFormato: string };
@@ -42,16 +38,12 @@ type Props = {
   semana: DiaDaSemanaAgenda[];
   diaVisualizado: string;
   ehHoje: boolean;
-  diaVisualizadoExtenso: string;
   agenda: AgendaDoDia;
   atrasados: ItemAtrasado[];
   aindaVale: AindaValeAgenda;
   proximoMarcado: ProximoMarcado | null;
   avisoBriefing: AvisoBriefingAgenda | null;
   avisoVideoSubindo: string | null;
-  marcaAtiva: MarcaResumo;
-  marcas: MarcaResumo[];
-  nomePessoa: string;
 };
 
 /** Mesma palavra em `Criar` (dúvida 12): "o que a pessoa conta completa o rótulo", mas o rótulo em
@@ -102,16 +94,6 @@ const FORMATAR_DATA_POR_EXTENSO_MINUSCULA = new Intl.DateTimeFormat("pt-BR", {
   day: "numeric",
   month: "long",
 });
-
-/**
- * E39c, parte 1: as setas da semana somam ou subtraem 7 dias de `diaVisualizado`, sem limite
- * (não é a semana de hoje, é a mesma lógica de `mesAdjacente` em `MesTela.tsx`, cada tela com a
- * sua, nada de puxar `servicos/roteiro.ts` para um componente de cliente).
- */
-function diaAdjacente(dataISO: string, deltaDias: number): string {
-  const [ano, mes, dia] = dataISO.split("-").map(Number);
-  return new Date(Date.UTC(ano, mes - 1, dia + deltaDias, 12)).toISOString().slice(0, 10);
-}
 
 /** E39b, item (b): "Era para ontem, domingo, 6 de setembro" quando a data é a de ontem; senão, sem "ontem". */
 function eraParaTexto(dataISO: string, hoje: string): string {
@@ -341,47 +323,31 @@ function AindaValeBloco({
 }
 
 /**
- * `/hoje` vira a agenda (E39a, design v2, `Hoje.dc.html`, estados `agenda`, `agendaVazia`,
- * `agendaOutroDia`, `agendaBriefingIncompleto`). Nada se cria aqui: "Criar roteiro" sempre leva
- * para `/criar`. Os estados da E39b (ainda vale, atrasado, calendário) ficam de fora, de
- * propósito: a tela não finge tê-los.
+ * A visão Dia do planejador (passo 12 do Opus; era `/hoje` inteira na E39a/E39b, design v2,
+ * `Hoje.dc.html`, estados `agenda`, `agendaVazia`, `agendaOutroDia`, `agendaBriefingIncompleto`).
+ * Só o miolo da visão: `PlanejadorShell.tsx` é quem tem `BarraTopo` e `CabecaPlano`, uma vez só para as
+ * três visões. Nada se cria aqui: "Criar roteiro" sempre leva para `/criar`.
  */
-export function HojeTela({
+export function DiaConteudo({
   semana,
   diaVisualizado,
   ehHoje,
-  diaVisualizadoExtenso,
   agenda: agendaInicial,
   atrasados,
   aindaVale,
   proximoMarcado,
   avisoBriefing,
   avisoVideoSubindo,
-  marcaAtiva,
-  marcas,
-  nomePessoa,
 }: Props) {
   const router = useRouter();
-  const { trocando, marcaAlvo } = useTrocaMarca();
-  const { avisarFalhaDeRede } = useConexao();
+  const aoAbrirContarAgenda = useAbrirContarAgenda();
   const [ocupado, iniciarTransicao] = useTransition();
   const [acao, setAcao] = useState<string | null>(null);
-  const atualizando = ocupado && acao === "atualizar";
 
   function ir(chave: string, destino: string) {
     if (ocupado) return;
     setAcao(chave);
     iniciarTransicao(() => router.push(destino));
-  }
-
-  function atualizar() {
-    if (ocupado) return;
-    if (!navigator.onLine) {
-      avisarFalhaDeRede();
-      return;
-    }
-    setAcao("atualizar");
-    iniciarTransicao(() => router.refresh());
   }
 
   /** E39b: depois de arquivar, mudar o dia ou conferir "ainda vale", a Agenda recarrega do banco
@@ -424,86 +390,23 @@ export function HojeTela({
   }
 
   return (
-    <div className={styles.pagina}>
-      <BarraTopo
-        titulo={textosHoje.titulo}
-        direita={
-          <>
-            <SeletorMarcaCelular marcaAtiva={marcaAtiva} marcas={marcas} nomePessoa={nomePessoa} />
-            <button
-              type="button"
-              className={styles.botaoBarra}
-              aria-label={textosHoje.atualizar}
-              aria-busy={atualizando || undefined}
-              disabled={ocupado}
-              onClick={atualizar}
-            >
-              <RefreshCw size={18} strokeWidth={1.75} aria-hidden="true" className={atualizando ? styles.girando : undefined} />
-              {marcas.length <= 1 ? <span>{textosHoje.atualizar}</span> : null}
-            </button>
-          </>
-        }
-      />
+    <>
+      {ehHoje && avisoVideoSubindo ? <p className={styles.avisoVideo}>{avisoVideoSubindo}</p> : null}
 
-      {trocando ? (
-        <div className={styles.miolo}>
-          <HojeCabecalho estado="trocando" mensagemTrocando={textosNav.abrindoMarca(marcaAlvo ?? "")} />
-        </div>
-      ) : (
-        <div className={styles.miolo}>
-          {ehHoje ? (
-            <HojeCabecalho avisoVideoSubindo={avisoVideoSubindo} estado="normal" />
-          ) : (
-            <div className={styles.cabecalhoOutroDia}>
-              <button type="button" className={styles.botaoVoltarHoje} onClick={() => ir("voltar-hoje", "/hoje")}>
-                <ArrowLeft size={16} strokeWidth={1.75} aria-hidden="true" />
-                {textosHoje.agenda.voltarParaHoje}
-              </button>
-              <span className={styles.data}>{textosHoje.agenda.marcadoPara}</span>
-              <h1>{diaVisualizadoExtenso}</h1>
-            </div>
-          )}
+      {avisoBriefing ? (
+        <section className={styles.avisoBriefing} aria-labelledby="t-aviso-briefing">
+          <div>
+            <h2 id="t-aviso-briefing">{textosHoje.agenda.briefingPodeRenderMais}</h2>
+            <p>{textosHoje.agenda.briefingNotaEMeta(avisoBriefing.nota, avisoBriefing.meta)}</p>
+          </div>
+          <button type="button" className={styles.botaoSecundarioSm} onClick={() => ir("briefing", "/briefing")}>
+            {textosHoje.agenda.abrirBriefing}
+          </button>
+        </section>
+      ) : null}
 
-          {avisoBriefing ? (
-            <section className={styles.avisoBriefing} aria-labelledby="t-aviso-briefing">
-              <div>
-                <h2 id="t-aviso-briefing">{textosHoje.agenda.briefingPodeRenderMais}</h2>
-                <p>{textosHoje.agenda.briefingNotaEMeta(avisoBriefing.nota, avisoBriefing.meta)}</p>
-              </div>
-              <button type="button" className={styles.botaoSecundarioSm} onClick={() => ir("briefing", "/briefing")}>
-                {textosHoje.agenda.abrirBriefing}
-              </button>
-            </section>
-          ) : null}
-
-          <section className={styles.semanaAgenda} aria-label={textosHoje.agenda.estaSemana}>
-            <div className={styles.cabecaSemana}>
-              <span className={styles.rotulo}>{textosHoje.agenda.estaSemana}</span>
-              <div className={styles.acoesSemana}>
-                <button
-                  type="button"
-                  className={styles.botaoBarra}
-                  disabled={ocupado}
-                  aria-label={textosHoje.agenda.semanaAnterior}
-                  onClick={() => ir("semana-anterior", `/hoje?dia=${diaAdjacente(diaVisualizado, -7)}`)}
-                >
-                  <ChevronLeft size={18} strokeWidth={1.75} aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  className={styles.botaoBarra}
-                  disabled={ocupado}
-                  aria-label={textosHoje.agenda.proximaSemana}
-                  onClick={() => ir("proxima-semana", `/hoje?dia=${diaAdjacente(diaVisualizado, 7)}`)}
-                >
-                  <ChevronRight size={18} strokeWidth={1.75} aria-hidden="true" />
-                </button>
-                <button type="button" className={styles.botaoSecundarioSm} onClick={() => ir("mes", `/hoje/mes?dia=${diaVisualizado}`)}>
-                  {textosHoje.agenda.calendario.verOMes}
-                </button>
-              </div>
-            </div>
-            <div className={styles.diasAgenda} role="group" aria-label="Os dias da semana">
+      <section className={styles.semanaAgenda} aria-label={textosHoje.agenda.estaSemana}>
+        <div className={styles.diasAgenda} role="group" aria-label="Os dias da semana">
               {semana.map((dia) => (
                 <button
                   key={dia.data}
@@ -666,8 +569,26 @@ export function HojeTela({
               </section>
             </div>
           )}
-        </div>
-      )}
-    </div>
+
+          {!diaVazio ? (
+            <div className={styles.pePlano}>
+              <button type="button" className={styles.botaoSecundarioSm} onClick={() => ir("criar", `/criar?data=${diaVisualizado}`)}>
+                <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
+                {textosHoje.agenda.planejador.criarRoteiroParaEsteDia}
+              </button>
+              <button type="button" className={[styles.botaoTexto, styles.soCelular].join(" ")} onClick={aoAbrirContarAgenda}>
+                <Mic size={16} strokeWidth={1.75} aria-hidden="true" />
+                {textosPlano.botaoContarAgenda}
+              </button>
+            </div>
+          ) : (
+            <div className={[styles.pePlano, styles.soCelular].join(" ")}>
+              <button type="button" className={styles.botaoTexto} onClick={aoAbrirContarAgenda}>
+                <Mic size={16} strokeWidth={1.75} aria-hidden="true" />
+                {textosPlano.botaoContarAgenda}
+              </button>
+            </div>
+          )}
+    </>
   );
 }

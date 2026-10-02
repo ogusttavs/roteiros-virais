@@ -39,6 +39,12 @@ type Props = {
   /** Decisão pendente 5, revisão do Fable no PR #90: veio de "Criar roteiro" num dia vazio que não
    * é hoje; repassada aos caminhos que levam a "para quando é" (temas, assunto seu, momento). */
   dataInicial?: string;
+  /**
+   * Passo 12 do Opus, a visão Semana: veio de tocar num sugerido lá, pelo `?plano=` da URL; abre
+   * "Gravar agora" já preenchido com o que a agenda disse daquele momento, mesmo caminho de
+   * "Escrever o roteiro" em "o seu plano de hoje", agora para um dia que não precisa ser hoje.
+   */
+  itemPlanoInicial?: ItemPlano | null;
 };
 
 /**
@@ -58,6 +64,7 @@ export function CriarTela({
   tipo,
   quemGravaPadrao,
   dataInicial,
+  itemPlanoInicial,
 }: Props) {
   const router = useRouter();
   const { trocando, marcaAlvo } = useTrocaMarca();
@@ -105,6 +112,11 @@ export function CriarTela({
     setItemPlanoParaFolha(item);
     setFolhaMomentoAberta(true);
   }
+
+  /** Passo 12, visão Semana: abre direto, uma vez, ao chegar de um sugerido (`?plano=`). */
+  useEffect(() => {
+    if (itemPlanoInicial) abrirGravarAgoraDoPlano(itemPlanoInicial);
+  }, [itemPlanoInicial]);
 
   async function pularItemDoPlano(item: ItemPlano) {
     if (pulandoId !== null) return;
@@ -245,7 +257,7 @@ export function CriarTela({
               disabled={ocupado || semConexao}
               aria-busy={acao === "plano" || undefined}
               aria-describedby={semConexao ? ID_FAIXA_SEM_CONEXAO : undefined}
-              onClick={() => ir("plano", dataInicial ? `/hoje/mes?dia=${dataInicial}` : "/hoje/mes")}
+              onClick={() => ir("plano", dataInicial ? `/hoje?visao=semana&dia=${dataInicial}` : "/hoje?visao=semana")}
             >
               <span className={styles.marcaPorta} aria-hidden="true">
                 <CalendarDays size={20} strokeWidth={1.75} aria-hidden="true" />
