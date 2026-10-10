@@ -8,7 +8,7 @@ import { exigirAdmin } from "@/lib/sessao";
 import { listarExecucoesRecentes, taxaDeAcertoPorExecucao, type ExecucaoResumo } from "@/servicos/admin-coleta";
 import { inicioDoAdmin, type ProxyParado } from "@/servicos/admin-inicio";
 import { ultimosDisparos } from "@/servicos/admin-rotinas";
-import { assuntosDoMomentoPorRamo } from "@/servicos/em-alta";
+import { assuntosDoMomentoPorRamoSemFalha } from "@/servicos/em-alta";
 import { quandoPorExtenso, textosInicioAdmin as tc } from "@/textos/admin-contas";
 import { textosRotinasAdmin as t } from "@/textos/admin-custos";
 import { fraseDoErro } from "@/textos/rotinas";
@@ -96,7 +96,7 @@ export default async function Rotinas() {
   const inicio = await inicioDoAdmin();
   const { madrugada } = inicio;
   // E55 PR 2c: quantos ramos têm tema do momento hoje (leitura do banco): o fim da frase da rotina que monta os temas.
-  const ramosComTemaDoMomento = (await assuntosDoMomentoPorRamo(hojeISO()).catch(() => new Map<number, string[]>())).size;
+  const ramosComTemaDoMomento = (await assuntosDoMomentoPorRamoSemFalha(hojeISO())).size;
   const todasAsFilas = ROTINAS.flatMap((r) => r.filas);
   const recentes = new Map(await Promise.all(todasAsFilas.map(async (nome) => [nome, await listarExecucoesRecentes(nome, 3)] as const)));
   const idsPagos = [...recentes.entries()].filter(([nome]) => FILAS_DE_COLETA_PAGA.has(nome)).flatMap(([, lista]) => lista.map((e) => e.id));

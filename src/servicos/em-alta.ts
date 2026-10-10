@@ -121,6 +121,16 @@ export async function assuntosDoMomentoPorRamo(hoje: string, agora: Date = new D
   return porRamo;
 }
 
+/** Os assuntos do momento por ramo para as telas do admin: uma falha ao montá-los nunca derruba a página (o mapa vem vazio), mas vai para o log, para não parecer um zero de verdade. */
+export async function assuntosDoMomentoPorRamoSemFalha(hoje: string): Promise<Map<number, string[]>> {
+  try {
+    return await assuntosDoMomentoPorRamo(hoje);
+  } catch (erro) {
+    logger.warn({ err: erro }, "em-alta: os assuntos do momento por ramo nao saíram");
+    return new Map();
+  }
+}
+
 /** Das fontes de um assunto: se vem do Google, do YouTube, e o número de buscas do Google já escrito. */
 function lerFontes(fontes: FonteDaTendencia[]): { doGoogle: boolean; doYoutube: boolean; buscas: string | null } {
   return {

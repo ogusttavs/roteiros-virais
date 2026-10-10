@@ -55,8 +55,8 @@ function blocoPlano(marcas: MarcaPendente[]): string {
   if (comPlano.length === 0) return "";
   return comPlano
     .map((marca) => {
-      const itens = marca.planoHoje.map((item) => `${item.lugar}: ${item.situacao}`).join("<br>");
-      const titulo = marcas.length > 1 ? `<p><strong>${marca.nome}</strong></p>` : "";
+      const itens = marca.planoHoje.map((item) => `${escaparHtml(item.lugar)}: ${escaparHtml(item.situacao)}`).join("<br>");
+      const titulo = marcas.length > 1 ? `<p><strong>${escaparHtml(marca.nome)}</strong></p>` : "";
       return `${titulo}<p>${itens}</p>`;
     })
     .join("");
@@ -67,8 +67,8 @@ function blocoAtrasado(marcas: MarcaPendente[]): string {
   if (comAtrasado.length === 0) return "";
   return comAtrasado
     .map((marca) => {
-      const itens = marca.atrasados.join("<br>");
-      const titulo = marcas.length > 1 ? `<p><strong>${marca.nome}: atrasado</strong></p>` : "<p><strong>Atrasado</strong></p>";
+      const itens = marca.atrasados.map(escaparHtml).join("<br>");
+      const titulo = marcas.length > 1 ? `<p><strong>${escaparHtml(marca.nome)}: atrasado</strong></p>` : "<p><strong>Atrasado</strong></p>";
       return `${titulo}<p>${itens}</p>`;
     })
     .join("");
@@ -80,9 +80,9 @@ function blocoAgenda(marcas: MarcaPendente[]): string {
   return comAgenda
     .map((marca) => {
       const itens = marca.agendaHoje
-        .map((item) => `${item.titulo} (${ROTULO_ESTADO_AGENDA[item.status]})`)
+        .map((item) => `${escaparHtml(item.titulo)} (${ROTULO_ESTADO_AGENDA[item.status]})`)
         .join("<br>");
-      const titulo = marcas.length > 1 ? `<p><strong>${marca.nome}</strong></p>` : "";
+      const titulo = marcas.length > 1 ? `<p><strong>${escaparHtml(marca.nome)}</strong></p>` : "";
       return `${titulo}<p>${itens}</p>`;
     })
     .join("");
@@ -93,25 +93,30 @@ function escaparHtml(texto: string): string {
   return texto.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
-/** A primeira marca da pessoa que tem o assunto do momento (a que o aviso fala), ou nada. */
-export function marcaComAssuntoDoMomento(marcas: MarcaPendente[]): (MarcaPendente & { emAlta: NonNullable<MarcaPendente["emAlta"]> }) | undefined {
-  return marcas.find((marca): marca is MarcaPendente & { emAlta: NonNullable<MarcaPendente["emAlta"]> } => Boolean(marca.emAlta));
+type MarcaComAlta = MarcaPendente & { emAlta: NonNullable<MarcaPendente["emAlta"]> };
+
+/** As marcas da pessoa que têm o assunto do momento hoje, na ordem em que vêm (o lembrete as ordena pelo nome). A primeira dá o assunto do aviso. */
+export function marcasComAssuntoDoMomento(marcas: MarcaPendente[]): MarcaComAlta[] {
+  return marcas.filter((marca): marca is MarcaComAlta => Boolean(marca.emAlta));
 }
 
 export const textosEmail = {
   assuntoLembrete: "O seu tema está pronto para gravar",
   /** E55 PR 2c: com o assunto do momento no ramo de uma das marcas, o assunto do e-mail é ele (a mesma frase do push). */
   assuntoDoLembrete: (marcas: MarcaPendente[]): string => {
-    const comAlta = marcaComAssuntoDoMomento(marcas);
-    return comAlta ? `Em alta hoje: ${comAlta.emAlta.assunto}` : textosEmail.assuntoLembrete;
+    const [primeira] = marcasComAssuntoDoMomento(marcas);
+    return primeira ? `Em alta hoje: ${primeira.emAlta.assunto}` : textosEmail.assuntoLembrete;
   },
   corpoLembrete: (marcas: MarcaPendente[]) => {
-    const comAlta = marcaComAssuntoDoMomento(marcas);
-    // O assunto do momento vem na frente, antes de tudo: é a única coisa do dia que tem prazo. As outras marcas seguem com o texto de sempre.
-    const blocoEmAlta = comAlta
-      ? `<p><strong>Em alta hoje no Brasil: ${escaparHtml(comAlta.emAlta.assunto)}.</strong> Tem um tema pronto para ${comAlta.nome}: "${escaparHtml(comAlta.emAlta.tituloDoTema)}".</p><p>Ele vale enquanto o assunto estiver em alta. O roteiro sai em poucos minutos e é curto: dá para gravar no celular, hoje.</p>`
-      : "";
-    const nomes = marcas.filter((marca) => marca !== comAlta).map((marca) => marca.nome);
+    const comAlta = marcasComAssuntoDoMomento(marcas);
+    // O assunto do momento vem na frente, antes de tudo: é a única coisa do dia que tem prazo. Uma linha por marca que o tem (cada ramo tem o seu tema), e a frase do prazo uma vez só; as outras marcas seguem com o texto de sempre.
+    const blocoEmAlta =
+      comAlta.length > 0
+        ? `${comAlta
+            .map((marca) => `<p><strong>Em alta hoje no Brasil: ${escaparHtml(marca.emAlta.assunto)}.</strong> Tem um tema pronto para ${escaparHtml(marca.nome)}: "${escaparHtml(marca.emAlta.tituloDoTema)}".</p>`)
+            .join("")}<p>Ele vale enquanto o assunto estiver em alta. O roteiro sai em poucos minutos e é curto: dá para gravar no celular, hoje.</p>`
+        : "";
+    const nomes = marcas.filter((marca) => !comAlta.includes(marca as MarcaComAlta)).map((marca) => escaparHtml(marca.nome));
     const textoDeSempre =
       nomes.length === 0
         ? ""

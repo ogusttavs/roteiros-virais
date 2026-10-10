@@ -36,7 +36,7 @@ import {
 import { chamadasDesde, JANELA_MS, LIMITE_CHAMADAS_HORA } from "@/jobs/meta-api";
 import { JANELA_SEMANA_MS, LIMITE_HASHTAGS_SEMANA } from "@/jobs/meta-hashtags";
 import { config, hojeISO } from "@/lib/config";
-import { assuntosDoMomentoPorRamo } from "@/servicos/em-alta";
+import { assuntosDoMomentoPorRamoSemFalha } from "@/servicos/em-alta";
 import { aparelhosAtivosPorPessoa } from "@/servicos/push";
 import { constanciaDoCliente } from "@/servicos/temas";
 
@@ -82,7 +82,7 @@ export async function listarNichosComContagem(): Promise<NichoComContagem[]> {
       .select({ nichoId: videos.nichoId, ultima: max(videos.coletadoEm) })
       .from(videos)
       .groupBy(videos.nichoId),
-    assuntosDoMomentoPorRamo(hojeISO()),
+    assuntosDoMomentoPorRamoSemFalha(hojeISO()),
   ]);
 
   return listaNichos.map((nicho) => {

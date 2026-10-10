@@ -11,6 +11,8 @@ export const textosPush = {
   emAlta: {
     titulo: (assunto: string) => `Em alta hoje: ${assunto}`,
     corpo: "Tem um tema pronto para o seu ramo, para gravar hoje.",
+    /** Para quem cuida de mais de uma marca: o toque abre a marca ativa, então o corpo diz qual tem o assunto. */
+    corpoDaMarca: (marca: string) => `Tem um tema pronto para ${marca}, para gravar hoje.`,
   },
   /** A folha do pedido de permissão, na primeira abertura do aplicativo instalado. */
   pedido: {

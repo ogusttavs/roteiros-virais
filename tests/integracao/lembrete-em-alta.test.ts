@@ -20,6 +20,7 @@ import { config, hojeISO, horaAtualISO } from "@/lib/config";
 import { enviarEmail } from "@/lib/email";
 import { enviarPush } from "@/lib/push";
 import { registrarInscricaoPush } from "@/servicos/push";
+import { temasDoDiaOuRecente } from "@/servicos/temas";
 import { chaveDoAssunto } from "@/servicos/tendencias";
 
 import { resetarSchema } from "../../scripts/resetar-schema";
@@ -42,13 +43,16 @@ function temaDoMomento(assunto: string, titulo: string): TemaDoDia {
 }
 
 /** Uma pessoa com o lembrete na hora de agora e as marcas pedidas (cada uma num ramo). */
-async function pessoaComMarcas(agora: Date, ramos: number[]): Promise<{ usuarioId: string }> {
+async function pessoaComMarcas(agora: Date, ramos: number[], nomes: string[] = []): Promise<{ usuarioId: string }> {
   contador += 1;
   const usuarioId = `lembrete-alta-${contador}`;
   await db().insert(user).values({ id: usuarioId, name: `[teste] pessoa ${contador}`, email: `${usuarioId}@lembrete-alta.teste` });
   await db().insert(preferenciasUsuario).values({ usuarioId, horaLembrete: horaAtualISO(agora) });
   for (const [i, nichoId] of ramos.entries()) {
-    const [marca] = await db().insert(clientes).values({ usuarioId, nome: `Marca ${contador}${String.fromCharCode(65 + i)}`, nichoId }).returning();
+    const [marca] = await db()
+      .insert(clientes)
+      .values({ usuarioId, nome: nomes[i] ?? `Marca ${contador}${String.fromCharCode(65 + i)}`, nichoId })
+      .returning();
     await db().insert(membrosMarca).values({ usuarioId, clienteId: marca.id, papel: "dono" });
   }
   return { usuarioId };
@@ -94,6 +98,20 @@ afterEach(async () => {
 async function temasDeHoje(nichoId: number, temas: TemaDoDia[]): Promise<void> {
   await db().insert(temasDia).values({ nichoId, data: hojeISO(), temas });
 }
+
+describe("os temas do dia quando o do momento deixa de valer", () => {
+  it("se hoje só tinha o tema do momento e o assunto saiu da lista, vale o dia mais recente que ainda tem tema, não nenhum", async () => {
+    const agora = new Date();
+    await rodadaDeAgora(agora, ["Jogo do Flamengo"]);
+    const ontem = new Date(agora.getTime() - 24 * HORA);
+    await db().insert(temasDia).values({ nichoId: nichoComMomento, data: hojeISO(ontem), temas: [temaComum("tema de ontem")] });
+    await db().insert(temasDia).values({ nichoId: nichoComMomento, data: hojeISO(agora), temas: [temaDoMomento("Frente fria", "O mofo que a frente fria traz")] });
+
+    const achado = await temasDoDiaOuRecente(nichoComMomento, hojeISO(agora), agora);
+    expect(achado?.dataUsada).toBe(hojeISO(ontem));
+    expect(achado?.temas.map((t) => t.titulo)).toEqual(["tema de ontem"]);
+  });
+});
 
 describe("o aviso da manhã com o assunto do momento", () => {
   it("o push tem o assunto no título e a frase do tema pronto no corpo; o toque abre o Hoje", async () => {
@@ -152,6 +170,62 @@ describe("o aviso da manhã com o assunto do momento", () => {
     const email = vi.mocked(enviarEmail).mock.calls[0][0];
     expect(email.assunto).toBe("O seu tema está pronto para gravar");
     expect(email.html).not.toContain("Frente fria");
+  });
+
+  it("o assunto não quebra o assunto da mensagem nem o título do push: quebra de linha e caractere de controle viram espaço", async () => {
+    const agora = new Date();
+    const assunto = "Frente\n fria\r\t e vento";
+    await rodadaDeAgora(agora, [assunto]);
+    await temasDeHoje(nichoComMomento, [temaComum("tema comum"), temaDoMomento(assunto, "O mofo que a frente fria traz")]);
+    const { usuarioId } = await pessoaComMarcas(agora, [nichoComMomento]);
+    await registrarInscricaoPush(usuarioId, { endpoint: `https://fcm.googleapis.com/fcm/send/${usuarioId}`, p256dh: "chave-publica-de-teste-longa", auth: "auth-de-teste" }, "android");
+
+    await rodarLembrete(agora);
+
+    expect(vi.mocked(enviarPush).mock.calls[0][1].titulo).toBe("Em alta hoje: Frente fria e vento");
+  });
+
+  it("o nome da marca e os títulos que a pessoa escreveu entram no e-mail escapados (nada de HTML da pessoa no e-mail do aplicativo)", async () => {
+    const agora = new Date();
+    await rodadaDeAgora(agora, ["Frente fria"]);
+    await temasDeHoje(nichoComMomento, [temaComum("tema comum"), temaDoMomento("Frente fria", "O mofo que a frente fria traz")]);
+    await pessoaComMarcas(agora, [nichoComMomento], ["Café <b>& Cia"]);
+
+    await rodarLembrete(agora);
+
+    const html = vi.mocked(enviarEmail).mock.calls[0][0].html;
+    expect(html).toContain("Tem um tema pronto para Café &lt;b&gt;&amp; Cia:");
+    expect(html).not.toContain("<b>& Cia");
+  });
+
+  it("quem cuida de mais de uma marca recebe no push o nome da marca que tem o assunto (o toque abre a marca ativa, que pode ser outra)", async () => {
+    const agora = new Date();
+    await rodadaDeAgora(agora, ["Frente fria"]);
+    await temasDeHoje(nichoComMomento, [temaComum("tema comum"), temaDoMomento("Frente fria", "O mofo que a frente fria traz")]);
+    await temasDeHoje(nichoSemMomento, [temaComum("tema comum")]);
+    const { usuarioId } = await pessoaComMarcas(agora, [nichoSemMomento, nichoComMomento], ["Aaa sem assunto", "Zzz com assunto"]);
+    await registrarInscricaoPush(usuarioId, { endpoint: `https://fcm.googleapis.com/fcm/send/${usuarioId}`, p256dh: "chave-publica-de-teste-longa", auth: "auth-de-teste" }, "android");
+
+    await rodarLembrete(agora);
+
+    expect(vi.mocked(enviarPush).mock.calls[0][1]).toEqual({ titulo: "Em alta hoje: Frente fria", corpo: "Tem um tema pronto para Zzz com assunto, para gravar hoje.", url: "/hoje" });
+  });
+
+  it("duas marcas com assunto do momento: o e-mail nomeia as duas, na ordem do nome, e o assunto da mensagem é o da primeira", async () => {
+    const agora = new Date();
+    await rodadaDeAgora(agora, ["Frente fria", "Black Friday"]);
+    await temasDeHoje(nichoComMomento, [temaComum("tema comum"), temaDoMomento("Frente fria", "O mofo que a frente fria traz")]);
+    await temasDeHoje(nichoSemMomento, [temaComum("tema comum"), temaDoMomento("Black Friday", "A promoção que o seu cliente espera")]);
+    await pessoaComMarcas(agora, [nichoSemMomento, nichoComMomento], ["Bbb loja", "Aaa limpeza"]);
+
+    await rodarLembrete(agora);
+
+    const email = vi.mocked(enviarEmail).mock.calls[0][0];
+    expect(email.assunto).toBe("Em alta hoje: Frente fria");
+    expect(email.html).toContain("Tem um tema pronto para Aaa limpeza:");
+    expect(email.html).toContain("Em alta hoje no Brasil: Black Friday.");
+    expect(email.html).toContain("Tem um tema pronto para Bbb loja:");
+    expect(email.html.indexOf("Aaa limpeza")).toBeLessThan(email.html.indexOf("Bbb loja"));
   });
 
   it("com mais de uma marca, o aviso fala da que tem o assunto, e o e-mail segue com o texto de sempre para as outras", async () => {
