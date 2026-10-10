@@ -9,7 +9,7 @@ import { assuntoEmAltaDaLista } from "@/servicos/tendencias";
 
 import { ObjetivoTela } from "./ObjetivoTela";
 
-type Props = { searchParams: Promise<{ tema?: string; livre?: string; data?: string; noticiaId?: string; alta?: string }> };
+type Props = { searchParams: Promise<{ tema?: string; livre?: string; data?: string; noticiaId?: string; alta?: string; momento?: string }> };
 
 /**
  * `/criar/objetivo` (etapa 11, decisão 6 do `PROXIMO.md`; E39a: migrado de `/hoje/objetivo`, a
@@ -29,7 +29,7 @@ export default async function Objetivo({ searchParams }: Props) {
     redirect("/entrar");
   }
 
-  const { tema, livre, data, noticiaId, alta } = await searchParams;
+  const { tema, livre, data, noticiaId, alta, momento } = await searchParams;
   const resultado = await temasParaCliente(cliente);
   const objetivoRecomendado = resultado.status === "ok" ? resultado.objetivoRecomendado : null;
   // E49 PR 1: com tema do dia, a ficha recomendada vem do `puxaPara` e do texto dele; sem tema (tema livre), vem da linha editorial ("pelo que você tem postado").
@@ -56,12 +56,13 @@ export default async function Objetivo({ searchParams }: Props) {
       assuntoEmAlta = alta;
     }
   } else {
-    const indice = Number(tema);
+    // E55 PR 2b: vindo de um cartão "Em alta hoje", o tema é o do assunto (`?momento=<chave>`): se o assunto saiu da lista, a pessoa volta ao Criar em vez de cair em outro tema na mesma posição.
+    const indice = momento && resultado.status === "ok" ? resultado.temas.findIndex((t) => t.doMomento?.chave === momento) : Number(tema);
     const temaDoDia = resultado.status === "ok" ? resultado.temas[indice] : undefined;
     if (!temaDoDia) {
       redirect("/criar");
     }
-    origem = { origem: "sugerido", temaIndice: indice };
+    origem = momento ? { origem: "sugerido", temaIndice: indice, temaChave: momento } : { origem: "sugerido", temaIndice: indice };
     temaEscolhidoTexto = temaDoDia.titulo;
     fichaRecomendada = fichaRecomendadaParaTema(temaDoDia);
     recomendadaPor = "tema";

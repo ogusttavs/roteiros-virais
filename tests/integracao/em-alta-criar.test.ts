@@ -173,6 +173,27 @@ describe("o assunto trazido para o ramo (Tema livre com o assunto preso)", () =>
   });
 });
 
+describe("o tema do momento pela chave, não só pelo índice", () => {
+  it("com a chave, o roteiro é do assunto que a pessoa viu mesmo que o índice aponte para outro tema; sem o assunto na lista de hoje, a frase da tela e nenhum roteiro", async () => {
+    await rodada(new Date(Date.now() - 60_000), [{ assunto: "Frente fria", termos: ["frente fria", "frio"] }]);
+    await db().insert(temasDia).values({ nichoId, data: hojeISO(), temas: [temaComum(1)] });
+    expect(await atualizarTemaDoMomento({ id: nichoId, nome: "Produtos de limpeza", termos: [] })).toBe("criado");
+    const resultado = await temasParaCliente(await clienteDaMarca());
+    if (resultado.status !== "ok") throw new Error("sem tema");
+    const indiceDoComum = resultado.temas.findIndex((t) => !t.doMomento);
+    const chave = resultado.temas.find((t) => t.doMomento)!.doMomento!.chave;
+
+    // O índice certo seria o do tema do momento; mandando o do tema comum com a chave, vale a chave.
+    const roteiro = await gerarRoteiro(clienteId, { origem: "sugerido", temaIndice: indiceDoComum, temaChave: chave, objetivo: "alcance" });
+    expect(roteiro.temaDoMomento?.chave).toBe(chave);
+
+    await expect(gerarRoteiro(clienteId, { origem: "sugerido", temaIndice: indiceDoComum, temaChave: "assunto que saiu", objetivo: "alcance" })).rejects.toThrow(textosHoje.emAlta.saiuNaHora);
+    // Sem a chave, o índice vale como sempre.
+    const comum = await gerarRoteiro(clienteId, { origem: "sugerido", temaIndice: indiceDoComum, objetivo: "alcance" });
+    expect(comum.temaDoMomento).toBeNull();
+  });
+});
+
 describe("o momento do roteiro e o selo do Histórico", () => {
   async function roteiroDoTemaDoMomento(assunto = "Frente fria", opcoes: { fonte?: "google" | "youtube"; trafego?: string | null } = {}) {
     await rodada(new Date(Date.now() - 60_000), [{ assunto, termos: [assunto.toLowerCase(), "frio"], ...opcoes }]);
@@ -187,7 +208,7 @@ describe("o momento do roteiro e o selo do Histórico", () => {
   it("com o assunto ainda em alta: as fontes dele (o termo e o número do Google), desde quando e a ligação com o ramo que o modelo escreveu", async () => {
     const { roteiro, porQue } = await roteiroDoTemaDoMomento("Frente fria", { trafego: "500K+" });
     const momento = await momentoDoRoteiro({ data: roteiro.data, temaDoMomento: roteiro.temaDoMomento! }, hojeISO());
-    expect(momento).toMatchObject({ assunto: "Frente fria", aindaEmAlta: true, doYoutube: false, saiuEm: null, ligacao: porQue });
+    expect(momento).toMatchObject({ assunto: "Frente fria", estado: "vivo", doYoutube: false, saiuEm: null, ligacao: porQue });
     expect(momento.fonteGoogle).toEqual({ termo: "frente fria", buscas: "500.000" });
     expect(momento.desde).not.toBeNull();
   });
@@ -197,15 +218,18 @@ describe("o momento do roteiro e o selo do Histórico", () => {
     // Uma rodada nova, sem o assunto, é a lista de agora.
     await rodada(new Date(Date.now() - 30_000), [{ assunto: "Jogo do Flamengo" }]);
     const momento = await momentoDoRoteiro({ data: roteiro.data, temaDoMomento: roteiro.temaDoMomento! }, hojeISO());
-    expect(momento.aindaEmAlta).toBe(false);
+    expect(momento.estado).toBe("passou");
     expect(momento.saiuEm).not.toBeNull();
     expect(momento.fonteGoogle).toEqual({ termo: "frente fria", buscas: "2.000" });
   });
 
-  it("roteiro de outro dia nunca vale, mesmo com o assunto ainda na lista", async () => {
+  it("roteiro de outro dia nunca está vivo: com o assunto ainda na lista é 'outroDia' (ele não saiu), e fora da lista é 'passou'", async () => {
     const { roteiro } = await roteiroDoTemaDoMomento();
-    const momento = await momentoDoRoteiro({ data: "2026-01-01", temaDoMomento: roteiro.temaDoMomento! }, hojeISO());
-    expect(momento.aindaEmAlta).toBe(false);
+    const deOutroDia = await momentoDoRoteiro({ data: "2026-01-01", temaDoMomento: roteiro.temaDoMomento! }, hojeISO());
+    expect(deOutroDia.estado).toBe("outroDia");
+    expect(deOutroDia.saiuEm).toBeNull();
+    await rodada(new Date(Date.now() - 30_000), [{ assunto: "Jogo do Flamengo" }]);
+    expect((await momentoDoRoteiro({ data: "2026-01-01", temaDoMomento: roteiro.temaDoMomento! }, hojeISO())).estado).toBe("passou");
   });
 
   it("o Histórico leva o nome do assunto do roteiro que nasceu de um momento, e nulo nos outros", async () => {

@@ -326,7 +326,11 @@ export function textoNarrativo(
 }
 
 export type OrigemRoteiro =
-  | { origem: "sugerido"; temaIndice: number }
+  /**
+   * `temaChave` (E55 PR 2b): a chave do assunto do momento, quando o tema veio de um cartão "Em alta hoje". O índice é a posição na lista de hoje e muda se o assunto sai ou outro entra na vaga;
+   * com a chave, o tema é o do assunto que a pessoa viu, ou nenhum (`textosHoje.emAlta.saiuNaHora`), nunca outro.
+   */
+  | { origem: "sugerido"; temaIndice: number; temaChave?: string }
   | { origem: "livre"; textoTema: string }
   /**
    * V9a, item 1: a pessoa contou o momento (por áudio ou por texto) em vez
@@ -698,9 +702,9 @@ async function resolverTema(
   if (resultado.status !== "ok") {
     throw new ErroRoteiro("nao ha tema do dia disponivel para este cliente.");
   }
-  const tema = resultado.temas[params.temaIndice];
+  const tema = params.temaChave ? resultado.temas.find((t) => t.doMomento?.chave === params.temaChave) : resultado.temas[params.temaIndice];
   if (!tema) {
-    throw new ErroRoteiro("tema nao encontrado para o indice pedido.");
+    throw new ErroRoteiro(params.temaChave ? textosHoje.emAlta.saiuNaHora : "tema nao encontrado para o indice pedido.");
   }
   return { tema: tema.titulo, evidenciasPrevistas: tema.evidencias, doMomento: tema.doMomento ? guardarTemaDoMomento(tema.doMomento, tema.porQue) : null };
 }

@@ -19,10 +19,7 @@ type Props = {
 
 /** "Google e YouTube · desde ontem, 22h": de onde vem o assunto e desde quando está em alta, em uma linha mono. */
 export function linhaDoAssuntoSemEncaixe(assunto: AssuntoSemEncaixe): string {
-  const fonte = textosHoje.emAlta.fonteCurta(assunto.doGoogle, assunto.doYoutube);
-  if (!assunto.desde) return fonte;
-  const desde = assunto.desde.dia === "antes" ? "desde antes de ontem" : `desde ${assunto.desde.dia}, ${assunto.desde.hora}h`;
-  return `${fonte} · ${desde}`;
+  return textosHoje.emAlta.linhaCurta(assunto.doGoogle, assunto.doYoutube, assunto.desde);
 }
 
 /**

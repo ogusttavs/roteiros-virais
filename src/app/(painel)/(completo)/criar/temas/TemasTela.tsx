@@ -10,7 +10,7 @@ import type { CartaoEmAlta as DadosEmAlta } from "@/servicos/em-alta";
 import { textosCriar } from "@/textos/criar";
 import { textosHoje } from "@/textos/hoje";
 import { BarraTopo } from "@/ui/componentes/BarraTopo";
-import { CartaoEmAlta } from "@/ui/componentes/CartaoEmAlta";
+import { CartaoEmAlta, destinoDoCartao } from "@/ui/componentes/CartaoEmAlta";
 import { Chips } from "@/ui/componentes/Chips";
 import { ClaqueteAnimada } from "@/ui/componentes/ClaqueteAnimada";
 import { TemaCartao, type EvidenciaTema } from "@/ui/componentes/TemaCartao";
@@ -134,7 +134,8 @@ export function TemasTela({ temas, evidenciasTemas, avisoLinhaEditorial, aviso, 
                 destaque="secundario"
                 rotuloDoBotao={emAlta.roteiro ? undefined : textosHoje.emAlta.queroEsse}
                 ocupado={abrindo && destino === "em-alta"}
-                aoClicar={() => abrir("em-alta", emAlta.roteiro ? `/roteiros/${emAlta.roteiro.id}` : `/criar/objetivo?tema=${emAlta.tema.indice}`)}
+                desabilitado={abrindo}
+                aoClicar={() => abrir("em-alta", destinoDoCartao(emAlta))}
               />
             ) : null}
             <div className={styles.temasTres}>

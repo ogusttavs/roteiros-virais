@@ -698,9 +698,9 @@ export function RoteiroTela({
           <p className={styles.metaRoteiro}>
             {/* E55 PR 2b (passo 21): "Assunto do momento", vivo enquanto o assunto está em alta e neutro ("O assunto já passou") depois. */}
             {momento ? (
-              <span className={[styles.seloMomento, momento.aindaEmAlta ? "" : styles.seloMomentoPassou].filter(Boolean).join(" ")} data-selo-momento={momento.aindaEmAlta ? "vivo" : "passou"}>
-                {momento.aindaEmAlta ? <TrendingUp size={14} strokeWidth={1.75} aria-hidden="true" /> : <History size={14} strokeWidth={1.75} aria-hidden="true" />}
-                {momento.aindaEmAlta ? textosRoteiro.doMomento.selo : textosRoteiro.doMomento.seloPassou}
+              <span className={[styles.seloMomento, momento.estado === "vivo" ? "" : styles.seloMomentoPassou].filter(Boolean).join(" ")} data-selo-momento={momento.estado}>
+                {momento.estado === "vivo" ? <TrendingUp size={14} strokeWidth={1.75} aria-hidden="true" /> : <History size={14} strokeWidth={1.75} aria-hidden="true" />}
+                {momento.estado === "vivo" ? textosRoteiro.doMomento.selo : momento.estado === "outroDia" ? textosRoteiro.doMomento.seloOutroDia : textosRoteiro.doMomento.seloPassou}
               </span>
             ) : null}
             {/* E44 PR 2: "Tipo: erro comum", o tipo do vídeo de referência (não aparece em Story nem sem referência classificada). */}
@@ -720,7 +720,7 @@ export function RoteiroTela({
             ) : null}
           </p>
           {/* E55 PR 2b: a linha de onde o assunto veio e por que gravar hoje; depois que ele passa, o aviso (o roteiro continua da pessoa). */}
-          {momento && momento.aindaEmAlta ? (
+          {momento && momento.estado === "vivo" ? (
             <p className={styles.linhaMomento} data-linha-momento>
               <TrendingUp size={16} strokeWidth={1.75} aria-hidden="true" />
               <span>
@@ -729,12 +729,12 @@ export function RoteiroTela({
               </span>
             </p>
           ) : null}
-          {momento && !momento.aindaEmAlta ? (
+          {momento && momento.estado !== "vivo" ? (
             <div className={styles.avisoPassou} role="status" data-aviso-passou>
               <History size={20} strokeWidth={1.75} aria-hidden="true" />
               <div>
-                <strong>{textosRoteiro.doMomento.avisoTitulo(momento.assunto)}</strong>
-                <p>{textosRoteiro.doMomento.avisoTexto(momento.saiuEm)}</p>
+                <strong>{momento.estado === "outroDia" ? textosRoteiro.doMomento.avisoOutroDiaTitulo(momento.assunto) : textosRoteiro.doMomento.avisoTitulo(momento.assunto)}</strong>
+                <p>{momento.estado === "outroDia" ? textosRoteiro.doMomento.avisoOutroDiaTexto : textosRoteiro.doMomento.avisoTexto(momento.saiuEm)}</p>
               </div>
               <Link href="/criar/temas" className={styles.avisoPassouBotao}>
                 {textosRoteiro.doMomento.verTemas}

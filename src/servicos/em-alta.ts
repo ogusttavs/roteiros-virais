@@ -157,8 +157,11 @@ export async function assuntosSemEncaixe(cliente: Cliente, hoje: string, agora: 
 /** O que a tela do roteiro diz do assunto de onde ele nasceu: se ainda está em alta, de onde vem, desde quando e, se já passou, quando saiu. */
 export type MomentoDoRoteiro = {
   assunto: string;
-  /** O roteiro é de hoje e o assunto segue na lista de agora. Roteiro de outro dia nunca vale. */
-  aindaEmAlta: boolean;
+  /**
+   * "vivo": o roteiro é de hoje e o assunto segue na lista de agora. "outroDia": o assunto segue na lista, mas o roteiro é de outro dia (o assunto do momento vale no próprio dia: nunca "vivo", e também
+   * não "passou", porque o assunto não saiu). "passou": o assunto já saiu da lista.
+   */
+  estado: "vivo" | "outroDia" | "passou";
   /** A busca do Google que trouxe o assunto (o termo como o Google o escreve e o número de buscas já escrito), ou nulo se o Google não o trouxe. */
   fonteGoogle: { termo: string; buscas: string | null } | null;
   doYoutube: boolean;
@@ -176,11 +179,12 @@ export type MomentoDoRoteiro = {
 export async function momentoDoRoteiro(roteiro: { data: string; temaDoMomento: TemaDoMomentoGuardado }, hoje: string, agora: Date = new Date()): Promise<MomentoDoRoteiro> {
   const guardado = roteiro.temaDoMomento;
   const [lista, rodadas] = await Promise.all([listaDeTendenciasDeAgora(agora), rodadasRecentes(agora)]);
-  const aindaEmAlta = roteiro.data === hoje && lista !== null && assuntoSegueEmAlta(guardado, lista.assuntos);
+  const naLista = lista !== null && assuntoSegueEmAlta(guardado, lista.assuntos);
+  const estado: MomentoDoRoteiro["estado"] = naLista ? (roteiro.data === hoje ? "vivo" : "outroDia") : "passou";
 
   // As fontes: o assunto de agora na lista, ou a última linha que ele teve no banco.
   let fontes: FonteDaTendencia[] = [];
-  if (aindaEmAlta && lista) fontes = assuntoDeAgora(guardado, lista)?.fontes ?? [];
+  if (naLista && lista) fontes = assuntoDeAgora(guardado, lista)?.fontes ?? [];
   if (fontes.length === 0) {
     const [ultima] = await db().select({ fontes: tendenciasBrasil.fontes }).from(tendenciasBrasil).where(eq(tendenciasBrasil.chave, guardado.chave)).orderBy(desc(tendenciasBrasil.coletadaEm)).limit(1);
     fontes = ultima?.fontes ?? [];
@@ -190,7 +194,7 @@ export async function momentoDoRoteiro(roteiro: { data: string; temaDoMomento: T
 
   const primeira = rodadaMaisAntigaSeguida(guardado, rodadas);
   let saiuEm: DesdeQuando | null = null;
-  if (!aindaEmAlta) {
+  if (estado === "passou") {
     const emOrdem = [...rodadas].sort((a, b) => a.coletadaEm.getTime() - b.coletadaEm.getTime());
     let ultimaComOAssunto = -1;
     emOrdem.forEach((rodada, i) => {
@@ -202,7 +206,7 @@ export async function momentoDoRoteiro(roteiro: { data: string; temaDoMomento: T
 
   return {
     assunto: guardado.assunto,
-    aindaEmAlta,
+    estado,
     fonteGoogle: google ? { termo: google.titulo, buscas } : null,
     doYoutube,
     desde: primeira ? desdeQuandoDe(primeira, hoje) : null,

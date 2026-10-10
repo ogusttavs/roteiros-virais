@@ -160,7 +160,8 @@ export function ObjetivoTela({
           estilo,
           objetivoDoVideo.trim() || undefined,
           quemAparece || undefined,
-          data,
+          // O assunto do momento é para hoje e a pergunta não existe: sem data, o servidor usa o hoje dele (a data calculada ao montar a tela seria a de ontem se a pessoa a deixasse aberta até a meia-noite).
+          paraHoje ? undefined : data,
           formato === "story" ? (momentoDoDia ?? undefined) : undefined,
           noticiaId,
           pergunta ? (ficha ?? undefined) : undefined,

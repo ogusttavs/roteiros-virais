@@ -55,6 +55,8 @@ export type Preparo = {
   trafego?: string | null;
   /** Sem o tema do momento nos temas de hoje (o setor não achou encaixe para nenhum assunto da lista). */
   semTema?: boolean;
+  /** Os temas de hoje são só o do momento (o tema comum não saiu): sobra a lista em branco se o cartão não vier. */
+  soOMomento?: boolean;
   /** O setor avaliou a lista de agora e o resultado foi este (`tendencias_avaliadas`). */
   avaliada?: "tema" | "sem_encaixe" | "sem_assunto";
   /** Outros assuntos na mesma rodada de agora (do mais alto para baixo, depois do principal). */
@@ -99,7 +101,7 @@ export async function prepararMarca(opcoes: Preparo) {
     puxaPara: "alcance",
     doMomento,
   };
-  await db().insert(temasDia).values({ nichoId: nicho.id, data: hojeISO(), temas: opcoes.semTema ? [temaComum] : [temaComum, temaDoMomento] });
+  await db().insert(temasDia).values({ nichoId: nicho.id, data: hojeISO(), temas: opcoes.semTema ? [temaComum] : opcoes.soOMomento ? [temaDoMomento] : [temaComum, temaDoMomento] });
 
   const rodadaEm = new Date(Date.now() - 60_000);
   const naLista = opcoes.naLista !== false;
@@ -129,8 +131,9 @@ export async function prepararMarca(opcoes: Preparo) {
     );
   if (opcoes.avaliada) await db().insert(tendenciasAvaliadas).values({ nichoId: nicho.id, rodadaEm, resultado: opcoes.avaliada });
 
+  let roteiroId: number | null = null;
   if (opcoes.roteiro) {
-    await db()
+    const [criado] = await db()
       .insert(roteiros)
       .values({
         clienteId: marca.id,
@@ -142,9 +145,11 @@ export async function prepararMarca(opcoes: Preparo) {
         conteudo: CONTEUDO_MINIMO,
         status: "gerado",
         temaDoMomento: { chave, assunto, termos: [assunto], fonte: "Em alta no Google no Brasil", url: null, coletadaEm: new Date().toISOString(), ligacao: opcoes.ligacao ?? null },
-      });
+      })
+      .returning({ id: roteiros.id });
+    roteiroId = criado.id;
   }
-  return { email: `${usuarioId}@exemplo.teste`, assunto, chave, marcaId: marca.id, nichoId: nicho.id };
+  return { email: `${usuarioId}@exemplo.teste`, assunto, chave, marcaId: marca.id, nichoId: nicho.id, roteiroId };
 }
 
 /** O que o teste gravou nas tabelas de tendências sai no fim (as outras tabelas ficam: o banco do e2e é refeito a cada rodada). */

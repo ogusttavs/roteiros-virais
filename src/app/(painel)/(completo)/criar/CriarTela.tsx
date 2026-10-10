@@ -14,7 +14,7 @@ import { textosHoje } from "@/textos/hoje";
 import { textosNav } from "@/textos/nav";
 import { textosPlano } from "@/textos/plano";
 import { BarraTopo } from "@/ui/componentes/BarraTopo";
-import { CartaoEmAlta } from "@/ui/componentes/CartaoEmAlta";
+import { CartaoEmAlta, destinoDoCartao } from "@/ui/componentes/CartaoEmAlta";
 import { MotivoSemRede } from "@/ui/componentes/MotivoSemRede";
 import { SemEncaixeEmAlta } from "@/ui/componentes/SemEncaixeEmAlta";
 import { ID_FAIXA_SEM_CONEXAO, useConexao } from "@/ui/ConexaoContext";
@@ -190,7 +190,8 @@ export function CriarTela({
                 cartao={emAlta}
                 destaque="principal"
                 ocupado={ocupado && acao === "em-alta"}
-                aoClicar={() => ir("em-alta", emAlta.roteiro ? `/roteiros/${emAlta.roteiro.id}` : `/criar/objetivo?tema=${emAlta.tema.indice}`)}
+                desabilitado={ocupado}
+                aoClicar={() => ir("em-alta", destinoDoCartao(emAlta))}
                 acaoExtra={
                   emAlta.roteiro
                     ? undefined

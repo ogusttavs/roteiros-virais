@@ -144,6 +144,27 @@ test.describe("o assunto em alta no Criar", () => {
     await expect(page.locator("[data-em-alta]")).toHaveCount(0);
   });
 
+  test("o assunto do momento sozinho nos temas de hoje, para outro dia: a lista não fica em branco, o aviso leva ao assunto próprio", async ({ page }) => {
+    const { email } = await prepararMarca({ assunto: "Frente fria", soOMomento: true });
+    await entrar(page, email);
+    const amanha = new Date(Date.now() + 36 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    await page.goto(`/criar/temas?data=${amanha}`);
+    await expect(page.getByRole("heading", { name: "Hoje só há o assunto do momento" })).toBeVisible();
+    await expect(page.locator("[data-em-alta]")).toHaveCount(0);
+    await page.getByRole("button", { name: /Escrever o meu assunto/i }).click();
+    await expect(page).toHaveURL(/\/criar\/tema-livre/);
+  });
+
+  test("o cartão leva o assunto pela chave: se ele sai da lista antes de a pessoa abrir o Objetivo, volta ao Criar, nunca cai em outro tema", async ({ page }) => {
+    const { email } = await prepararMarca({ assunto: "Frente fria" });
+    await entrar(page, email);
+    await page.goto("/criar");
+    await page.locator("[data-em-alta]").getByRole("button", { name: "Criar o roteiro" }).click();
+    await expect(page).toHaveURL(/\/criar\/objetivo\?tema=\d+&momento=/);
+    await page.goto("/criar/objetivo?tema=0&momento=assunto-que-nao-existe");
+    await expect(page).toHaveURL(/\/criar$/);
+  });
+
   test("a porta Os temas de hoje tem o cartão no alto, com Quero esse, e o tema do momento não se repete entre os cartões comuns", async ({ page }) => {
     const { email, assunto } = await prepararMarca({ assunto: "Frente fria" });
     await entrar(page, email);
@@ -192,6 +213,17 @@ test.describe("a tela do roteiro e o Histórico", () => {
     await expect(aviso).toContainText("O roteiro continua seu");
     await aviso.getByRole("link", { name: "Ver os temas de hoje" }).click();
     await expect(page).toHaveURL(/\/criar\/temas/);
+  });
+
+  test("o roteiro de ontem com o assunto ainda em alta: selo neutro 'Era um assunto do momento', sem dizer que o assunto saiu", async ({ page }) => {
+    const { email, assunto, roteiroId } = await prepararMarca({ assunto: "Frente fria", roteiro: { data: "ontem" } });
+    await entrar(page, email);
+    await page.goto(`/roteiros/${roteiroId}`);
+
+    await expect(page.locator("[data-selo-momento='outroDia']")).toContainText("Era um assunto do momento");
+    const aviso = page.locator("[data-aviso-passou]");
+    await expect(aviso).toContainText(`${assunto} era o assunto do dia em que o roteiro foi escrito`);
+    await expect(aviso).not.toContainText("saiu do que está em alta");
   });
 
   test("o Histórico mostra o selo 'do momento: <assunto>' no roteiro que nasceu de um assunto em alta", async ({ page }) => {
