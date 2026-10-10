@@ -49,10 +49,10 @@ export type ListaDeAgora = { coletadaEm: Date; assuntos: TendenciaBrasil[] };
 /** Um assunto da lista de agora, na forma que o roteiro guarda (a `fonte` e a `url` são as da primeira fonte, como no tema do momento). */
 export type AssuntoEmAlta = { chave: string; assunto: string; termos: string[]; fonte: string; url: string | null; coletadaEm: string };
 
-/** O assunto de uma chave na lista de agora, ou nulo se ele já saiu dela (ou a lista passou de 18 horas). */
+/** O assunto de uma chave na lista de agora, ou nulo se ele já saiu dela (ou a lista passou de 18 horas) ou é delicado (política, tragédia: nunca vira assunto do momento, nem pela mão da pessoa). */
 export async function assuntoEmAltaDaLista(chave: string, agora: Date = new Date()): Promise<AssuntoEmAlta | null> {
   const lista = await listaDeTendenciasDeAgora(agora);
-  const achado = lista?.assuntos.find((a) => a.chave === chave);
+  const achado = lista?.assuntos.find((a) => a.chave === chave && !a.sensivel);
   if (!lista || !achado) return null;
   const primeira = achado.fontes[0];
   return {

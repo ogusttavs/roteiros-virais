@@ -955,7 +955,7 @@ export function RoteiroTela({
 
         {/* E55 PR 2b (passo 21): o roteiro do momento não veio de um vídeo do banco, veio de um assunto: o "De onde veio" mostra as fontes dele e a ligação com o ramo, que é do sistema. */}
         {momento ? (
-          <section className={[styles.referenciaVazia, styles.ladoDeOndeVeio].join(" ")} ref={definirRefDeOndeVeio} aria-label={textosRoteiro.doMomento.deOndeVeioAria} data-de-onde-veio-momento>
+          <section className={[styles.referenciaVazia, styles.ladoDeOndeVeio, styles.deOndeVeioMomento].join(" ")} ref={definirRefDeOndeVeio} aria-label={textosRoteiro.doMomento.deOndeVeioAria} data-de-onde-veio-momento>
             <h2>{textosRoteiro.doMomento.deOndeVeioTitulo}</h2>
             <ul className={styles.fontesMomento}>
               {momento.fonteGoogle ? (

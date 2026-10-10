@@ -1030,7 +1030,13 @@
   background: var(--cor-superficie-hover);
 }
 
-/* O "De onde veio" do momento: uma linha por fonte do assunto, e a ligação com o ramo. */
+/* O "De onde veio" do momento: uma linha por fonte do assunto, e a ligação com o ramo. Até 1023px os blocos fluem na ordem do documento: o espaço vem de cima, como o de "Como editar". */
+@media (max-width: 1023px) {
+  .deOndeVeioMomento {
+    margin-top: var(--espaco-6);
+  }
+}
+
 .fontesMomento {
   display: grid;
   gap: var(--espaco-3);

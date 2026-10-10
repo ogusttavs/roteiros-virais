@@ -158,6 +158,14 @@ describe("o assunto trazido para o ramo (Tema livre com o assunto preso)", () =>
     expect(roteiro.data).toBe(amanha);
   });
 
+  it("a chave de um assunto delicado, mesmo mandada na mão, não faz o roteiro nascer do momento", async () => {
+    await rodada(new Date(Date.now() - 60_000), [{ assunto: "Eleições 2026", termos: ["eleição"], sensivel: true }]);
+    const amanha = new Date(Date.now() + 24 * HORA).toISOString().slice(0, 10);
+    const roteiro = await gerarRoteiro(clienteId, { origem: "livre", textoTema: "o que a eleição muda para o meu negócio", objetivo: "alcance", assuntoEmAlta: "eleicoes 2026", data: amanha });
+    expect(roteiro.temaDoMomento).toBeNull();
+    expect(roteiro.data).toBe(amanha);
+  });
+
   it("o roteiro de um Tema livre comum nunca guarda assunto, mesmo com um assunto na lista de agora", async () => {
     await rodada(new Date(Date.now() - 60_000), [{ assunto: "Frente fria" }]);
     const roteiro = await gerarRoteiro(clienteId, { origem: "livre", textoTema: "como tirar mancha de sofá", objetivo: "alcance" });
