@@ -151,6 +151,39 @@ describe("gerarVersoes", () => {
     expect(comVersoes.some((e) => e.includes(ganchos[0]) && e.includes(ganchos[1]))).toBe(true);
   });
 
+  it("o verificador da versão seguinte confere o gancho e o tipo de abertura da anterior, como se ela já fosse um roteiro recente", async () => {
+    await gerarVersoes(clienteId, pedido(), 3);
+    const chamadas = vi
+      .mocked(verificador.gerarComVerificacao)
+      .mock.calls.filter(([params]) => params.tarefa === "roteiro")
+      .map(([params]) => params);
+    const linhas = await db().select().from(versoesDoRoteiro).orderBy(versoesDoRoteiro.ordem);
+    const valores = linhas.map((l) => l.valores as { conteudo: { gancho: string }; tipoAbertura: string | null });
+    expect(valores[0].tipoAbertura).not.toBeNull();
+    // A segunda confere com o gancho da primeira; a terceira com os dois, o mais recente primeiro.
+    expect(chamadas[1].ganchosUltimos5).toEqual([valores[0].conteudo.gancho]);
+    expect(chamadas[2].ganchosUltimos5).toEqual([valores[1].conteudo.gancho, valores[0].conteudo.gancho]);
+    expect(chamadas[1].ganchosRecentes).toContain(valores[0].conteudo.gancho);
+    // O tipo de abertura anterior para o verificador é o da versão que acabou de ser escrita (ou nenhum, quando o serviço mandou repetir de propósito).
+    expect([null, valores[0].tipoAbertura]).toContain(chamadas[1].tipoAberturaAnterior);
+    expect([null, valores[1].tipoAbertura]).toContain(chamadas[2].tipoAberturaAnterior);
+    expect(chamadas[0].ganchosUltimos5).toEqual([]);
+  });
+
+  it("em Story e em vídeo sem fala, a próxima versão também recebe o que a anterior abriu dizendo (nunca um gancho vazio)", async () => {
+    for (const extra of [{ formato: "story" as const }, { estilo: "sem_fala" as const }]) {
+      vi.mocked(verificador.gerarComVerificacao).mockClear();
+      await gerarVersoes(clienteId, pedido(`${TEMA} ${Object.keys(extra)[0]}`, extra), 2);
+      const entradas = vi
+        .mocked(verificador.gerarComVerificacao)
+        .mock.calls.filter(([params]) => params.tarefa === "roteiro")
+        .map(([params]) => String(params.entrada));
+      const segunda = entradas[1];
+      expect(segunda).toContain("outra versão deste mesmo tema, escrita agora");
+      expect(segunda).not.toContain('gancho: ""');
+    }
+  });
+
   it("o juiz recebe a mesma rubrica nas três versões e o roteiro de uma só por vez", async () => {
     await gerarVersoes(clienteId, pedido());
     const chamadas = vi.mocked(cliente.gerarEstruturado).mock.calls.filter(([params]) => params.tarefa === "notaDaVersao");
@@ -230,6 +263,10 @@ describe("o teto de segurança do dia", () => {
       // O teto é de cada marca: a outra continua livre.
       const daOutra = await gerarVersoes(outraMarcaId, pedido(), 1);
       expect(daOutra.versoes).toHaveLength(1);
+      // E é do dia: o que foi escrito antes de hoje não conta.
+      await db().update(versoesDoRoteiro).set({ criadoEm: new Date(Date.now() - 3 * 86_400_000) }).where(eq(versoesDoRoteiro.clienteId, clienteId));
+      const deNovo = await gerarVersoes(clienteId, pedido(), 3);
+      expect(deNovo.versoes).toHaveLength(3);
     } finally {
       config.regras.roteirosPorDiaMax = teto;
     }
@@ -309,7 +346,8 @@ describe("ficarComVersao", () => {
 
   it("a versão de outra marca não vira roteiro de quem pede", async () => {
     const { versoes } = await gerarVersoes(clienteId, pedido(), 1);
-    await expect(ficarComVersao(outraMarcaId, versoes[0].id)).rejects.toBeInstanceOf(ErroRoteiro);
+    // Para a outra marca a versão simplesmente não existe (nunca "já está sendo escolhida").
+    await expect(ficarComVersao(outraMarcaId, versoes[0].id)).rejects.toThrow("versao nao encontrada");
     expect(await db().select().from(roteiros)).toHaveLength(0);
     expect((await db().select().from(versoesDoRoteiro).where(eq(versoesDoRoteiro.id, versoes[0].id)))[0].escolhidaEm).toBeNull();
   });

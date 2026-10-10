@@ -938,8 +938,9 @@ async function gerarConteudo(dados: MontarERoteiroDados): Promise<{
     marcaCitadaPorId(dados.momento?.marcaId),
   ]);
 
-  // E26 (4b): as versões deste mesmo tema já escritas agora entram na frente do que o banco lembra (elas ainda não são roteiro).
-  const versoesJaEscritas = dados.versoesDoMesmoTema ?? [];
+  // E26 (4b): as versões deste mesmo tema já escritas agora entram na frente do que o banco lembra (elas ainda não são roteiro), a mais recente primeiro, como as listas do banco: o
+  // `[0]` é o "roteiro anterior" que o verificador confere.
+  const versoesJaEscritas = [...(dados.versoesDoMesmoTema ?? [])].reverse();
   const roteirosRecentes: RoteiroRecente[] = [
     ...versoesJaEscritas.map((v) => ({ tema: v.tema, objetivo: v.objetivo, status: "outra versão deste mesmo tema, escrita agora", gancho: v.gancho, origem: "livre" as const })),
     ...roteirosRecentesDoBanco,
