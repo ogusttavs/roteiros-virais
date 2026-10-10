@@ -22,14 +22,13 @@ type Props = {
   menu?: ReactNode;
   /** O rótulo de estado do roteiro criado ("a gravar", "gravado", "postado"). */
   estado?: string;
-  /** Mais uma ação ao lado do botão, como "Trazer para o meu ramo de outro jeito" no Criar. */
-  acaoExtra?: ReactNode;
+  /** Mais uma ação ao lado do botão, em texto, como "Trazer para o meu ramo de outro jeito" no Criar. */
+  acaoExtra?: { rotulo: string; aoClicar: () => void };
 };
 
 /** A linha mono do cartão: de onde vem o assunto e desde quando está em alta. */
-export function linhaDaFonte(cartao: DadosDoCartao): string {
-  const fonte = t.fonte(cartao.doGoogle, cartao.doYoutube);
-  return cartao.desde ? `${fonte} · ${t.desde(cartao.desde.dia, cartao.desde.hora)}` : fonte;
+export function linhaDaFonte(cartao: Pick<DadosDoCartao, "doGoogle" | "doYoutube" | "desde">): string {
+  return t.linhaDaFonte(cartao.doGoogle, cartao.doYoutube, cartao.desde);
 }
 
 /** O número que prova o assunto: as buscas do Google quando existem; sem número, só o que se sabe (vem do YouTube), nunca um valor inventado. */
@@ -77,7 +76,11 @@ export function CartaoEmAlta({ cartao, destaque, rotuloDoBotao, ocupado = false,
           >
             {rotulo}
           </button>
-          {acaoExtra}
+          {acaoExtra ? (
+            <button type="button" className={styles.botaoTexto} disabled={ocupado} onClick={acaoExtra.aoClicar}>
+              {acaoExtra.rotulo}
+            </button>
+          ) : null}
         </div>
       </div>
 

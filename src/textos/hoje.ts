@@ -340,5 +340,13 @@ export const textosHoje = {
     /** Só quando o Google trouxe o número; sem ele, o cartão não inventa. */
     buscas: (numero: string) => `Mais de ${numero} buscas no Google hoje.`,
     soYoutube: "Entre os vídeos mais vistos do YouTube no Brasil hoje.",
+    /** A linha mono do cartão e do assunto preso no Tema livre: de onde vem o assunto e desde quando está em alta. */
+    linhaDaFonte: (google: boolean, youtube: boolean, desde: { dia: "hoje" | "ontem" | "antes"; hora: number } | null) => {
+      const fonte = google && youtube ? "Buscas do Google e vídeos do YouTube no Brasil" : youtube ? "Vídeos do YouTube no Brasil" : "Buscas do Google no Brasil";
+      if (!desde) return fonte;
+      return `${fonte} · ${desde.dia === "antes" ? "em alta desde antes de ontem" : `em alta desde ${desde.dia}, ${desde.hora}h`}`;
+    },
+    /** A fonte em duas ou três palavras, para as listas ("Google e YouTube · desde hoje, 8h"). */
+    fonteCurta: (google: boolean, youtube: boolean) => (google && youtube ? "Google e YouTube" : youtube ? "YouTube" : "Google"),
   },
 };
