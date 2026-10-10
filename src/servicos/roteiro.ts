@@ -714,6 +714,16 @@ async function resolverTema(
   return { tema: tema.titulo, evidenciasPrevistas: tema.evidencias, doMomento: tema.doMomento ? guardarTemaDoMomento(tema.doMomento, tema.porQue) : null };
 }
 
+/** O tema de um pedido, já resolvido: o título, as evidências que o tema do dia validou e, quando nasceu de um assunto em alta, o assunto. */
+export type TemaResolvido = Awaited<ReturnType<typeof resolverTema>>;
+
+/** Resolve o tema do pedido uma vez (E26, 4b: as versões de um grupo repartem o mesmo resultado, a de agora e as de "Gerar outra" depois). */
+export async function resolverTemaDoPedido(clienteId: number, params: ParametrosGerarRoteiro): Promise<TemaResolvido> {
+  const cliente = await clientePorId(clienteId);
+  if (!cliente) throw new ErroRoteiro("cliente nao encontrado.");
+  return resolverTema(cliente, params);
+}
+
 /** O que o roteiro guarda do assunto em alta (o `doMomento` do tema sem o encaixe, que só serve para escolher), mais a ligação com o ramo que o modelo escreveu. */
 function guardarTemaDoMomento(doMomento: NonNullable<TemaDoDia["doMomento"]>, ligacao: string | null): TemaDoMomentoGuardado {
   const { chave, assunto, termos, fonte, url, coletadaEm } = doMomento;
@@ -939,8 +949,9 @@ async function gerarConteudo(dados: MontarERoteiroDados): Promise<{
   ]);
 
   // E26 (4b): as versões deste mesmo tema já escritas agora entram na frente do que o banco lembra (elas ainda não são roteiro), a mais recente primeiro, como as listas do banco: o
-  // `[0]` é o "roteiro anterior" que o verificador confere.
-  const versoesJaEscritas = [...(dados.versoesDoMesmoTema ?? [])].reverse();
+  // `[0]` é o "roteiro anterior" que o verificador confere. Só as últimas 5, como o banco: o verificador reprova gancho que abre com a mesma palavra de qualquer item da lista, e um grupo de
+  // vinte versões não pode fechar todas as portas para a vigésima primeira.
+  const versoesJaEscritas = (dados.versoesDoMesmoTema ?? []).slice(-ULTIMOS_ROTEIROS_PARA_ABERTURA).reverse();
   const roteirosRecentes: RoteiroRecente[] = [
     ...versoesJaEscritas.map((v) => ({ tema: v.tema, objetivo: v.objetivo, status: "outra versão deste mesmo tema, escrita agora", gancho: v.gancho, origem: "livre" as const })),
     ...roteirosRecentesDoBanco,
@@ -1262,11 +1273,17 @@ export async function gerarRoteiro(clienteId: number, params: ParametrosGerarRot
  * Tudo o que `gerarRoteiro` faz antes de gravar (E26, 4b): resolve o tema, monta o contexto e chama a IA com o verificador, e devolve a linha pronta. Quem grava decide onde: `gerarRoteiro` em
  * `roteiros`, as versões em `versoes_do_roteiro`. `versoesDoMesmoTema` faz a versão nova não repetir o gancho nem a abertura das que já foram escritas.
  */
-export async function montarRoteiro(clienteId: number, params: ParametrosGerarRoteiro, versoesDoMesmoTema?: VersaoJaEscrita[]): Promise<ValoresDoRoteiro> {
+export async function montarRoteiro(
+  clienteId: number,
+  params: ParametrosGerarRoteiro,
+  opcoes: { versoesDoMesmoTema?: VersaoJaEscrita[]; temaResolvido?: TemaResolvido } = {},
+): Promise<ValoresDoRoteiro> {
+  const { versoesDoMesmoTema } = opcoes;
   const cliente = await clientePorId(clienteId);
   if (!cliente) throw new ErroRoteiro("cliente nao encontrado.");
 
-  const { tema, evidenciasPrevistas, doMomento } = await resolverTema(cliente, params);
+  // As versões de um mesmo grupo recebem o tema já resolvido uma vez (E26, 4b): "sugerido" é um índice na lista do dia, que muda de um instante para o outro, e "outra versão" tem de ser do mesmo tema.
+  const { tema, evidenciasPrevistas, doMomento } = opcoes.temaResolvido ?? (await resolverTema(cliente, params));
   // E55: tendência é para o mesmo dia ("não adianta pegar uma tendência e fazer daqui a uma semana"): o tema do momento não vai para outro dia, e a recusa é do servidor.
   if (doMomento && params.data && params.data !== hojeISO()) {
     throw new ErroRoteiro(textosHoje.emAlta.naoMudaDeDia);

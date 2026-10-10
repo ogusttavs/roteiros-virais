@@ -2135,7 +2135,7 @@ export type NotasDaVersao = {
  * agenda do Hoje, no Histórico, no planejador, no lembrete e na curva sem ninguém ter escolhido nenhuma.
  *
  * `grupo` junta as versões escritas para o mesmo tema e o mesmo objetivo (um texto, não uma chave: nasce com a primeira). `parametros` é o pedido de geração como veio (para "Gerar outra" escrever
- * mais uma igual), `valores` é a linha de `roteiros` pronta, sem a marca. `notas` é nulo enquanto o juiz não respondeu (ou quando falhou: a tela mostra a versão sem nota e ordena pela ordem de
+ * mais uma igual: o pedido e o tema já resolvido uma vez, `{ pedido, tema }`, ver `ParametrosDaVersao`), `valores` é a linha de `roteiros` pronta, sem a marca. `notas` é nulo enquanto o juiz não respondeu (ou quando falhou: a tela mostra a versão sem nota e ordena pela ordem de
  * escrita). `escolhidaEm` e `roteiroId` dizem que esta versão virou o roteiro do dia.
  */
 export const versoesDoRoteiro = pgTable(

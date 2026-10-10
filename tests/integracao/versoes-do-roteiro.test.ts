@@ -6,12 +6,14 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { db, getPool } from "@/db";
-import { briefings, clientes, nichos, roteiros, user, versoesDoRoteiro } from "@/db/schema";
+import { briefings, clientes, nichos, roteiros, temasDia, user, versoesDoRoteiro } from "@/db/schema";
 import * as cliente from "@/ia/cliente";
+import * as registro from "@/ia/registro";
 import * as verificador from "@/ia/verificador";
 import { config, hojeISO } from "@/lib/config";
 import { ErroRoteiro, roteirosDoCliente } from "@/servicos/roteiro";
-import { ficarComVersao, gerarOutraVersao, gerarVersoes, notaDoObjetivo, ordenarVersoes, versoesDoGrupo, type VersaoDoGrupo } from "@/servicos/versoes";
+import { ficarComVersao, gerarOutraVersao, gerarVersoes, gruposEmAberto, notaDoObjetivo, ordenarVersoes, versoesDoGrupo, type VersaoDoGrupo } from "@/servicos/versoes";
+import { textosHoje } from "@/textos/hoje";
 import { textosRoteiro } from "@/textos/roteiro";
 
 import { resetarSchema } from "../../scripts/resetar-schema";
@@ -20,6 +22,10 @@ import { resetarSchema } from "../../scripts/resetar-schema";
 vi.mock("@/ia/cliente", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/ia/cliente")>();
   return { ...original, gerarEstruturado: vi.fn(original.gerarEstruturado) };
+});
+vi.mock("@/ia/registro", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/ia/registro")>();
+  return { ...original, registrarGeracao: vi.fn(original.registrarGeracao) };
 });
 vi.mock("@/ia/verificador", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/ia/verificador")>();
@@ -68,6 +74,7 @@ beforeEach(async () => {
   await db().delete(roteiros);
   vi.mocked(verificador.gerarComVerificacao).mockClear();
   vi.mocked(cliente.gerarEstruturado).mockClear();
+  vi.mocked(registro.registrarGeracao).mockClear();
 });
 
 afterAll(async () => {
@@ -104,6 +111,14 @@ describe("a ordem da comparação", () => {
     expect(ordenarVersoes(lista, "alcance").map((v) => v.ordem)).toEqual([3, 1, 2, 4]);
     // "lembrem de você": 8 (2), 8 (4), 7 (1), 5 (3).
     expect(ordenarVersoes(lista, "engajamento").map((v) => v.ordem)).toEqual([2, 4, 1, 3]);
+  });
+
+  it("o empate pela média é de verdade: as mesmas notas em outra ordem não desempatam", () => {
+    // 5 + 5,1 + 5,2 e 5 + 5,2 + 5,1 diferem no último bit em ponto flutuante; para a pessoa é o mesmo número.
+    // A segunda versão é a que, sem arredondar, teria a média "maior" por ruído de ponto flutuante.
+    const lista = [versaoFalsa(1, notas(5, 5.2, 5.1)), versaoFalsa(2, notas(5, 5.1, 5.2))];
+    expect(ordenarVersoes(lista, "alcance").map((v) => v.ordem)).toEqual([1, 2]);
+    expect(ordenarVersoes([lista[1], lista[0]], "alcance").map((v) => v.ordem)).toEqual([1, 2]);
   });
 
   it("a versão sem nota (o juiz falhou) vai depois das que têm, pela ordem de escrita, e a lista original não muda", () => {
@@ -170,6 +185,15 @@ describe("gerarVersoes", () => {
     expect(chamadas[0].ganchosUltimos5).toEqual([]);
   });
 
+  it("o que o verificador confere são as últimas 5 versões do grupo, a mais recente primeiro, não o grupo inteiro", async () => {
+    const { grupo, versoes } = await gerarVersoes(clienteId, pedido(), 7);
+    expect(versoes).toHaveLength(7);
+    vi.mocked(verificador.gerarComVerificacao).mockClear();
+    await gerarOutraVersao(clienteId, grupo);
+    const chamada = vi.mocked(verificador.gerarComVerificacao).mock.calls.find(([params]) => params.tarefa === "roteiro")![0];
+    expect(chamada.ganchosUltimos5).toEqual(versoes.slice(-5).reverse().map((v) => v.conteudo.gancho));
+  });
+
   it("em Story e em vídeo sem fala, a próxima versão também recebe o que a anterior abriu dizendo (nunca um gancho vazio)", async () => {
     for (const extra of [{ formato: "story" as const }, { estilo: "sem_fala" as const }]) {
       vi.mocked(verificador.gerarComVerificacao).mockClear();
@@ -210,6 +234,57 @@ describe("gerarVersoes", () => {
       expect(ordenarVersoes(versoes, "conversao").map((v) => v.ordem)).toEqual([1, 2, 3]);
     } finally {
       vi.mocked(cliente.gerarEstruturado).mockImplementation(original);
+    }
+  });
+
+  it("as duas frases do juiz seguem a regra de texto: travessão vira vírgula, emoji sai e jargão apaga a frase", async () => {
+    const original = vi.mocked(cliente.gerarEstruturado).getMockImplementation()!;
+    const travessao = String.fromCharCode(0x2014);
+    const rosto = String.fromCodePoint(0x1f600);
+    vi.mocked(cliente.gerarEstruturado).mockImplementation(async (params) => {
+      const saida = await original(params);
+      if (params.tarefa !== "notaDaVersao") return saida;
+      return {
+        ...saida,
+        dados: { ...(saida.dados as object), fraseDoObjetivo: `responde a dúvida ${travessao} e mostra o resultado ${rosto}`, jeitoDiferente: "começa pelo engajamento da pessoa" },
+      } as typeof saida;
+    });
+    try {
+      const { versoes } = await gerarVersoes(clienteId, pedido(), 1);
+      expect(versoes[0].notas?.fraseDoObjetivo).toBe("responde a dúvida, e mostra o resultado");
+      expect(versoes[0].notas?.jeitoDiferente).toBe("");
+    } finally {
+      vi.mocked(cliente.gerarEstruturado).mockImplementation(original);
+    }
+  });
+
+  it("se gravar as notas falha, a geração (já paga) não cai: as versões ficam sem nota", async () => {
+    const banco = db();
+    const updateOriginal = banco.update.bind(banco);
+    const espiao = vi.spyOn(banco, "update").mockImplementation(((tabela: unknown) => {
+      if (tabela === versoesDoRoteiro) return { set: () => ({ where: () => Promise.reject(new Error("update falhou")) }) };
+      return updateOriginal(tabela as never);
+    }) as never);
+    try {
+      const { versoes } = await gerarVersoes(clienteId, pedido(`${TEMA} [notas 9.0 9.0 9.0]`), 2);
+      expect(versoes).toHaveLength(2);
+      expect(versoes.every((v) => v.notas === null)).toBe(true);
+    } finally {
+      espiao.mockRestore();
+    }
+  });
+
+  it("se o registro do custo da nota falha, a nota que já foi paga fica", async () => {
+    const original = vi.mocked(registro.registrarGeracao).getMockImplementation()!;
+    vi.mocked(registro.registrarGeracao).mockImplementation(async (dados) => {
+      if (dados.tarefa === "notaDaVersao") throw new Error("registro fora do ar");
+      return original(dados);
+    });
+    try {
+      const { versoes } = await gerarVersoes(clienteId, pedido(`${TEMA} [notas 7.0 7.5 8.0]`), 1);
+      expect(versoes[0].notas).toMatchObject({ viralizar: 7, chamarem: 7.5, lembrarem: 8 });
+    } finally {
+      vi.mocked(registro.registrarGeracao).mockImplementation(original);
     }
   });
 
@@ -287,10 +362,115 @@ describe("gerarOutraVersao", () => {
     expect(await versoesDoGrupo(clienteId, grupo)).toHaveLength(3);
   });
 
+  it("o tema sugerido se resolve uma vez: a lista do dia mudar depois não troca o tema de 'Gerar outra'", async () => {
+    const lista = (prefixo: string) => [1, 2, 3].map((n) => ({ titulo: `${prefixo} ${n}`, descricao: "d", porQue: "p", evidencias: [], puxaPara: "alcance" as const }));
+    await db().delete(temasDia);
+    await db().insert(temasDia).values({ nichoId, data: hojeISO(), temas: lista("tema da manha") });
+    try {
+      const { grupo, versoes } = await gerarVersoes(clienteId, { origem: "sugerido", temaIndice: 1, objetivo: "alcance" }, 2);
+      expect(versoes.map((v) => v.tema)).toEqual(["tema da manha 2", "tema da manha 2"]);
+      // A lista do dia é outra (outros temas nos mesmos lugares).
+      await db().update(temasDia).set({ temas: lista("tema da tarde") }).where(eq(temasDia.nichoId, nichoId));
+      const nova = await gerarOutraVersao(clienteId, grupo);
+      expect(nova.tema).toBe("tema da manha 2");
+      // E a lista sumir não derruba "Gerar outra" (o tema já estava resolvido).
+      await db().delete(temasDia);
+      const outra = await gerarOutraVersao(clienteId, grupo);
+      expect(outra.tema).toBe("tema da manha 2");
+    } finally {
+      await db().delete(temasDia);
+    }
+  });
+
+  it("dois 'Gerar outra' ao mesmo tempo escrevem duas versões em ordens seguidas, sem erro de banco", async () => {
+    const { grupo } = await gerarVersoes(clienteId, pedido(), 2);
+    const resultados = await Promise.all([gerarOutraVersao(clienteId, grupo), gerarOutraVersao(clienteId, grupo)]);
+    expect(resultados.map((v) => v.ordem).sort()).toEqual([3, 4]);
+    expect((await versoesDoGrupo(clienteId, grupo)).map((v) => v.ordem)).toEqual([1, 2, 3, 4]);
+  });
+
+  it("se a ordem escolhida já foi tomada por outra versão na hora de gravar, tenta a seguinte em vez de perder a geração", async () => {
+    const { grupo } = await gerarVersoes(clienteId, pedido(), 2);
+    const banco = db();
+    const insertOriginal = banco.insert.bind(banco);
+    let colidiu = false;
+    const espiao = vi.spyOn(banco, "insert").mockImplementation(((tabela: unknown) => {
+      if (tabela === versoesDoRoteiro && !colidiu) {
+        colidiu = true;
+        return { values: () => ({ returning: () => Promise.reject(Object.assign(new Error("duplicate key value violates unique constraint"), { code: "23505" })) }) };
+      }
+      return insertOriginal(tabela as never);
+    }) as never);
+    try {
+      const nova = await gerarOutraVersao(clienteId, grupo);
+      expect(colidiu).toBe(true);
+      expect(nova.ordem).toBe(3);
+      expect(await versoesDoGrupo(clienteId, grupo)).toHaveLength(3);
+    } finally {
+      espiao.mockRestore();
+    }
+  });
+
+  it("um erro de banco que não é de ordem repetida sobe, sem insistir", async () => {
+    const { grupo } = await gerarVersoes(clienteId, pedido(), 1);
+    const banco = db();
+    const insertOriginal = banco.insert.bind(banco);
+    let tentativas = 0;
+    const espiao = vi.spyOn(banco, "insert").mockImplementation(((tabela: unknown) => {
+      if (tabela === versoesDoRoteiro) {
+        tentativas += 1;
+        return { values: () => ({ returning: () => Promise.reject(new Error("conexao caiu")) }) };
+      }
+      return insertOriginal(tabela as never);
+    }) as never);
+    try {
+      await expect(gerarOutraVersao(clienteId, grupo)).rejects.toThrow("conexao caiu");
+      expect(tentativas).toBe(1);
+    } finally {
+      espiao.mockRestore();
+    }
+  });
+
+  it("o assunto em alta é do dia: um grupo de ontem não escreve mais uma versão dele", async () => {
+    const { grupo } = await gerarVersoes(clienteId, pedido(), 1);
+    const [linha] = await db().select().from(versoesDoRoteiro).where(eq(versoesDoRoteiro.grupo, grupo));
+    const parametros = linha.parametros as { tema: Record<string, unknown> };
+    await db()
+      .update(versoesDoRoteiro)
+      .set({
+        criadoEm: new Date(Date.now() - 2 * 86_400_000),
+        parametros: { ...parametros, tema: { ...parametros.tema, doMomento: { chave: "frente-fria", assunto: "Frente fria", termos: [], fonte: "google", url: null, coletadaEm: "2020-01-01T00:00:00.000Z", ligacao: null } } },
+      })
+      .where(eq(versoesDoRoteiro.id, linha.id));
+    await expect(gerarOutraVersao(clienteId, grupo)).rejects.toThrow(textosHoje.emAlta.naoMudaDeDia);
+  });
+
   it("o grupo de outra marca não existe para quem pede", async () => {
     const { grupo } = await gerarVersoes(clienteId, pedido(), 1);
-    await expect(gerarOutraVersao(outraMarcaId, grupo)).rejects.toBeInstanceOf(ErroRoteiro);
+    await expect(gerarOutraVersao(outraMarcaId, grupo)).rejects.toThrow(textosRoteiro.versoes.naoEncontrada);
     expect(await versoesDoGrupo(outraMarcaId, grupo)).toEqual([]);
+  });
+});
+
+describe("gruposEmAberto", () => {
+  it("lista os grupos da marca em que nada virou roteiro, o mais novo primeiro, e some com o grupo que a pessoa resolveu", async () => {
+    const primeiro = await gerarVersoes(clienteId, pedido(`${TEMA} um`), 2);
+    const segundo = await gerarVersoes(clienteId, pedido(`${TEMA} dois`), 3);
+    await gerarVersoes(outraMarcaId, pedido(`${TEMA} da outra`), 1);
+
+    const abertos = await gruposEmAberto(clienteId);
+    expect(abertos.map((g) => g.grupo)).toEqual([segundo.grupo, primeiro.grupo]);
+    expect(abertos[0]).toMatchObject({ tema: expect.stringContaining("dois"), objetivo: "conversao", quantidade: 3 });
+    expect(abertos[1].quantidade).toBe(2);
+
+    await ficarComVersao(clienteId, primeiro.versoes[0].id);
+    expect((await gruposEmAberto(clienteId)).map((g) => g.grupo)).toEqual([segundo.grupo]);
+  });
+
+  it("o grupo de três dias atrás já não é 'em aberto'", async () => {
+    const { grupo } = await gerarVersoes(clienteId, pedido(), 1);
+    await db().update(versoesDoRoteiro).set({ criadoEm: new Date(Date.now() - 3 * 86_400_000) }).where(eq(versoesDoRoteiro.grupo, grupo));
+    expect(await gruposEmAberto(clienteId)).toEqual([]);
   });
 });
 
@@ -335,6 +515,35 @@ describe("ficarComVersao", () => {
     expect(roteiro.data).toBe(planejado);
   });
 
+  it("um dia planejado que já passou não vira roteiro atrasado: vale hoje", async () => {
+    const { versoes } = await gerarVersoes(clienteId, pedido(), 1);
+    const [linha] = await db().select().from(versoesDoRoteiro).where(eq(versoesDoRoteiro.id, versoes[0].id));
+    const parametros = linha.parametros as { pedido: Record<string, unknown> };
+    await db()
+      .update(versoesDoRoteiro)
+      .set({ parametros: { ...parametros, pedido: { ...parametros.pedido, data: "2020-01-01" } } })
+      .where(eq(versoesDoRoteiro.id, linha.id));
+    expect((await ficarComVersao(clienteId, versoes[0].id)).data).toBe(hojeISO());
+  });
+
+  it("a pessoa pode ficar com mais de uma versão do grupo: cada uma vira o seu roteiro", async () => {
+    const { versoes } = await gerarVersoes(clienteId, pedido(), 2);
+    const a = await ficarComVersao(clienteId, versoes[0].id);
+    const b = await ficarComVersao(clienteId, versoes[1].id);
+    expect(a.id).not.toBe(b.id);
+    expect(await db().select().from(roteiros)).toHaveLength(2);
+  });
+
+  it("se o roteiro da versão foi apagado, a versão volta a poder ser escolhida", async () => {
+    const { versoes } = await gerarVersoes(clienteId, pedido(), 1);
+    const primeiro = await ficarComVersao(clienteId, versoes[0].id);
+    await db().delete(roteiros).where(eq(roteiros.id, primeiro.id));
+    expect((await versoesDoGrupo(clienteId, versoes[0].grupo))[0]).toMatchObject({ escolhida: false, roteiroId: null });
+    const segundo = await ficarComVersao(clienteId, versoes[0].id);
+    expect(segundo.id).not.toBe(primeiro.id);
+    expect(await db().select().from(roteiros)).toHaveLength(1);
+  });
+
   it("dois pedidos ao mesmo tempo criam um roteiro só", async () => {
     const { versoes } = await gerarVersoes(clienteId, pedido(), 1);
     const resultados = await Promise.allSettled([ficarComVersao(clienteId, versoes[0].id), ficarComVersao(clienteId, versoes[0].id)]);
@@ -347,7 +556,7 @@ describe("ficarComVersao", () => {
   it("a versão de outra marca não vira roteiro de quem pede", async () => {
     const { versoes } = await gerarVersoes(clienteId, pedido(), 1);
     // Para a outra marca a versão simplesmente não existe (nunca "já está sendo escolhida").
-    await expect(ficarComVersao(outraMarcaId, versoes[0].id)).rejects.toThrow("versao nao encontrada");
+    await expect(ficarComVersao(outraMarcaId, versoes[0].id)).rejects.toThrow(textosRoteiro.versoes.naoEncontrada);
     expect(await db().select().from(roteiros)).toHaveLength(0);
     expect((await db().select().from(versoesDoRoteiro).where(eq(versoesDoRoteiro.id, versoes[0].id)))[0].escolhidaEm).toBeNull();
   });

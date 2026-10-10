@@ -10,7 +10,7 @@
  */
 import { randomUUID } from "node:crypto";
 
-import { and, asc, eq, gte, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNull, sql } from "drizzle-orm";
 
 import { db } from "@/db";
 import { roteiros, versoesDoRoteiro, type ConteudoRoteiro, type NotasDaVersao, type Objetivo, type VersaoDoRoteiro } from "@/db/schema";
@@ -19,15 +19,32 @@ import * as notaIA from "@/ia/prompts/notaDaVersao";
 import { registrarGeracao } from "@/ia/registro";
 import { config, hojeISO } from "@/lib/config";
 import { logger } from "@/lib/log";
+import { EMOJI, encontrarProblemas } from "@/lib/regras-de-texto";
+import { textosHoje } from "@/textos/hoje";
 import { textosRoteiro } from "@/textos/roteiro";
 
 import { formatarPerfilCompilado, perfilDoCliente } from "./briefing";
 import { clientePorId } from "./clientes";
 import { inicioDoDiaEmSaoPaulo } from "./noticias-do-dia";
-import { ErroRoteiro, montarRoteiro, type ParametrosGerarRoteiro, type RoteiroLinha, type ValoresDoRoteiro, type VersaoJaEscrita } from "./roteiro";
+import {
+  ErroRoteiro,
+  montarRoteiro,
+  resolverTemaDoPedido,
+  type ParametrosGerarRoteiro,
+  type RoteiroLinha,
+  type TemaResolvido,
+  type ValoresDoRoteiro,
+  type VersaoJaEscrita,
+} from "./roteiro";
 
 /** Quantas versões a primeira geração escreve. */
 export const VERSOES_POR_GERACAO = 3;
+
+/**
+ * O que a linha guarda do pedido (`parametros`): o pedido como veio e o tema JÁ resolvido uma vez. "Gerar outra" reusa o tema resolvido em vez de resolver de novo: um tema sugerido é um
+ * índice na lista do dia, e a lista muda (de ordem, de dia, de assunto em alta) entre uma versão e a seguinte, e "outra versão" tem de ser do mesmo tema.
+ */
+export type ParametrosDaVersao = { pedido: ParametrosGerarRoteiro; tema: TemaResolvido };
 
 /** Uma versão como a tela a lê: o roteiro inteiro (`conteudo`), as notas e se já virou roteiro. */
 export type VersaoDoGrupo = {
@@ -57,7 +74,7 @@ function paraVersaoDoGrupo(linha: VersaoDoRoteiro): VersaoDoGrupo {
     estilo: valores.estilo ?? "falado",
     conteudo: valores.conteudo,
     notas: linha.notas,
-    escolhida: linha.escolhidaEm !== null,
+    escolhida: linha.roteiroId !== null,
     roteiroId: linha.roteiroId,
     criadoEm: linha.criadoEm,
   };
@@ -75,7 +92,8 @@ export function notaDoObjetivo(notas: NotasDaVersao, objetivo: Objetivo): number
  * escritas. Versão sem nota (o juiz falhou) vai depois das que têm, pela ordem de escrita. Devolve uma cópia.
  */
 export function ordenarVersoes(versoes: VersaoDoGrupo[], objetivo: Objetivo): VersaoDoGrupo[] {
-  const media = (n: NotasDaVersao) => (n.viralizar + n.chamarem + n.lembrarem) / 3;
+  // Duas casas: a soma em ponto flutuante depende da ordem das parcelas, e o empate "de verdade" pede o mesmo número.
+  const media = (n: NotasDaVersao) => Math.round(((n.viralizar + n.chamarem + n.lembrarem) / 3) * 100) / 100;
   return [...versoes].sort((a, b) => {
     if (a.notas && !b.notas) return -1;
     if (!a.notas && b.notas) return 1;
@@ -91,7 +109,8 @@ export function ordenarVersoes(versoes: VersaoDoGrupo[], objetivo: Objetivo): Ve
 
 /**
  * O teto de segurança do dia (`ROTEIROS_POR_DIA_MAX`, 20 por padrão): só contra laço ou abuso. A pessoa não vê contador nenhum; quem chega nele lê uma frase própria. Conta as versões escritas
- * hoje (no fuso de São Paulo) por esta marca, e recusa antes de gastar qualquer chamada.
+ * hoje (no fuso de São Paulo) por esta marca, e recusa antes de gastar qualquer chamada. É um teto macio: conta o que já foi gravado, então pedidos simultâneos passam juntos pela mesma
+ * checagem e uma geração que falha não entra na conta; serve para o uso normal repetido, não para abuso concorrente.
  */
 async function exigirFolgaDoDia(clienteId: number, quantidade: number): Promise<void> {
   const [{ total }] = await db()
@@ -101,10 +120,24 @@ async function exigirFolgaDoDia(clienteId: number, quantidade: number): Promise<
   if (total + quantidade > config.regras.roteirosPorDiaMax) throw new ErroRoteiro(textosRoteiro.versoes.tetoDoDia);
 }
 
-/** O gancho que a próxima versão não deve repetir: o falado em Reels; em Story e vídeo sem fala, o que o primeiro cartão diz (ou, sem fala nenhuma, o título). */
+/** O gancho que a próxima versão não deve repetir: o falado em Reels; em Story e vídeo sem fala, o que o primeiro cartão diz, ou o texto que ele põe na tela, ou, por fim, o título. */
 function ganchoDaVersao(conteudo: ConteudoRoteiro): string {
   if (conteudo.gancho.trim()) return conteudo.gancho;
-  return conteudo.cartoes?.find((c) => c.oQueFalar.trim())?.oQueFalar ?? conteudo.titulo;
+  const cartoes = conteudo.cartoes ?? [];
+  return cartoes.find((c) => c.oQueFalar.trim())?.oQueFalar ?? cartoes.find((c) => c.textoNaTela.trim())?.textoNaTela ?? conteudo.titulo;
+}
+
+/**
+ * As duas frases do juiz vão para a tela do cliente sem passar pelo verificador do roteiro, então a regra de texto do projeto é aplicada aqui: travessão vira vírgula, emoji sai, e uma frase
+ * com jargão é descartada (a tela mostra a versão sem a frase em vez de mostrar uma frase errada).
+ */
+function limparFrase(frase: string): string {
+  const limpa = frase
+    .replace(/\s*[\u2014\u2013]\s*/g, ", ")
+    .replace(new RegExp(EMOJI.source, "gu"), "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  return encontrarProblemas(limpa).length > 0 ? "" : limpa;
 }
 
 function jaEscrita(valores: ValoresDoRoteiro): VersaoJaEscrita {
@@ -145,41 +178,84 @@ async function julgarVersao(clienteId: number, valores: ValoresDoRoteiro): Promi
           legenda: conteudo.legenda ?? null,
         }) + `\n\n${notaIA.LEMBRETE_ACENTUACAO}`,
     });
-    await registrarGeracao({
-      tarefa: "notaDaVersao",
-      versaoPrompt: notaIA.versao,
-      modelo: saida.modelo,
-      nivel: notaIA.nivel,
-      clienteId,
-      entradas: { tema: valores.tema, objetivo: valores.objetivo },
-      saida: saida.dados,
-      uso: {
-        tokensEntrada: saida.tokensEntrada,
-        tokensSaida: saida.tokensSaida,
-        tokensCacheLeitura: saida.tokensCacheLeitura,
-        tokensCacheEscrita: saida.tokensCacheEscrita,
-      },
-      duracaoMs: Date.now() - inicio,
-    });
-    return saida.dados;
+    // O registro é do custo e da auditoria: se ele falhar, a nota que já foi paga não se perde.
+    try {
+      await registrarGeracao({
+        tarefa: "notaDaVersao",
+        versaoPrompt: notaIA.versao,
+        modelo: saida.modelo,
+        nivel: notaIA.nivel,
+        clienteId,
+        entradas: { tema: valores.tema, objetivo: valores.objetivo },
+        saida: saida.dados,
+        uso: {
+          tokensEntrada: saida.tokensEntrada,
+          tokensSaida: saida.tokensSaida,
+          tokensCacheLeitura: saida.tokensCacheLeitura,
+          tokensCacheEscrita: saida.tokensCacheEscrita,
+        },
+        duracaoMs: Date.now() - inicio,
+      });
+    } catch (erro) {
+      logger.warn({ err: erro, clienteId }, "nao foi possivel registrar a nota da versao do roteiro");
+    }
+    return { ...saida.dados, fraseDoObjetivo: limparFrase(saida.dados.fraseDoObjetivo), jeitoDiferente: limparFrase(saida.dados.jeitoDiferente) };
   } catch (erro) {
     logger.warn({ err: erro, clienteId }, "nao foi possivel julgar a versao do roteiro");
     return null;
   }
 }
 
-async function escreverUmaVersao(clienteId: number, grupo: string, ordem: number, params: ParametrosGerarRoteiro, jaEscritas: VersaoJaEscrita[]): Promise<VersaoDoRoteiro> {
-  const valores = await montarRoteiro(clienteId, params, jaEscritas);
-  const [linha] = await db()
-    .insert(versoesDoRoteiro)
-    .values({ clienteId, grupo, ordem, parametros: params as unknown as Record<string, unknown>, valores: valores as unknown as Record<string, unknown> })
-    .returning();
-  return linha;
+function ehViolacaoDeUnico(erro: unknown): boolean {
+  const e = erro as { code?: string; cause?: { code?: string } } | null;
+  return e?.code === "23505" || e?.cause?.code === "23505";
 }
 
+/**
+ * Grava a versão. Sem `ordemFixa` (o "Gerar outra"), a ordem é a seguinte à maior do grupo NA HORA de gravar, não na de começar a gerar: dois "Gerar outra" ao mesmo tempo escrevem as
+ * duas, em ordens seguidas, em vez de uma delas bater no índice único depois de gastar a geração.
+ */
+async function inserirVersao(clienteId: number, grupo: string, parametros: ParametrosDaVersao, valores: ValoresDoRoteiro, ordemFixa?: number): Promise<VersaoDoRoteiro> {
+  for (let tentativa = 0; ; tentativa += 1) {
+    let ordem = ordemFixa;
+    if (ordem === undefined) {
+      const [{ maior }] = await db()
+        .select({ maior: sql<number>`coalesce(max(${versoesDoRoteiro.ordem}), 0)::int` })
+        .from(versoesDoRoteiro)
+        .where(and(eq(versoesDoRoteiro.clienteId, clienteId), eq(versoesDoRoteiro.grupo, grupo)));
+      ordem = maior + 1;
+    }
+    try {
+      const [linha] = await db()
+        .insert(versoesDoRoteiro)
+        .values({ clienteId, grupo, ordem, parametros: parametros as unknown as Record<string, unknown>, valores: valores as unknown as Record<string, unknown> })
+        .returning();
+      return linha;
+    } catch (erro) {
+      if (ordemFixa !== undefined || !ehViolacaoDeUnico(erro) || tentativa >= 4) throw erro;
+    }
+  }
+}
+
+async function escreverUmaVersao(
+  clienteId: number,
+  grupo: string,
+  parametros: ParametrosDaVersao,
+  jaEscritas: VersaoJaEscrita[],
+  ordemFixa?: number,
+): Promise<VersaoDoRoteiro> {
+  const valores = await montarRoteiro(clienteId, parametros.pedido, { versoesDoMesmoTema: jaEscritas, temaResolvido: parametros.tema });
+  return inserirVersao(clienteId, grupo, parametros, valores, ordemFixa);
+}
+
+/** Grava as notas. Nunca rejeita: a nota é um enfeite da comparação, e a geração (já paga) não cai por causa dela. */
 async function gravarNotas(versaoId: number, notas: NotasDaVersao | null): Promise<void> {
   if (!notas) return;
-  await db().update(versoesDoRoteiro).set({ notas }).where(eq(versoesDoRoteiro.id, versaoId));
+  try {
+    await db().update(versoesDoRoteiro).set({ notas }).where(eq(versoesDoRoteiro.id, versaoId));
+  } catch (erro) {
+    logger.warn({ err: erro, versaoId }, "nao foi possivel gravar as notas da versao do roteiro");
+  }
 }
 
 /**
@@ -190,13 +266,15 @@ async function gravarNotas(versaoId: number, notas: NotasDaVersao | null): Promi
 export async function gerarVersoes(clienteId: number, params: ParametrosGerarRoteiro, quantidade = VERSOES_POR_GERACAO): Promise<{ grupo: string; versoes: VersaoDoGrupo[] }> {
   await exigirFolgaDoDia(clienteId, quantidade);
 
+  // O tema se resolve uma vez: as três versões (e as de "Gerar outra" depois) são do mesmo tema, mesmo que a lista do dia mude no meio.
+  const parametros: ParametrosDaVersao = { pedido: params, tema: await resolverTemaDoPedido(clienteId, params) };
   const grupo = randomUUID();
   const jaEscritas: VersaoJaEscrita[] = [];
   const notasEmAndamento: Promise<void>[] = [];
 
   for (let ordem = 1; ordem <= quantidade; ordem += 1) {
     try {
-      const linha = await escreverUmaVersao(clienteId, grupo, ordem, params, jaEscritas);
+      const linha = await escreverUmaVersao(clienteId, grupo, parametros, jaEscritas, ordem);
       const valores = linha.valores as unknown as ValoresDoRoteiro;
       jaEscritas.push(jaEscrita(valores));
       notasEmAndamento.push(julgarVersao(clienteId, valores).then((notas) => gravarNotas(linha.id, notas)));
@@ -220,13 +298,14 @@ export async function gerarOutraVersao(clienteId: number, grupo: string): Promis
     .from(versoesDoRoteiro)
     .where(and(eq(versoesDoRoteiro.clienteId, clienteId), eq(versoesDoRoteiro.grupo, grupo)))
     .orderBy(asc(versoesDoRoteiro.ordem));
-  if (existentes.length === 0) throw new ErroRoteiro("versoes nao encontradas.");
+  if (existentes.length === 0) throw new ErroRoteiro(textosRoteiro.versoes.naoEncontrada);
   await exigirFolgaDoDia(clienteId, 1);
 
-  const params = existentes[0].parametros as unknown as ParametrosGerarRoteiro;
+  const parametros = existentes[0].parametros as unknown as ParametrosDaVersao;
+  // O assunto em alta é do dia em que foi visto (a mesma regra de planejar para outro dia): um grupo de ontem não escreve mais uma versão de um assunto de ontem.
+  if (parametros.tema.doMomento && existentes[0].criadoEm < inicioDoDiaEmSaoPaulo(new Date())) throw new ErroRoteiro(textosHoje.emAlta.naoMudaDeDia);
   const jaEscritas = existentes.map((e) => jaEscrita(e.valores as unknown as ValoresDoRoteiro));
-  const ordem = Math.max(...existentes.map((e) => e.ordem)) + 1;
-  const linha = await escreverUmaVersao(clienteId, grupo, ordem, params, jaEscritas);
+  const linha = await escreverUmaVersao(clienteId, grupo, parametros, jaEscritas);
   const notas = await julgarVersao(clienteId, linha.valores as unknown as ValoresDoRoteiro);
   await gravarNotas(linha.id, notas);
   return paraVersaoDoGrupo({ ...linha, notas });
@@ -242,16 +321,45 @@ export async function versoesDoGrupo(clienteId: number, grupo: string): Promise<
   return linhas.map(paraVersaoDoGrupo);
 }
 
+/** Um grupo de versões que a pessoa ainda não resolveu: o que o Hoje precisa para mostrar "suas versões estão prontas", sem depender de a tela que pediu ainda estar aberta. */
+export type GrupoEmAberto = { grupo: string; tema: string; objetivo: Objetivo; formato: string; estilo: string; quantidade: number; criadoEm: Date };
+
+/** Janela dentro da qual um grupo ainda é "em aberto" para o Hoje: o dia em que foi escrito e o seguinte (quem gerou à noite escolhe de manhã). */
+const DIAS_DO_GRUPO_EM_ABERTO = 2;
+
+/**
+ * Os grupos da marca em que nenhuma versão virou roteiro ainda, do mais novo para o mais antigo. A geração grava cada versão assim que fica pronta; se a resposta da tela se perde (rede
+ * ruim, aba fechada), o grupo continua aqui para a pessoa retomar, sem ela saber id nenhum.
+ */
+export async function gruposEmAberto(clienteId: number, limite = 5): Promise<GrupoEmAberto[]> {
+  const desde = new Date(Date.now() - DIAS_DO_GRUPO_EM_ABERTO * 86_400_000);
+  const linhas = await db()
+    .select()
+    .from(versoesDoRoteiro)
+    .where(and(eq(versoesDoRoteiro.clienteId, clienteId), gte(versoesDoRoteiro.criadoEm, desde)))
+    .orderBy(desc(versoesDoRoteiro.criadoEm), asc(versoesDoRoteiro.ordem));
+  const porGrupo = new Map<string, VersaoDoRoteiro[]>();
+  for (const linha of linhas) porGrupo.set(linha.grupo, [...(porGrupo.get(linha.grupo) ?? []), linha]);
+  const grupos: GrupoEmAberto[] = [];
+  for (const [grupo, versoes] of porGrupo) {
+    if (versoes.some((v) => v.roteiroId !== null)) continue;
+    const primeira = paraVersaoDoGrupo([...versoes].sort((a, b) => a.ordem - b.ordem)[0]);
+    grupos.push({ grupo, tema: primeira.tema, objetivo: primeira.objetivo, formato: primeira.formato, estilo: primeira.estilo, quantidade: versoes.length, criadoEm: versoes[0].criadoEm });
+  }
+  return grupos.slice(0, limite);
+}
+
 /**
  * "Ficar com esta": a versão vira o roteiro (a linha de `roteiros` é a que já estava pronta, copiada). Vale uma vez só por versão: escolher de novo devolve o mesmo roteiro, e dois pedidos
- * ao mesmo tempo criam um roteiro só (o primeiro reivindica a versão, o outro lê o resultado). As outras versões do grupo continuam guardadas, para "ver as outras versões".
+ * ao mesmo tempo criam um roteiro só (o primeiro reivindica a versão, o outro lê o resultado). As outras versões do grupo continuam guardadas, para "ver as outras versões", e a pessoa pode
+ * ficar com mais de uma (cada uma vira o seu roteiro, como um outro ângulo do mesmo tema). Se o roteiro de uma versão for apagado depois, a versão volta a poder ser escolhida.
  */
 export async function ficarComVersao(clienteId: number, versaoId: number): Promise<RoteiroLinha> {
   const [versao] = await db()
     .select()
     .from(versoesDoRoteiro)
     .where(and(eq(versoesDoRoteiro.id, versaoId), eq(versoesDoRoteiro.clienteId, clienteId)));
-  if (!versao) throw new ErroRoteiro("versao nao encontrada.");
+  if (!versao) throw new ErroRoteiro(textosRoteiro.versoes.naoEncontrada);
 
   const jaVirou = async (roteiroId: number | null): Promise<RoteiroLinha | null> => {
     if (roteiroId === null) return null;
@@ -262,20 +370,23 @@ export async function ficarComVersao(clienteId: number, versaoId: number): Promi
   if (existente) return existente;
 
   return db().transaction(async (tx) => {
-    // Reivindica a versão: só um dos pedidos simultâneos passa daqui.
+    // Reivindica a versão: só um dos pedidos simultâneos passa daqui. A reivindicação e o `roteiroId` gravam na mesma transação, então "sem roteiro" é "ninguém escolheu" (ou o roteiro foi
+    // apagado depois), nunca "alguém está no meio".
     const [reivindicada] = await tx
       .update(versoesDoRoteiro)
       .set({ escolhidaEm: new Date() })
-      .where(and(eq(versoesDoRoteiro.id, versaoId), eq(versoesDoRoteiro.clienteId, clienteId), isNull(versoesDoRoteiro.escolhidaEm)))
+      .where(and(eq(versoesDoRoteiro.id, versaoId), eq(versoesDoRoteiro.clienteId, clienteId), isNull(versoesDoRoteiro.roteiroId)))
       .returning();
     if (!reivindicada) {
       const [atual] = await tx.select().from(versoesDoRoteiro).where(eq(versoesDoRoteiro.id, versaoId));
       const feito = atual?.roteiroId ? await jaVirou(atual.roteiroId) : null;
       if (feito) return feito;
-      throw new ErroRoteiro("esta versao ja esta sendo escolhida, tente de novo em instantes.");
+      throw new ErroRoteiro(textosRoteiro.versoes.jaSendoEscolhida);
     }
-    // O dia do roteiro é o do pedido (um dia planejado) ou o de hoje, na hora de escolher: quem gerou à noite e escolheu de manhã grava o roteiro de hoje.
-    const dia = (versao.parametros as unknown as ParametrosGerarRoteiro).data ?? hojeISO();
+    // O dia do roteiro é o do pedido quando é um dia planejado que ainda não passou; senão é hoje, na hora de escolher (quem gerou à noite e escolheu de manhã grava o roteiro de hoje, e um
+    // dia que já passou não volta a ser "atrasado" por ter ficado esperando).
+    const pedido = (versao.parametros as unknown as ParametrosDaVersao).pedido;
+    const dia = pedido.data && pedido.data >= hojeISO() ? pedido.data : hojeISO();
     const [roteiro] = await tx
       .insert(roteiros)
       .values({ clienteId, ...(versao.valores as unknown as ValoresDoRoteiro), data: dia })
