@@ -31,6 +31,11 @@ export const textosRoteiro = {
   comoEditar: "Como editar",
   /** E26 (passo 23): "O recado deste vídeo: ..." no alto do PDF, o que a pessoa disse que o vídeo precisa comunicar. */
   recadoDoVideo: "O recado deste vídeo:",
+  /** E26 (4b): as versões do roteiro. */
+  versoes: {
+    /** O teto de segurança do dia, só para quem chega nele (sem número: a pessoa não vê contador). */
+    tetoDoDia: "Você chegou ao limite de versões de hoje. Amanhã a conta volta ao normal.",
+  },
   /** E26 (passo 23): os títulos da folha do PDF e da imagem. */
   folha: {
     oRoteiro: "O roteiro",
