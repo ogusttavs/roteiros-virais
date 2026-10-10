@@ -965,7 +965,7 @@
   grid-template-columns: auto minmax(0, 1fr);
   gap: var(--espaco-2);
   align-items: start;
-  margin: var(--espaco-3) 0 0;
+  margin: var(--espaco-3) 0 var(--espaco-5);
   font-size: var(--tamanho-rodape);
   color: var(--cor-texto-suave);
 }
@@ -986,7 +986,7 @@
   grid-template-columns: auto minmax(0, 1fr);
   gap: var(--espaco-2) var(--espaco-3);
   align-items: start;
-  margin-top: var(--espaco-4);
+  margin: var(--espaco-4) 0 var(--espaco-5);
   padding: var(--espaco-4);
   border-radius: var(--raio-md);
   background: var(--cor-superficie-recuada);
@@ -1033,7 +1033,7 @@
 /* O "De onde veio" do momento: uma linha por fonte do assunto, e a ligação com o ramo. Até 1023px os blocos fluem na ordem do documento: o espaço vem de cima, como o de "Como editar". */
 @media (max-width: 1023px) {
   .deOndeVeioMomento {
-    margin-top: var(--espaco-6);
+    margin: var(--espaco-6) 0;
   }
 }
 
