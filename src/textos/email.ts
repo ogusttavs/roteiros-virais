@@ -30,6 +30,8 @@ import { envolverEmail, linkEmail } from "./casca-email";
 export type ItemAgendaPendente = { titulo: string; status: "gerado" | "gravado" | "postado" };
 export type MarcaPendente = {
   nome: string;
+  /** E55 PR 2c: o assunto do momento do ramo da marca hoje e o título do tema trazido para o ramo; ausente quando o ramo não tem tema do momento. */
+  emAlta?: { assunto: string; tituloDoTema: string } | null;
   atrasados: string[];
   planoHoje: { lugar: string; situacao: string }[];
   agendaHoje: ItemAgendaPendente[];
@@ -86,16 +88,38 @@ function blocoAgenda(marcas: MarcaPendente[]): string {
     .join("");
 }
 
+/** O assunto vem de um feed público (Google, YouTube): nunca entra no HTML do e-mail sem escapar. */
+function escaparHtml(texto: string): string {
+  return texto.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+/** A primeira marca da pessoa que tem o assunto do momento (a que o aviso fala), ou nada. */
+export function marcaComAssuntoDoMomento(marcas: MarcaPendente[]): (MarcaPendente & { emAlta: NonNullable<MarcaPendente["emAlta"]> }) | undefined {
+  return marcas.find((marca): marca is MarcaPendente & { emAlta: NonNullable<MarcaPendente["emAlta"]> } => Boolean(marca.emAlta));
+}
+
 export const textosEmail = {
   assuntoLembrete: "O seu tema está pronto para gravar",
+  /** E55 PR 2c: com o assunto do momento no ramo de uma das marcas, o assunto do e-mail é ele (a mesma frase do push). */
+  assuntoDoLembrete: (marcas: MarcaPendente[]): string => {
+    const comAlta = marcaComAssuntoDoMomento(marcas);
+    return comAlta ? `Em alta hoje: ${comAlta.emAlta.assunto}` : textosEmail.assuntoLembrete;
+  },
   corpoLembrete: (marcas: MarcaPendente[]) => {
-    const nomes = marcas.map((marca) => marca.nome);
+    const comAlta = marcaComAssuntoDoMomento(marcas);
+    // O assunto do momento vem na frente, antes de tudo: é a única coisa do dia que tem prazo. As outras marcas seguem com o texto de sempre.
+    const blocoEmAlta = comAlta
+      ? `<p><strong>Em alta hoje no Brasil: ${escaparHtml(comAlta.emAlta.assunto)}.</strong> Tem um tema pronto para ${comAlta.nome}: "${escaparHtml(comAlta.emAlta.tituloDoTema)}".</p><p>Ele vale enquanto o assunto estiver em alta. O roteiro sai em poucos minutos e é curto: dá para gravar no celular, hoje.</p>`
+      : "";
+    const nomes = marcas.filter((marca) => marca !== comAlta).map((marca) => marca.nome);
     const textoDeSempre =
-      nomes.length === 1
-        ? `<p>O tema de <strong>${nomes[0]}</strong> está pronto para gravar.</p>`
-        : `<p>O tema está pronto para gravar em ${listaMarcas(nomes)}.</p>`;
+      nomes.length === 0
+        ? ""
+        : nomes.length === 1
+          ? `<p>O tema de <strong>${nomes[0]}</strong> está pronto para gravar.</p>`
+          : `<p>O tema está pronto para gravar em ${listaMarcas(nomes)}.</p>`;
     return envolverEmail(
-      `${blocoAtrasado(marcas)}${blocoPlano(marcas)}${blocoAgenda(marcas)}${textoDeSempre}<p>${linkEmail(`${config.appUrl}/hoje`, "abrir o painel")}</p>`,
+      `${blocoEmAlta}${blocoAtrasado(marcas)}${blocoPlano(marcas)}${blocoAgenda(marcas)}${textoDeSempre}<p>${linkEmail(`${config.appUrl}/hoje`, "abrir o painel")}</p>`,
     );
   },
 };

@@ -57,7 +57,7 @@ import {
 } from "@/servicos/push";
 import { agendaDoDia, atrasados } from "@/servicos/roteiro";
 import { temasDoDiaOuRecente } from "@/servicos/temas";
-import { textosEmail, type ItemAgendaPendente, type MarcaPendente } from "@/textos/email";
+import { marcaComAssuntoDoMomento, textosEmail, type ItemAgendaPendente, type MarcaPendente } from "@/textos/email";
 import { textosPush } from "@/textos/push";
 
 /**
@@ -107,7 +107,10 @@ export async function rodarLembrete(agora = new Date()): Promise<Record<string, 
     for (const marca of marcasDoCandidato) {
       if (!marca.ativo) continue;
       if (acessouHoje(marca.ultimoAcessoEm, agora)) continue;
-      if (!marca.nichoId || !(await temasDoDiaOuRecente(marca.nichoId, hoje))) continue;
+      const temasDaMarca = marca.nichoId ? await temasDoDiaOuRecente(marca.nichoId, hoje) : null;
+      if (!temasDaMarca) continue;
+      // E55 PR 2c: o tema do momento só existe no dia dele (`temasDoDiaOuRecente` já tirou o que o assunto deixou de valer): é o que o aviso põe na frente.
+      const temaDoMomento = temasDaMarca.dataUsada === hoje ? temasDaMarca.temas.find((tema) => tema.doMomento !== undefined) : undefined;
       const [planoHoje, agendaHoje, atrasadosDaMarca] = await Promise.all([
         planoDoDia(marca.id, hoje),
         agendaDoDia(marca.id, hoje),
@@ -119,6 +122,7 @@ export async function rodarLembrete(agora = new Date()): Promise<Record<string, 
       }));
       nomesPendentes.push({
         nome: marca.nome,
+        emAlta: temaDoMomento?.doMomento ? { assunto: temaDoMomento.doMomento.assunto, tituloDoTema: temaDoMomento.titulo } : null,
         atrasados: atrasadosDaMarca.map((item) => item.titulo),
         planoHoje: planoHoje.map((item) => ({ lugar: item.lugar, situacao: item.situacao })),
         agendaHoje: itensAgenda,
@@ -144,7 +148,7 @@ export async function rodarLembrete(agora = new Date()): Promise<Record<string, 
         } else {
           await enviarEmail({
             para: candidato.email,
-            assunto: textosEmail.assuntoLembrete,
+            assunto: textosEmail.assuntoDoLembrete(nomesPendentes),
             html: textosEmail.corpoLembrete(nomesPendentes),
           });
         }
@@ -181,11 +185,15 @@ async function mandarPush(usuarioId: string, marcas: MarcaPendente[], agora: Dat
   const inscricoes = await inscricoesDaPessoa(usuarioId);
   if (inscricoes.length === 0) return false;
   const temRoteiroNaAgenda = marcas.some((marca) => marca.agendaHoje.length > 0);
-  const aviso = {
-    titulo: config.appName,
-    corpo: temRoteiroNaAgenda ? textosPush.roteiroPronto : textosPush.temasChegaram,
-    url: "/hoje",
-  };
+  // E55 PR 2c: o assunto do momento vem na frente do que estiver marcado: o título é o assunto (a notícia do dia, não o nome do app) e o toque abre o Hoje, com o cartão no alto.
+  const comAlta = marcaComAssuntoDoMomento(marcas);
+  const aviso = comAlta
+    ? { titulo: textosPush.emAlta.titulo(comAlta.emAlta.assunto), corpo: textosPush.emAlta.corpo, url: "/hoje" }
+    : {
+        titulo: config.appName,
+        corpo: temRoteiroNaAgenda ? textosPush.roteiroPronto : textosPush.temasChegaram,
+        url: "/hoje",
+      };
   let algumAceitou = false;
   for (const inscricao of inscricoes) {
     const resultado = await enviarPush(inscricao, aviso);
