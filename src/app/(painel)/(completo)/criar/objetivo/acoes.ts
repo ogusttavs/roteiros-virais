@@ -56,6 +56,8 @@ export async function gerarVersoesAction(
   assuntoEmAlta?: string,
   /** E53 (parte 3): o id da notícia de um assunto da marca (Tema livre `?noticiaAssuntoId=`); `gerarRoteiro` confere que é desta marca. */
   noticiaAssuntoId?: number,
+  /** E28 (parte 3): a chave da pergunta do público (Tema livre `?pergunta=`); só 12 caracteres hexadecimais valem, e `gerarRoteiro` a acha de novo nas vozes do setor da marca. */
+  perguntaChave?: string,
 ): Promise<ResultadoAcao<{ grupo: string }>> {
   const recusaVerComo = await recusaDoVerComo();
   if (recusaVerComo) return { ok: false, erro: recusaVerComo };
@@ -77,6 +79,7 @@ export async function gerarVersoesAction(
       noticiaId,
       assuntoEmAlta: origemValida.origem === "livre" ? assuntoEmAlta : undefined,
       noticiaAssuntoId: origemValida.origem === "livre" ? noticiaAssuntoId : undefined,
+      perguntaChave: origemValida.origem === "livre" && typeof perguntaChave === "string" && /^[0-9a-f]{12}$/.test(perguntaChave) ? perguntaChave : undefined,
     });
     return { ok: true, dado: { grupo } };
   } catch (falha) {
