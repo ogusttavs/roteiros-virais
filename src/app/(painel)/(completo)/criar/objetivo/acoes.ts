@@ -3,7 +3,7 @@
 import { ehFicha } from "@/config/fichas";
 import { formatoPorChave } from "@/config/formatos";
 import type { EstiloRoteiro, Objetivo } from "@/db/schema";
-import { sugerirEstiloPelaEvidencia } from "@/ia/enums";
+import { OBJETIVOS_EM_ORDEM, sugerirEstiloPelaEvidencia } from "@/ia/enums";
 import { ErroIA } from "@/ia/erro";
 import { type ResultadoAcao } from "@/lib/resultado-acao";
 import { recusaDoVerComo } from "@/lib/ver-como";
@@ -13,7 +13,6 @@ import { evidenciaParaRoteiro, exemplosPorFicha, setoresComPiso } from "@/servic
 import { ramosAlternativosDaMarca } from "@/servicos/ramos-da-conta";
 import {
   ErroRoteiro,
-  gerarRoteiro,
   validarData,
   validarEstilo,
   validarFormato,
@@ -21,10 +20,12 @@ import {
   validarQuemAparece,
   type OrigemRoteiro,
 } from "@/servicos/roteiro";
+import { gerarVersoes } from "@/servicos/versoes";
 
 /**
  * `/hoje/objetivo` (etapa 11; V9c, item 1: `formato` do controle segmentado; M4, item 2: `estilo`,
- * o segundo controle). O cliente sempre vem da sessão. `formato`, `estilo` e `quemAparece` chegam
+ * o segundo controle; E26 4b: escreve as três versões, não um roteiro, e devolve o grupo para a
+ * tela de comparar). O cliente sempre vem da sessão. `formato`, `estilo` e `quemAparece` chegam
  * como texto livre do navegador (V9d, item 2): `validarFormato`/`validarEstilo`/`validarQuemAparece`
  * conferem contra a lista antes de chegar ao banco.
  *
@@ -32,7 +33,7 @@ import {
  * (Next.js troca a mensagem de uma exceção por um texto genérico em produção); erro de outra
  * natureza (rede, bug) continua subindo, para a tela de espera cair no caminho de sempre.
  */
-export async function gerarRoteiroAction(
+export async function gerarVersoesAction(
   origem: OrigemRoteiro,
   objetivo: Objetivo,
   formato?: string,
@@ -53,13 +54,21 @@ export async function gerarRoteiroAction(
   assuntoEmAlta?: string,
   /** E53 (parte 3): o id da notícia de um assunto da marca (Tema livre `?noticiaAssuntoId=`); `gerarRoteiro` confere que é desta marca. */
   noticiaAssuntoId?: number,
-): Promise<ResultadoAcao<{ id: number }>> {
+): Promise<ResultadoAcao<{ grupo: string }>> {
   const recusaVerComo = await recusaDoVerComo();
   if (recusaVerComo) return { ok: false, erro: recusaVerComo };
+  // O que chega do navegador é texto livre: só as duas origens que esta tela manda valem ("momento" é da folha "Gravar agora", que confere a marca citada), e o objetivo é um dos três.
+  const origemValida: OrigemRoteiro | null =
+    origem?.origem === "sugerido" && Number.isInteger(origem.temaIndice)
+      ? { origem: "sugerido", temaIndice: origem.temaIndice, temaChave: typeof origem.temaChave === "string" ? origem.temaChave : undefined }
+      : origem?.origem === "livre" && typeof origem.textoTema === "string"
+        ? { origem: "livre", textoTema: origem.textoTema }
+        : null;
+  if (!origemValida || !OBJETIVOS_EM_ORDEM.includes(objetivo)) return { ok: false, erro: "origem de roteiro invalida." };
   const cliente = await clienteDaSessaoAtual();
   try {
-    const roteiro = await gerarRoteiro(cliente.id, {
-      ...origem,
+    const { grupo } = await gerarVersoes(cliente.id, {
+      ...origemValida,
       objetivo,
       ficha: ehFicha(ficha) ? ficha : undefined,
       formato: validarFormato(formato),
@@ -69,10 +78,10 @@ export async function gerarRoteiroAction(
       data: validarData(data),
       momentoDoDia: validarMomentoDoDia(momentoDoDia),
       noticiaId,
-      assuntoEmAlta: origem.origem === "livre" ? assuntoEmAlta : undefined,
-      noticiaAssuntoId: origem.origem === "livre" ? noticiaAssuntoId : undefined,
+      assuntoEmAlta: origemValida.origem === "livre" ? assuntoEmAlta : undefined,
+      noticiaAssuntoId: origemValida.origem === "livre" ? noticiaAssuntoId : undefined,
     });
-    return { ok: true, dado: { id: roteiro.id } };
+    return { ok: true, dado: { grupo } };
   } catch (falha) {
     if (falha instanceof ErroIA) return { ok: false, erro: falha.mensagemCliente };
     if (falha instanceof ErroRoteiro) return { ok: false, erro: falha.message };
