@@ -1,0 +1,219 @@
+/*
+ * A página do convite de grupo (30/11/2026): o que ela tem de próprio. O cartão, o título, os campos e o botão vêm das peças do cadastro (`app/cadastro/pecas.module.css`) e de
+ * `ui/componentes`. Tudo em uma coluna: com dois campos por linha, o texto de ajuda de um empurrava o campo para baixo e a linha ficava torta.
+ */
+
+/* ---------- "Seus dados": o que veio do convite ---------- */
+.dados {
+  display: grid;
+  padding: 0 var(--espaco-4) var(--espaco-1);
+  border-radius: var(--raio-md);
+  background: var(--cor-superficie-recuada);
+  /* As linhas de "Seus dados" olham a largura deste bloco, não a da tela (ver `.dadosLinha`). */
+  container-type: inline-size;
+}
+
+/* Corrigindo: os campos aparecem no lugar da lista, sem o fundo recuado (o campo travado do e-mail tem esse mesmo fundo). */
+.dadosAbertos {
+  gap: var(--espaco-2);
+  padding: 0;
+  background: transparent;
+}
+
+.dadosTopo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--espaco-3);
+  min-height: var(--altura-toque);
+}
+
+.dadosRotulo {
+  font-family: var(--fonte-mono);
+  font-size: var(--tamanho-rotulo);
+  letter-spacing: var(--espacamento-rotulo);
+  text-transform: uppercase;
+  color: var(--cor-texto-suave);
+}
+
+/* Junto de `linkTexto` das peças do cadastro: o alvo de 44 px continua, o texto encosta na borda direita do bloco. */
+.corrigir {
+  margin-right: calc(var(--espaco-2) * -1);
+  font-size: var(--tamanho-secundario);
+  border-radius: var(--raio-sm);
+}
+
+.corrigir:focus-visible {
+  outline: none;
+  box-shadow: var(--sombra-foco);
+}
+
+.dadosLista {
+  display: grid;
+  margin: 0;
+}
+
+/* No celular o rótulo fica em cima do valor: um e-mail comum (25 a 35 letras) não cabe ao lado do rótulo e quebrava no meio. Com o bloco largo, os dois ficam na mesma linha. */
+.dadosLinha {
+  display: grid;
+  gap: 0.125rem;
+  padding: var(--espaco-2) 0;
+  border-top: var(--largura-borda) solid var(--cor-divisor);
+}
+
+@container (min-width: 19rem) {
+  .dadosLinha {
+    grid-template-columns: 4rem minmax(0, 1fr);
+    align-items: center;
+    gap: var(--espaco-3);
+    min-height: var(--altura-toque);
+    padding: 0;
+  }
+}
+
+.dadosLinha dt {
+  font-size: var(--tamanho-legenda);
+  color: var(--cor-texto-suave);
+}
+
+.dadosLinha dd {
+  margin: 0;
+  font-size: var(--tamanho-secundario);
+  font-weight: var(--peso-medio);
+  color: var(--cor-titulo);
+  overflow-wrap: anywhere;
+}
+
+.dadosCampos {
+  display: grid;
+  gap: var(--espaco-4);
+}
+
+/* O e-mail do convite, que a pessoa vê e não troca: o campo desabilitado com o cadeado dentro. */
+.campoTravado {
+  position: relative;
+}
+
+.campoTravado input {
+  width: 100%;
+  box-sizing: border-box;
+  padding-right: calc(1.25rem + var(--espaco-6));
+  opacity: 1;
+  -webkit-text-fill-color: var(--cor-texto);
+}
+
+.campoTravado svg {
+  position: absolute;
+  top: 50%;
+  right: var(--espaco-3);
+  width: 1.25rem;
+  height: 1.25rem;
+  transform: translateY(-50%);
+  color: var(--cor-texto-suave);
+  pointer-events: none;
+}
+
+/* ---------- O aceite: uma frase só, com os links dentro ---------- */
+.aceite {
+  display: grid;
+  gap: var(--espaco-1);
+}
+
+.aceiteLinha {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--espaco-3);
+  align-items: start;
+  min-height: var(--altura-toque);
+  color: var(--cor-texto);
+  font-size: var(--tamanho-secundario);
+  line-height: var(--altura-corpo);
+  cursor: pointer;
+}
+
+.caixa {
+  position: relative;
+  display: block;
+  width: 1.375rem;
+  height: 1.375rem;
+  margin-top: 0.1rem;
+}
+
+.caixa input {
+  appearance: none;
+  -webkit-appearance: none;
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  border: 2px solid var(--cor-borda-forte);
+  border-radius: 0.375rem;
+  background: var(--cor-superficie);
+  cursor: pointer;
+}
+
+.caixa input:checked {
+  border-color: var(--cor-acao);
+  background: var(--cor-acao);
+}
+
+.caixa input:focus-visible {
+  outline: none;
+  box-shadow: var(--sombra-foco);
+}
+
+.caixa svg {
+  position: absolute;
+  inset: 0;
+  width: 0.875rem;
+  height: 0.875rem;
+  margin: auto;
+  color: var(--cor-acao-texto);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.caixa input:checked + svg {
+  opacity: 1;
+}
+
+.aceiteComErro .caixa input {
+  border-color: var(--cor-erro);
+}
+
+.linkNaFrase {
+  color: var(--cor-titulo);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  border-radius: var(--raio-sm);
+}
+
+.linkNaFrase:focus-visible {
+  outline: none;
+  box-shadow: var(--sombra-foco);
+}
+
+.erroAceite {
+  display: flex;
+  align-items: center;
+  gap: var(--espaco-2);
+  margin-left: calc(1.375rem + var(--espaco-3));
+  color: var(--cor-erro);
+  font-size: var(--tamanho-rodape);
+}
+
+.erroAceite svg {
+  width: 1rem;
+  height: 1rem;
+  flex: 0 0 auto;
+}
+
+/* ---------- Embaixo do botão: o que vem depois ---------- */
+.depois {
+  margin: 0;
+  font-size: var(--tamanho-rodape);
+  color: var(--cor-texto-dica);
+  text-align: center;
+  text-wrap: pretty;
+}

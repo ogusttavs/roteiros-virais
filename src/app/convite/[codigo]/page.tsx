@@ -48,7 +48,8 @@ export default async function ConviteDeGrupo({ params }: { params: Promise<{ cod
   if (sessao) redirect(destinoDaSessao(sessao.user.role, Boolean(await clienteAtivoDoUsuario(sessao.user.id))));
 
   const t = textosConviteDeGrupo;
-  if (!(await conviteValido(codigo)).valido) {
+  const convite = await conviteValido(codigo);
+  if (!convite.valido) {
     return (
       <TelaDeConta>
         <CartaoDeConta>
@@ -60,5 +61,13 @@ export default async function ConviteDeGrupo({ params }: { params: Promise<{ cod
       </TelaDeConta>
     );
   }
-  return <FormularioDoConvite codigo={codigo} textos={{ pagina: t.pagina, erros: t.erros, vazios: t.vazios, empresaInvalida: t.empresaInvalida }} />;
+  // O convite que traz o convidado mostra o nome e o e-mail dele a quem abrir o link: o link é a chave, e vai do admin à pessoa por canal de confiança.
+  return (
+    <FormularioDoConvite
+      codigo={codigo}
+      convidado={convite.convidado}
+      empresasMax={convite.marcasMax}
+      textos={{ pagina: t.pagina, erros: t.erros, vazios: t.vazios, empresaInvalida: t.empresaInvalida }}
+    />
+  );
 }

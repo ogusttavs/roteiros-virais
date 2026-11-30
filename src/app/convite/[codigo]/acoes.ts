@@ -29,8 +29,10 @@ export async function aceitarConviteAction(codigo: string, dados: unknown): Prom
   if (!resultado.ok) {
     if (resultado.motivo === "invalido") return { ok: false, invalido: true };
     if (resultado.motivo === "campos") return { ok: false, erros: resultado.erros };
-    if (resultado.motivo === "limite") return { ok: false, erro: textosConviteDeGrupo.erros.limite };
-    return { ok: false, erro: textosConviteDeGrupo.erros.jaTemConta };
+    if (resultado.motivo === "jaTemConta") {
+      return { ok: false, erro: resultado.emailDoConvite ? textosConviteDeGrupo.erros.jaTemContaDoConvite : textosConviteDeGrupo.erros.jaTemConta };
+    }
+    return { ok: false, erro: textosConviteDeGrupo.erros.limite };
   }
   const senha = (dados as { senha: string }).senha;
   await auth.api.signInEmail({ body: { email: resultado.email, password: senha }, headers: cabecalhos });

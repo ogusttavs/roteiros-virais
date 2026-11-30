@@ -24,14 +24,30 @@ export const textosConviteDeGrupo = {
   },
   pagina: {
     titulo: "Crie o seu acesso",
-    subtitulo: "Você vai criar a primeira empresa agora e, depois, as outras dentro do aplicativo.",
+    subtitulo: "Você cadastra a primeira empresa agora e as outras depois, dentro do aplicativo.",
+    /**
+     * O convite que já traz quem foi convidado (30/11/2026): o nome e o e-mail vêm prontos, e a pessoa escreve só o nome da empresa e a senha. `{nome}` é o primeiro nome. Texto com
+     * marcador, e não função: estes textos atravessam do servidor para o formulário, que roda no navegador.
+     */
+    comDados: {
+      titulo: "{nome}, o seu acesso está quase pronto",
+      subtitulo: "Falta o nome da empresa e a sua senha.",
+      seusDados: "Seus dados",
+      corrigir: "Corrigir",
+      pronto: "Pronto",
+      nome: "Nome",
+      email: "E-mail",
+      emailFixo: "O e-mail é o do convite. Para usar outro, peça um convite novo a quem te mandou.",
+      senha: "Crie a sua senha",
+    },
     nome: { rotulo: "Seu nome", marcador: "Como você se chama" },
-    empresa: { rotulo: "Nome da empresa", ajuda: "A primeira. As outras você cria depois, dentro do aplicativo." },
+    empresa: { rotulo: "Nome da empresa" },
     email: { rotulo: "E-mail", marcador: "voce@suaempresa.com.br" },
     senha: { rotulo: "Senha", ajuda: "Pelo menos 8 caracteres.", mostrar: "Mostrar a senha", esconder: "Esconder a senha" },
-    aceite: "Li e aceito os termos de uso e a política de privacidade.",
-    lerTermos: "Ler os termos",
-    lerPrivacidade: "Ler a privacidade",
+    /** O aceite numa frase só, com os dois links dentro dela. */
+    aceite: { antes: "Li e aceito os", termos: "termos de uso", meio: "e a", privacidade: "política de privacidade", fim: "." },
+    /** Embaixo do botão, no convite com os dados, quando ele deixa criar mais de uma empresa. `{n}` é o máximo do convite. */
+    depois: "Depois você cadastra as outras empresas, até {n} neste convite.",
     botao: "Criar o meu acesso",
     enviando: "Criando o seu acesso",
     confiraUm: "Confira o ponto marcado acima.",
@@ -41,6 +57,8 @@ export const textosConviteDeGrupo = {
   },
   erros: {
     jaTemConta: "Esse e-mail já tem conta. Use outro e-mail para criar o acesso deste convite.",
+    /** No convite com os dados a pessoa não troca o e-mail na tela: o caminho é entrar ou pedir outro convite. */
+    jaTemContaDoConvite: "Esse e-mail já tem conta. Entre com ele ou peça um convite novo a quem te mandou.",
     limite: "Muitas tentativas em pouco tempo. Espere alguns minutos e tente de novo.",
     generico: "Não deu para criar o acesso agora. Tente de novo em instantes: o que você escreveu continua aqui.",
     semConexao: "Sem conexão agora. Confira o sinal e tente de novo: o que você escreveu continua aqui.",
