@@ -8,11 +8,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 vi.mock("next/headers", () => ({ cookies: async () => ({ set: () => undefined, get: () => undefined, delete: () => undefined }), headers: async () => new Headers() }));
 
 import { db, getPool } from "@/db";
-import { account, cadastrosProprios, clientes, convitesDeGrupo, marcasDoGrupo, membrosMarca, nichos, user } from "@/db/schema";
+import { account, cadastrosProprios, clientes, configuracaoAdmin, convitesDeGrupo, marcasDoGrupo, membrosMarca, nichos, user } from "@/db/schema";
 import { criarLimitador } from "@/lib/limite-de-taxa";
 import { criarMarca, darAcesso, NOME_SEM_NOME_AINDA } from "@/servicos/clientes";
 import {
   aceitarConviteDeGrupo,
+  chaveDoConvidado,
   codigoTemFormatoValido,
   conviteValido,
   criarConviteDeGrupo,
@@ -24,6 +25,7 @@ import {
   hashDoCodigoDoConvite,
   gerarCodigoDoConvite,
   LIMITES_DO_CONVITE_DE_GRUPO,
+  listarConvitesDeGrupo,
   membrosParaODono,
   situacaoDasEmpresas,
   tirarAcessoDaEmpresa,
@@ -155,7 +157,7 @@ describe("aceitar o link", () => {
     const convite = await novoConvite();
     const marcasAntes = (await db().select().from(clientes)).length;
     const r = await aceitarConviteDeGrupo(convite.codigo, dadosBons({ email: existente.dados.email.toUpperCase() }), opcoes());
-    expect(r).toEqual({ ok: false, motivo: "jaTemConta" });
+    expect(r).toEqual({ ok: false, motivo: "jaTemConta", emailDoConvite: false });
     expect((await db().select().from(clientes)).length).toBe(marcasAntes);
     const [linha] = await db().select().from(convitesDeGrupo).where(eq(convitesDeGrupo.id, convite.id));
     expect(linha.usadoEm).toBeNull();
@@ -176,6 +178,101 @@ describe("aceitar o link", () => {
     const convite = await novoConvite();
     await aceitarConviteDeGrupo(convite.codigo, dadosBons({ senha: "curta" }), { ...opcoes(), limitador });
     expect(await aceitarConviteDeGrupo(convite.codigo, dadosBons(), { ...opcoes(), limitador })).toEqual({ ok: false, motivo: "limite" });
+  });
+});
+
+describe("o convite com o convidado: o nome e o e-mail que o admin já sabe", () => {
+  let conta = 0;
+  const convidadoNovo = () => {
+    conta += 1;
+    return { nome: "Leandro Convidado", email: `convidado${conta}@grupo.teste` };
+  };
+  const guardado = async (conviteId: number) => db().select().from(configuracaoAdmin).where(eq(configuracaoAdmin.chave, chaveDoConvidado(conviteId)));
+
+  it("a página recebe o nome, o e-mail em minúsculas e o máximo de empresas; sem convidado, recebe nulo", async () => {
+    const convidado = convidadoNovo();
+    const comDados = await novoConvite({ convidado: { nome: `  ${convidado.nome}  `, email: convidado.email.toUpperCase() }, marcasMax: 3 });
+    expect(await conviteValido(comDados.codigo)).toEqual({ valido: true, rotulo: "Grupo de teste", marcasMax: 3, convidado });
+    expect(await guardado(comDados.id)).toHaveLength(1);
+
+    const semDados = await novoConvite();
+    expect(await conviteValido(semDados.codigo)).toEqual({ valido: true, rotulo: "Grupo de teste", marcasMax: 5, convidado: null });
+    expect(await guardado(semDados.id)).toHaveLength(0);
+  });
+
+  it("a conta nasce com o e-mail do convite, seja qual for o que o formulário mandar, e os dados guardados saem", async () => {
+    const convidado = convidadoNovo();
+    const convite = await novoConvite({ convidado });
+    const r = await aceitarConviteDeGrupo(convite.codigo, dadosBons({ nome: "", email: "outra.pessoa@intruso.teste" }), opcoes());
+    if (!r.ok) throw new Error(`aceite recusado: ${JSON.stringify(r)}`);
+    expect(r.email).toBe(convidado.email);
+
+    const [u] = await db().select().from(user).where(eq(user.id, r.usuarioId));
+    expect(u.email).toBe(convidado.email);
+    // Sem nome escrito, vale o do convite.
+    expect(u.name).toBe(convidado.nome);
+    expect(await db().select().from(user).where(eq(user.email, "outra.pessoa@intruso.teste"))).toHaveLength(0);
+    expect(await guardado(convite.id)).toHaveLength(0);
+  });
+
+  it("o nome que a pessoa corrigiu vale; nome torto aponta o campo e não gasta o convite", async () => {
+    const convite = await novoConvite({ convidado: convidadoNovo() });
+    const torto = await aceitarConviteDeGrupo(convite.codigo, dadosBons({ nome: "L" }), opcoes());
+    if (torto.ok || torto.motivo !== "campos") throw new Error("esperava campos");
+    expect(Object.keys(torto.erros)).toEqual(["nome"]);
+    expect((await conviteValido(convite.codigo)).valido).toBe(true);
+
+    const r = await aceitarConviteDeGrupo(convite.codigo, dadosBons({ nome: "Leandro Corrigido" }), opcoes());
+    if (!r.ok) throw new Error(`aceite recusado: ${JSON.stringify(r)}`);
+    const [u] = await db().select().from(user).where(eq(user.id, r.usuarioId));
+    expect(u.name).toBe("Leandro Corrigido");
+  });
+
+  it("e-mail do convite que ganhou conta depois: recusa dizendo que o e-mail é o do convite, sem gastar o link", async () => {
+    const convidado = convidadoNovo();
+    const convite = await novoConvite({ convidado });
+    // A conta nasce por outro caminho depois de o convite existir (o admin deu acesso a esse e-mail numa marca).
+    const marca = await criarMarca({ nome: "Marca do admin", nichoId });
+    await darAcesso(marca.id, "Leandro", convidado.email);
+
+    const r = await aceitarConviteDeGrupo(convite.codigo, dadosBons(), opcoes());
+    expect(r).toEqual({ ok: false, motivo: "jaTemConta", emailDoConvite: true });
+    expect((await conviteValido(convite.codigo)).valido).toBe(true);
+  });
+
+  it("criar recusa nome curto, e-mail torto, e-mail descartável e e-mail que já tem conta, sem deixar convite pela metade", async () => {
+    const antes = (await db().select().from(convitesDeGrupo)).length;
+    await expect(novoConvite({ convidado: { nome: "L", email: "certo@grupo.teste" } })).rejects.toThrow(/nome do convidado/);
+    await expect(novoConvite({ convidado: { nome: "Leandro", email: "sem-arroba" } })).rejects.toThrow(/e-mail do convidado/);
+    await expect(novoConvite({ convidado: { nome: "Leandro", email: "alguem@guerrillamail.com" } })).rejects.toThrow(/descartavel/);
+    const { dados } = await donoNovo();
+    await expect(novoConvite({ convidado: { nome: "Leandro", email: dados.email.toUpperCase() } })).rejects.toThrow(/ja tem conta/);
+    // O `donoNovo` acima criou um convite (e o usou); os quatro recusados não criaram nenhum.
+    expect((await db().select().from(convitesDeGrupo)).length).toBe(antes + 1);
+  });
+
+  it("a lista do admin mostra para quem é o convite aberto, e desativar apaga os dados do convidado", async () => {
+    const convidado = convidadoNovo();
+    const convite = await novoConvite({ convidado });
+    const linhaAberta = (await listarConvitesDeGrupo()).find((l) => l.id === convite.id);
+    expect(linhaAberta?.convidado).toEqual(convidado);
+
+    expect(await desativarConviteDeGrupo(convite.id)).toBe(true);
+    expect(await guardado(convite.id)).toHaveLength(0);
+    const linhaFechada = (await listarConvitesDeGrupo()).find((l) => l.id === convite.id);
+    expect(linhaFechada?.convidado).toBeNull();
+    expect(linhaFechada?.desativado).toBe(true);
+  });
+
+  it("linha guardada torta vale como convite sem dados", async () => {
+    const convite = await novoConvite();
+    await db().insert(configuracaoAdmin).values({ chave: chaveDoConvidado(convite.id), valor: "isto nao e json" });
+    expect(await conviteValido(convite.codigo)).toEqual({ valido: true, rotulo: "Grupo de teste", marcasMax: 5, convidado: null });
+    await db().update(configuracaoAdmin).set({ valor: JSON.stringify({ nome: "L", email: "torto" }) }).where(eq(configuracaoAdmin.chave, chaveDoConvidado(convite.id)));
+    expect((await conviteValido(convite.codigo)).valido).toBe(true);
+    const aberto = await conviteValido(convite.codigo);
+    if (!aberto.valido) throw new Error("esperava o convite aberto");
+    expect(aberto.convidado).toBeNull();
   });
 });
 

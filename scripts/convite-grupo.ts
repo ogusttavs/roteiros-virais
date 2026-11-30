@@ -1,5 +1,5 @@
 /**
- * npm run convite:grupo -- --rotulo "texto" --ramo <nichoId> [--marcas N] [--dias N] [--sem-cortesia]
+ * npm run convite:grupo -- --rotulo "texto" --ramo <nichoId> [--marcas N] [--dias N] [--sem-cortesia] [--nome "Nome da pessoa" --email pessoa@empresa.com.br]
  * npm run convite:grupo -- --listar
  * npm run convite:grupo -- --desativar <id>
  *
@@ -13,6 +13,9 @@
  * - `--marcas`: quantas empresas o dono pode ter, contando a primeira (padrao 5, maximo 20).
  * - `--dias`: validade do link (padrao 7, maximo 30).
  * - `--sem-cortesia`: as empresas nascem sem cortesia (padrao: com cortesia, que so vale com a cobranca ligada).
+ * - `--nome` e `--email` (os dois juntos, 30/11/2026): quem vai abrir o link. A pagina vem com o nome e o e-mail prontos, e a pessoa escreve so o nome da empresa e a senha. A conta
+ *   nasce com ESTE e-mail (a pagina nao deixa trocar), entao confira a digitacao; e-mail que ja tem conta e recusado aqui. Quem abrir o link ve esses dois dados. Eles saem do banco
+ *   quando o convite e usado ou desativado.
  *
  * Rodar dentro do container do worker, como o `marca:demonstracao` (deploy/README.md).
  */
@@ -40,6 +43,8 @@ async function main(): Promise<void> {
       marcas: { type: "string" },
       dias: { type: "string" },
       "sem-cortesia": { type: "boolean", default: false },
+      nome: { type: "string" },
+      email: { type: "string" },
       listar: { type: "boolean", default: false },
       desativar: { type: "string" },
     },
@@ -51,7 +56,8 @@ async function main(): Promise<void> {
     if (linhas.length === 0) console.log("nenhum convite de grupo ainda.");
     for (const l of linhas) {
       const situacao = l.desativado ? "desativado" : l.usado ? "usado" : l.expiraEm.getTime() <= Date.now() ? "vencido" : "aberto";
-      console.log(`#${l.id} ${l.rotulo} | ramo ${l.ramo} | ${situacao} | vale ate ${l.expiraEm.toISOString()} | empresas ${l.marcasCriadas} de ${l.marcasMax}`);
+      const para = l.convidado ? ` | para ${l.convidado.nome} <${l.convidado.email}>` : "";
+      console.log(`#${l.id} ${l.rotulo} | ramo ${l.ramo} | ${situacao} | vale ate ${l.expiraEm.toISOString()} | empresas ${l.marcasCriadas} de ${l.marcasMax}${para}`);
     }
     return;
   }
@@ -64,8 +70,14 @@ async function main(): Promise<void> {
   }
 
   if (!values.rotulo || values.ramo === undefined) {
-    throw new ErroDoScript('uso: npm run convite:grupo -- --rotulo "texto" --ramo <nichoId> [--marcas N] [--dias N] [--sem-cortesia] | --listar | --desativar <id>');
+    throw new ErroDoScript(
+      'uso: npm run convite:grupo -- --rotulo "texto" --ramo <nichoId> [--marcas N] [--dias N] [--sem-cortesia] [--nome "Nome" --email pessoa@empresa.com.br] | --listar | --desativar <id>',
+    );
   }
+  if ((values.nome === undefined) !== (values.email === undefined)) {
+    throw new ErroDoScript("--nome e --email andam juntos: informe os dois, ou nenhum.");
+  }
+  const convidado = values.nome !== undefined && values.email !== undefined ? { nome: values.nome, email: values.email } : undefined;
   try {
     const convite = await criarConviteDeGrupo({
       rotulo: values.rotulo,
@@ -73,8 +85,10 @@ async function main(): Promise<void> {
       marcasMax: numero(values.marcas, "--marcas"),
       dias: numero(values.dias, "--dias"),
       cortesia: !values["sem-cortesia"],
+      convidado,
     });
     console.log(`convite #${convite.id} criado. Vale ate ${convite.expiraEm.toISOString()}.`);
+    if (convidado) console.log("A pagina do link vem com o nome e o e-mail informados; a pessoa escreve o nome da empresa e a senha.");
     console.log("O link aparece so agora; guarde-o (so o hash fica no banco):");
     console.log(`${config.appUrl}/convite/${convite.codigo}`);
   } catch (erro) {

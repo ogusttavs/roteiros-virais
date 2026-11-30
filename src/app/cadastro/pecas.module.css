@@ -57,6 +57,13 @@
   font-stretch: 100%;
 }
 
+/* O logotipo de 28 px da página do convite: a margem do halo dentro do desenho (10 de 93 de altura) vira 3 px, que isto devolve para a marca encostar na borda do texto. */
+.logoCompacto {
+  display: block;
+  margin-left: -0.1875rem;
+  line-height: 0;
+}
+
 .cabeca {
   display: grid;
   gap: var(--espaco-2);
