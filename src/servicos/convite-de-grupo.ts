@@ -5,15 +5,20 @@
  *
  * Tudo aqui confere de novo no servidor, nunca confia na página: o código do link (só o hash dele fica no banco), o papel de dono e se a empresa é do grupo. O `clienteId` das ações do dono
  * vem da empresa ativa da sessão, nunca do navegador. Estas empresas NÃO entram em `cadastros_proprios` (sem teto de teste, sem barreira de e-mail, sem faxina de 7 dias).
+ *
+ * O convite com o convidado (30/11/2026): quando o admin já sabe quem vai abrir o link, ele gera o convite com o nome e o e-mail da pessoa. A página vem com os dois preenchidos, e a
+ * conta nasce com o e-mail do convite, seja qual for o que o formulário mandar: a pessoa escreve só o nome da empresa e a senha.
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 import { hashPassword } from "better-auth/crypto";
 import { and, count, eq, gt, inArray, sql } from "drizzle-orm";
 
+import { TAMANHO_DO_CADASTRO } from "@/config/cadastro";
+import { emailEhDescartavel } from "@/config/emails-descartaveis";
 import { HORA_LEMBRETE_PADRAO } from "@/config/lembrete";
 import { db } from "@/db";
-import { account, clientes, convitesDeGrupo, marcasDoGrupo, membrosMarca, nichos, preferenciasUsuario, user } from "@/db/schema";
+import { account, clientes, configuracaoAdmin, convitesDeGrupo, marcasDoGrupo, membrosMarca, nichos, preferenciasUsuario, user } from "@/db/schema";
 import { config } from "@/lib/config";
 import { enviarEmail } from "@/lib/email";
 import { criarLimitador, type Limitador } from "@/lib/limite-de-taxa";
@@ -76,7 +81,59 @@ export function codigoTemFormatoValido(codigo: unknown): codigo is string {
   return typeof codigo === "string" && /^[A-Za-z0-9_-]{43}$/.test(codigo);
 }
 
-export type OpcoesDoNovoConvite = { rotulo: string; nichoId: number; marcasMax?: number; dias?: number; cortesia?: boolean; agora?: Date };
+// ---------------------------------------------------------------------------
+// O convidado: o nome e o e-mail que o admin já sabe
+// ---------------------------------------------------------------------------
+
+/** Quem foi convidado, quando o admin já sabe: a página do link vem com os dois preenchidos, e a conta nasce com ESTE e-mail. */
+export type ConvidadoDoConvite = { nome: string; email: string };
+
+/**
+ * Os dados do convidado ficam em `configuracao_admin`, uma linha por convite, e não em coluna própria: a mudança subiu sobre a versão de produção (30/11/2026), com a `main` à espera
+ * de outra subida, e uma migração daqui passaria na frente da que está lá. Quando as duas se encontrarem, isto vira duas colunas de `convites_de_grupo`. A linha sai quando o convite é
+ * usado ou desativado: depois disso ninguém precisa dela.
+ */
+export function chaveDoConvidado(conviteId: number): string {
+  return `convite_de_grupo:${conviteId}:convidado`;
+}
+
+/** Confere o nome e o e-mail do convidado com as mesmas réguas do formulário. O motivo vem em palavras, para o script dizer ao admin. */
+export function convidadoValido(bruto: { nome: unknown; email: unknown }): { ok: true; convidado: ConvidadoDoConvite } | { ok: false; motivo: string } {
+  const nome = limparTexto(bruto.nome);
+  if (nome.length < 2 || nome.length > TAMANHO_DO_CADASTRO.nomeMax) return { ok: false, motivo: `o nome do convidado precisa ter de 2 a ${TAMANHO_DO_CADASTRO.nomeMax} caracteres.` };
+  const email = limparTexto(bruto.email).toLowerCase();
+  if (email.length > TAMANHO_DO_CADASTRO.emailMax || !FORMATO_EMAIL.test(email)) return { ok: false, motivo: "o e-mail do convidado nao parece certo." };
+  if (emailEhDescartavel(email)) return { ok: false, motivo: "o e-mail do convidado e de um servico de e-mail descartavel." };
+  return { ok: true, convidado: { nome, email } };
+}
+
+/** O que está guardado para o convite; linha torta (escrita à mão no banco) vale como se não existisse. */
+function lerConvidado(valor: string | undefined): ConvidadoDoConvite | null {
+  if (!valor) return null;
+  try {
+    const lido = JSON.parse(valor) as { nome?: unknown; email?: unknown } | null;
+    const conferido = convidadoValido({ nome: lido?.nome, email: lido?.email });
+    return conferido.ok ? conferido.convidado : null;
+  } catch {
+    return null;
+  }
+}
+
+async function convidadoDoConvite(conviteId: number): Promise<ConvidadoDoConvite | null> {
+  const [linha] = await db().select({ valor: configuracaoAdmin.valor }).from(configuracaoAdmin).where(eq(configuracaoAdmin.chave, chaveDoConvidado(conviteId)));
+  return lerConvidado(linha?.valor);
+}
+
+export type OpcoesDoNovoConvite = {
+  rotulo: string;
+  nichoId: number;
+  marcasMax?: number;
+  dias?: number;
+  cortesia?: boolean;
+  /** O nome e o e-mail de quem vai abrir o link, os dois juntos. */
+  convidado?: { nome: string; email: string };
+  agora?: Date;
+};
 
 /** Cria o convite e devolve o código UMA vez (só o hash fica gravado). */
 export async function criarConviteDeGrupo(opcoes: OpcoesDoNovoConvite): Promise<{ id: number; codigo: string; expiraEm: Date }> {
@@ -93,20 +150,36 @@ export async function criarConviteDeGrupo(opcoes: OpcoesDoNovoConvite): Promise<
   const [ramo] = await db().select({ id: nichos.id }).from(nichos).where(eq(nichos.id, opcoes.nichoId));
   if (!ramo) throw new Error(`o ramo ${opcoes.nichoId} nao existe.`);
 
+  let convidado: ConvidadoDoConvite | null = null;
+  if (opcoes.convidado) {
+    const conferido = convidadoValido(opcoes.convidado);
+    if (!conferido.ok) throw new Error(conferido.motivo);
+    // O convite não seria aceito nunca: a conta do link nasce com este e-mail, e ele já é de alguém.
+    const [existente] = await db().select({ id: user.id }).from(user).where(sql`lower(${user.email}) = ${conferido.convidado.email}`);
+    if (existente) throw new Error("o e-mail do convidado ja tem conta. De acesso a essa conta pelo admin, ou use outro e-mail.");
+    convidado = conferido.convidado;
+  }
+
   const codigo = gerarCodigoDoConvite();
   const agora = opcoes.agora ?? new Date();
   const expiraEm = new Date(agora.getTime() + dias * 24 * 60 * 60 * 1000);
-  const [linha] = await db()
-    .insert(convitesDeGrupo)
-    .values({ codigoHash: hashDoCodigoDoConvite(codigo), rotulo, nichoId: opcoes.nichoId, marcasMax, cortesia: opcoes.cortesia ?? true, expiraEm })
-    .returning({ id: convitesDeGrupo.id });
+  const linha = await db().transaction(async (tx) => {
+    const [novo] = await tx
+      .insert(convitesDeGrupo)
+      .values({ codigoHash: hashDoCodigoDoConvite(codigo), rotulo, nichoId: opcoes.nichoId, marcasMax, cortesia: opcoes.cortesia ?? true, expiraEm })
+      .returning({ id: convitesDeGrupo.id });
+    if (convidado) await tx.insert(configuracaoAdmin).values({ chave: chaveDoConvidado(novo.id), valor: JSON.stringify(convidado) });
+    return novo;
+  });
   return { id: linha.id, codigo, expiraEm };
 }
 
-/** Desativa o convite (o link deixa de valer). Devolve `false` se o id não existe. */
+/** Desativa o convite (o link deixa de valer) e apaga os dados do convidado, se havia. Devolve `false` se o id não existe. */
 export async function desativarConviteDeGrupo(id: number, agora: Date = new Date()): Promise<boolean> {
   const linhas = await db().update(convitesDeGrupo).set({ desativadoEm: agora }).where(eq(convitesDeGrupo.id, id)).returning({ id: convitesDeGrupo.id });
-  return linhas.length > 0;
+  if (linhas.length === 0) return false;
+  await db().delete(configuracaoAdmin).where(eq(configuracaoAdmin.chave, chaveDoConvidado(id)));
+  return true;
 }
 
 export type LinhaDeConvite = {
@@ -118,6 +191,8 @@ export type LinhaDeConvite = {
   expiraEm: Date;
   marcasCriadas: number;
   marcasMax: number;
+  /** Só enquanto o convite está aberto: usado ou desativado, os dados do convidado já saíram. */
+  convidado: ConvidadoDoConvite | null;
 };
 
 export async function listarConvitesDeGrupo(): Promise<LinhaDeConvite[]> {
@@ -135,6 +210,19 @@ export async function listarConvitesDeGrupo(): Promise<LinhaDeConvite[]> {
     .from(convitesDeGrupo)
     .innerJoin(nichos, eq(nichos.id, convitesDeGrupo.nichoId))
     .orderBy(convitesDeGrupo.id);
+  const guardados =
+    linhas.length === 0
+      ? []
+      : await db()
+          .select({ chave: configuracaoAdmin.chave, valor: configuracaoAdmin.valor })
+          .from(configuracaoAdmin)
+          .where(
+            inArray(
+              configuracaoAdmin.chave,
+              linhas.map((l) => chaveDoConvidado(l.id)),
+            ),
+          );
+  const convidadoPorChave = new Map(guardados.map((g) => [g.chave, lerConvidado(g.valor)]));
   return linhas.map((l) => ({
     id: l.id,
     rotulo: l.rotulo,
@@ -144,15 +232,18 @@ export async function listarConvitesDeGrupo(): Promise<LinhaDeConvite[]> {
     expiraEm: l.expiraEm,
     marcasCriadas: l.marcasCriadas,
     marcasMax: l.marcasMax,
+    convidado: convidadoPorChave.get(chaveDoConvidado(l.id)) ?? null,
   }));
 }
 
-/** Para a página do link: o convite vale agora? Uma resposta só, sem dizer por que não vale. */
-export async function conviteValido(codigo: unknown, agora: Date = new Date()): Promise<{ valido: true; rotulo: string } | { valido: false }> {
+export type ConviteAberto = { valido: true; rotulo: string; marcasMax: number; convidado: ConvidadoDoConvite | null };
+
+/** Para a página do link: o convite vale agora? Uma resposta só, sem dizer por que não vale. Quando vale, traz o convidado (se o admin o informou) e quantas empresas cabem. */
+export async function conviteValido(codigo: unknown, agora: Date = new Date()): Promise<ConviteAberto | { valido: false }> {
   if (!codigoTemFormatoValido(codigo)) return { valido: false };
   const [convite] = await db().select().from(convitesDeGrupo).where(eq(convitesDeGrupo.codigoHash, hashDoCodigoDoConvite(codigo)));
   if (!convite || convite.usadoEm || convite.desativadoEm || convite.expiraEm.getTime() <= agora.getTime()) return { valido: false };
-  return { valido: true, rotulo: convite.rotulo };
+  return { valido: true, rotulo: convite.rotulo, marcasMax: convite.marcasMax, convidado: await convidadoDoConvite(convite.id) };
 }
 
 // ---------------------------------------------------------------------------
@@ -161,7 +252,9 @@ export async function conviteValido(codigo: unknown, agora: Date = new Date()): 
 
 export type ResultadoDoAceite =
   | { ok: true; usuarioId: string; clienteId: number; email: string }
-  | { ok: false; motivo: "invalido" | "jaTemConta" | "limite" }
+  | { ok: false; motivo: "invalido" | "limite" }
+  /** `emailDoConvite`: o e-mail que já tem conta é o que veio do convite (a pessoa não tem como trocar na tela), e a frase muda. */
+  | { ok: false; motivo: "jaTemConta"; emailDoConvite: boolean }
   | { ok: false; motivo: "campos"; erros: ErrosDoCadastro };
 
 export type OpcoesDoAceite = {
@@ -190,6 +283,12 @@ async function inserirEmpresaDoGrupo(tx: Transacao, convite: { id: number; nicho
   return marca.id;
 }
 
+/** O formulário de um convite com o convidado: o e-mail é sempre o do convite; o nome é o que a pessoa escreveu ou, sem nada escrito, o do convite. */
+function comOsDadosDoConvidado(bruto: unknown, convidado: ConvidadoDoConvite): Record<string, unknown> {
+  const entrada = typeof bruto === "object" && bruto !== null ? (bruto as Record<string, unknown>) : {};
+  return { ...entrada, nome: limparTexto(entrada.nome) === "" ? convidado.nome : entrada.nome, email: convidado.email };
+}
+
 export async function avisarAdminDoConvite(rotulo: string, empresa: string, email: string): Promise<void> {
   try {
     const html = textosConviteDeGrupo.corpoAvisoAoAdmin({ rotulo, empresa, email, adminUrl: `${config.appUrl}/admin` });
@@ -205,18 +304,22 @@ export async function avisarAdminDoConvite(rotulo: string, empresa: string, emai
  * Usa o convite: numa transação, trava a linha do convite (dois pedidos ao mesmo tempo com o mesmo link: só um passa), confere de novo se ele vale, cria a conta, a primeira empresa e
  * marca o convite como usado. E-mail que já tem conta: não cria nada e NÃO gasta o convite (quem tem o link é de confiança; quem erra o e-mail tenta de novo). Risco aceito e escrito: quem tem o link ainda aberto pode testar
  * se um e-mail já tem conta (a resposta é própria), no máximo 5 vezes em 10 minutos por IP; o link é de uso único, vale poucos dias e vai por canal de confiança do admin ao dono.
+ *
+ * Convite com o convidado: o e-mail da conta é o do convite, e o que o formulário mandar no lugar é ignorado (a página nem mostra o campo, mas quem decide é o servidor). O nome é o que
+ * a pessoa escreveu ao corrigir, ou o do convite quando ela não mexeu.
  */
 export async function aceitarConviteDeGrupo(codigo: unknown, bruto: unknown, opcoes: OpcoesDoAceite): Promise<ResultadoDoAceite> {
   const agora = opcoes.agora ?? new Date();
   if (!config.modoE2E && !(opcoes.limitador ?? limitadorPorIp).tentar(opcoes.ip, agora.getTime())) return { ok: false, motivo: "limite" };
   if (!codigoTemFormatoValido(codigo)) return { ok: false, motivo: "invalido" };
 
-  const validado = validarCadastro(bruto);
-  if (!validado.ok) {
-    // Link que não vale responde igual, mesmo com o formulário errado: o formulário nunca revela se o link vale.
-    if (!(await conviteValido(codigo, agora)).valido) return { ok: false, motivo: "invalido" };
-    return { ok: false, motivo: "campos", erros: validado.erros };
-  }
+  // Link que não vale responde igual, com o formulário certo ou errado: o formulário nunca revela se o link vale. A transação confere de novo, com a linha travada.
+  const aberto = await conviteValido(codigo, agora);
+  if (!aberto.valido) return { ok: false, motivo: "invalido" };
+  const convidado = aberto.convidado;
+
+  const validado = validarCadastro(convidado ? comOsDadosDoConvidado(bruto, convidado) : bruto);
+  if (!validado.ok) return { ok: false, motivo: "campos", erros: validado.erros };
   const { nome, negocio, email, senha } = validado.dados;
   const hash = hashDoCodigoDoConvite(codigo);
   const usuarioId = randomUUID();
@@ -243,11 +346,13 @@ export async function aceitarConviteDeGrupo(codigo: unknown, bruto: unknown, opc
       await tx.insert(preferenciasUsuario).values({ usuarioId, aceitouTermosEm: agora, horaLembrete: HORA_LEMBRETE_PADRAO });
       const clienteId = await inserirEmpresaDoGrupo(tx, convite, usuarioId, negocio);
       await tx.update(convitesDeGrupo).set({ usadoPor: usuarioId, usadoEm: agora }).where(eq(convitesDeGrupo.id, convite.id));
+      // O convite foi usado: os dados do convidado já estão na conta, a linha guardada sai.
+      await tx.delete(configuracaoAdmin).where(eq(configuracaoAdmin.chave, chaveDoConvidado(convite.id)));
       return { clienteId, nichoId: convite.nichoId, rotulo: convite.rotulo };
     });
   } catch (erro) {
     if (erro instanceof ConviteNaoVale) return { ok: false, motivo: "invalido" };
-    if (erro instanceof EmailJaTemConta || erroDeEmailRepetido(erro)) return { ok: false, motivo: "jaTemConta" };
+    if (erro instanceof EmailJaTemConta || erroDeEmailRepetido(erro)) return { ok: false, motivo: "jaTemConta", emailDoConvite: convidado !== null };
     throw erro;
   }
 

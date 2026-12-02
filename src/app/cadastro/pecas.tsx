@@ -20,11 +20,20 @@ export function TelaDeConta({ comCaminho = false, children }: { comCaminho?: boo
   );
 }
 
-/** O cartão de vidro com o logotipo no alto. `largo`: do tablet para cima alarga para 36 rem e põe dois campos por linha. */
-export function CartaoDeConta({ largo = false, children }: { largo?: boolean; children: ReactNode }) {
+/**
+ * O cartão de vidro com o logotipo no alto. `largo`: do tablet para cima alarga para 36 rem e põe dois campos por linha. `logoCompacto` (a página do convite, 30/11/2026): o logotipo
+ * menor que o título, para o título mandar, e encostado na borda do texto (o desenho do logotipo tem uma margem para o halo, que o deixava para dentro).
+ */
+export function CartaoDeConta({ largo = false, logoCompacto = false, children }: { largo?: boolean; logoCompacto?: boolean; children: ReactNode }) {
   return (
     <div className={[styles.cartao, largo ? styles.largo : ""].filter(Boolean).join(" ")}>
-      <Logo altura={44} />
+      {logoCompacto ? (
+        <span className={styles.logoCompacto}>
+          <Logo altura={28} />
+        </span>
+      ) : (
+        <Logo altura={44} />
+      )}
       {children}
     </div>
   );
