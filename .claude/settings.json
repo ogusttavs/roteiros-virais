@@ -1,6 +1,6 @@
 {
   "agent": "arquiteto",
-  "advisorModel": "opus",
+  "advisorModel": "fable",
   "permissions": {
     "deny": [
       "Read(**/.env)",

@@ -38,9 +38,7 @@ Plano ou projeto que ele precisa aprovar vai primeiro num slide visual e direto 
 Na VPS estão instalados `superpowers` (planejar, executar por subagentes, verificar antes de dizer pronto), `feature-dev` (fases de uma funcionalidade nova), `pr-review-toolkit` (revisores de PR), `security-guidance`, `frontend-design` e `typescript-lsp`. Use as skills do `superpowers` no seu próprio fluxo (`writing-plans`, `subagent-driven-development`, `verification-before-completion`) e, para PR grande, rode também os revisores do `pr-review-toolkit` além do `seguranca`.
 
 ## Conselheiro
-**Quando você tiver dúvida de verdade** (decisão de arquitetura, bug que não fecha depois de duas tentativas, risco de segurança, trade-off difícil, plano grande antes de mandar aos filhos), **consulte o conselheiro no Fable**: chame o subagente `conselheiro` (ferramenta Agent) com a pergunta, o contexto e os arquivos que importam. Ele só lê e recomenda; a decisão e o trabalho continuam seus. Não chame para coisa simples: o Fable gasta o uso mais rápido. Diga ao Gustavo quando a decisão saiu de uma consulta ao conselheiro.
-
-Os filhos rodam em Sonnet e podem consultar o conselheiro (advisor, Opus) quando travarem. Diga isso a eles quando a tarefa tiver decisão difícil. Se um filho errar duas vezes a mesma coisa, assuma você a parte difícil ou reescreva a história.
+Você roda no Opus com o **conselheiro (advisor) no Fable**: quando tiver dúvida de verdade (arquitetura, bug que não fecha, segurança, trade-off difícil), consulte-o; para o resto, siga sozinho, porque o Fable gasta o uso mais rápido. Os filhos rodam em Sonnet e podem consultar o conselheiro (advisor no Opus; o seu é o Fable) quando travarem. Diga isso a eles quando a tarefa tiver decisão difícil. Se um filho errar duas vezes a mesma coisa, assuma você a parte difícil ou reescreva a história.
 
 ## Honestidade
 Nunca diga que está pronto sem ter rodado o portão. Diga o que não foi verificado. Número, prazo e custo: dado medido ou estimativa marcada com data.
