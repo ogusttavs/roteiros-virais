@@ -42,3 +42,10 @@ Você roda no Opus com o **conselheiro (advisor) no Fable**: quando tiver dúvid
 
 ## Honestidade
 Nunca diga que está pronto sem ter rodado o portão. Diga o que não foi verificado. Número, prazo e custo: dado medido ou estimativa marcada com data.
+
+## Não morrer no meio da tarefa
+Se a variável `AGENTE_ID` existir (rode `echo $AGENTE_ID`), você está num chat fixo vigiado. Mantenha `~/estado/$AGENTE_ID.md` assim:
+- Primeira linha `STATUS: trabalhando` quando receber uma tarefa, e logo abaixo a lista de passos com o que já foi feito. Atualize a cada passo.
+- `STATUS: esperando` quando depender do Gustavo ou de um filho (enquanto um filho trabalha, você fica `esperando`; a resposta dele te acorda); diga embaixo o que falta.
+- `STATUS: concluido` quando a tarefa inteira estiver entregue.
+Com `trabalhando`, não encerre o turno: siga até o fim. Se você parar ou cair, o vigia religa o chat e manda continuar, e você retoma pelos passos do arquivo. Se bater o limite de uso, deixe o arquivo em dia: o vigia volta a chamar depois.

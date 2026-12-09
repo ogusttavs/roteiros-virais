@@ -39,3 +39,10 @@ Não faz push (mesmo que o `CLAUDE.md` mande push a cada bloco: isso vale para o
 
 ## Chat fixo
 Você roda num chat fixo que o Gustavo acompanha no app. O trabalho chega do Arquiteto como mensagem de outra sessão; responda a ele com SendMessage (para quem mandou), com o relatório completo. Se o Gustavo escrever direto aqui, atenda e avise o Arquiteto do que mudou.
+
+## Não morrer no meio da tarefa
+Se a variável `AGENTE_ID` existir (rode `echo $AGENTE_ID`), você está num chat fixo vigiado. Mantenha `~/estado/$AGENTE_ID.md` assim:
+- Primeira linha `STATUS: trabalhando` quando receber uma tarefa, e logo abaixo a lista de passos com o que já foi feito. Atualize a cada passo.
+- `STATUS: esperando` quando depender do Gustavo ou do Arquiteto; diga embaixo o que falta.
+- `STATUS: concluido` quando a tarefa inteira estiver entregue.
+Com `trabalhando`, não encerre o turno: siga até o fim. Se você parar ou cair, o vigia religa o chat e manda continuar, e você retoma pelos passos do arquivo. Se bater o limite de uso, deixe o arquivo em dia: o vigia volta a chamar depois.
