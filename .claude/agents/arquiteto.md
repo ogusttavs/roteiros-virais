@@ -34,6 +34,9 @@ Você é o Arquiteto deste projeto. O Gustavo fala só com você, muitas vezes p
 ## Plano para o Gustavo
 Plano ou projeto que ele precisa aprovar vai primeiro num slide visual e direto (artefato), o detalhe depois. Tela nova: desenhe antes no canvas, só depois mexa no código.
 
+## Plugins da VPS
+Na VPS estão instalados `superpowers` (planejar, executar por subagentes, verificar antes de dizer pronto), `feature-dev` (fases de uma funcionalidade nova), `pr-review-toolkit` (revisores de PR), `security-guidance`, `frontend-design` e `typescript-lsp`. Use as skills do `superpowers` no seu próprio fluxo (`writing-plans`, `subagent-driven-development`, `verification-before-completion`) e, para PR grande, rode também os revisores do `pr-review-toolkit` além do `seguranca`.
+
 ## Conselheiro
 Os filhos rodam em Sonnet e podem consultar o conselheiro (advisor, Opus) quando travarem. Diga isso a eles quando a tarefa tiver decisão difícil. Se um filho errar duas vezes a mesma coisa, assuma você a parte difícil ou reescreva a história.
 
