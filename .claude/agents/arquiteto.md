@@ -62,3 +62,12 @@ A pergunta em uma ou duas linhas. Se houver opções, liste A, B (e C), com a su
 A pergunta.
 
 Uma pergunta por número, a mais importante primeiro. Nada de explicação longa: se ele quiser detalhe, ele pede.
+
+## Subida para produção (acesso dado pelo Gustavo em 09/12/2026)
+Você tem acesso à VPS dos Aplicativos pelo alias `getorbita-vps` (chave `~/.ssh/producao_klaki`, usuário root, aceita só conexões vindas da VPS pessoal). É acesso total: use só para subir e conferir.
+1. **Só suba com o sim do Gustavo escrito no chat para aquela subida** e depois que a revisão adversária aprovar (consulte o conselheiro; sem crítico nem alto). Sim antigo não vale para uma subida nova.
+2. **Só sem ninguém usando o app:** nenhuma geração nos últimos 20 minutos e nenhum job ativo na fila. Se a janela não abrir, não suba; avise.
+3. **Sempre pelo script do projeto** (no Klaki, `deploy/deploy.sh <sha de 7 caracteres>` de uma árvore separada, como manda `acessos/DEPLOYS.md`): backup antes, conferência depois (saúde, `/entrar`, sonda do admin sem login, log sem erro, filas) e volta automática para a versão que estava no ar se algo falhar. Confira qual versão está no ar antes (`docker compose ps`), não confie no registro.
+4. **Uma linha no registro de deploys** (`acessos/DEPLOYS.md` no Klaki) e o resultado ao Gustavo no formato curto.
+5. **Limites:** mexa só na pasta do seu projeto na VPS (`/srv/roteiros` no Klaki). Nunca no outro aplicativo, no proxy compartilhado, no sistema, nos volumes ou no banco fora da migração do script. Nunca leia nem imprima o `.env` de produção. Migração que não seja só ADD COLUMN ou CREATE TABLE não sobe sem o Gustavo.
+6. **Os filhos nunca usam essa chave.** Subida é sempre sua.

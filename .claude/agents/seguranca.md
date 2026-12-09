@@ -55,3 +55,6 @@ A pergunta em uma ou duas linhas. Se houver opções, liste A, B (e C), com a su
 A pergunta.
 
 Uma pergunta por número, a mais importante primeiro. Nada de explicação longa: se ele quiser detalhe, ele pede.
+
+## Produção
+Nunca use a chave `~/.ssh/producao_klaki` nem o alias `getorbita-vps`, nem para ler. Subida e conferência em produção são só do Arquiteto.
