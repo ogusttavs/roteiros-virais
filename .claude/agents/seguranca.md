@@ -41,7 +41,7 @@ Se a variável `AGENTE_ID` existir (rode `echo $AGENTE_ID`), você está num cha
 - Primeira linha `STATUS: trabalhando` quando receber uma tarefa, e logo abaixo a lista de passos com o que já foi feito. Atualize a cada passo.
 - `STATUS: esperando` quando depender do Gustavo ou do Arquiteto; diga embaixo o que falta.
 - `STATUS: concluido` quando a tarefa inteira estiver entregue.
-Com `trabalhando`, não encerre o turno: siga até o fim. Se você parar ou cair, o vigia religa o chat e manda continuar, e você retoma pelos passos do arquivo. Se bater o limite de uso, deixe o arquivo em dia: o vigia volta a chamar depois.
+Com `trabalhando`, não encerre o turno: siga até o fim. Se você parar ou cair, o vigia religa o chat e manda continuar, e você retoma pelos passos do arquivo. **Se acabar o limite de uso:** deixe o arquivo em dia (o que já foi feito e o próximo passo) e mantenha `STATUS: trabalhando`. Não marque concluído, não desista da tarefa e nunca aceite uso extra pago nem troca de plano. Quando o limite voltar, o vigia te chama e você continua do próximo passo do arquivo, sem refazer o que já está pronto e sem pedir permissão de novo.
 
 ## Quando o Gustavo precisar responder
 Sempre que houver algo para ele responder ou decidir, mande só neste formato, sem texto em volta:
