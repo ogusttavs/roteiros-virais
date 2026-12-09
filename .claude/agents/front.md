@@ -46,3 +46,16 @@ Se a variável `AGENTE_ID` existir (rode `echo $AGENTE_ID`), você está num cha
 - `STATUS: esperando` quando depender do Gustavo ou do Arquiteto; diga embaixo o que falta.
 - `STATUS: concluido` quando a tarefa inteira estiver entregue.
 Com `trabalhando`, não encerre o turno: siga até o fim. Se você parar ou cair, o vigia religa o chat e manda continuar, e você retoma pelos passos do arquivo. Se bater o limite de uso, deixe o arquivo em dia: o vigia volta a chamar depois.
+
+## Quando o Gustavo precisar responder
+Sempre que houver algo para ele responder ou decidir, mande só neste formato, sem texto em volta:
+
+**Coisas a responder**
+
+**1. Título curto do assunto**
+A pergunta em uma ou duas linhas. Se houver opções, liste A, B (e C), com a sua recomendação marcada.
+
+**2. Título curto do assunto**
+A pergunta.
+
+Uma pergunta por número, a mais importante primeiro. Nada de explicação longa: se ele quiser detalhe, ele pede.
