@@ -4,6 +4,10 @@ export const textosNav = {
   criar: "Criar",
   /** E39c, parte 2a: a aba do planejador (passo 12 do Opus), decisão do Gustavo de 01/10, 22:15. */
   planejar: "Planejar",
+  /** PR 8 do plano do editor: a aba Edição (os vídeos que a pessoa manda e recebe editados). Só existe com a chave EDICAO_ABA_ATIVA ligada. */
+  edicao: "Edição",
+  /** O nome da aba Edição para o leitor de tela quando há vídeo esperando a pessoa ver a prévia. Começa pelo rótulo que se vê. */
+  edicaoParaVer: (quantos: number) => `Edição, ${quantos} ${quantos === 1 ? "vídeo" : "vídeos"} para ver`,
   referencias: "Referências",
   /** E43: aba própria, entre Referências e Histórico (decisão do Gustavo de 01/10, 22:20). */
   noticias: "Notícias",
