@@ -170,6 +170,8 @@ test.describe("reprovar: o painel lateral, a folha, a espera e o 'Refeito porque
     await expect(espera).toHaveCount(0);
     const refeito = page.locator("[data-refeito-porque]");
     await expect(refeito).toContainText("Refeito porque: gancho fraco e já falei disso.");
+    // Retorno de 14/12, item 6: o caminho de volta para a versão de antes está logo ali.
+    await expect(page.getByRole("link", { name: "Ver a versão anterior" })).toBeVisible();
     await expect(refeito).toContainText("Você disse: “o gancho comecava com pergunta”");
   });
 });

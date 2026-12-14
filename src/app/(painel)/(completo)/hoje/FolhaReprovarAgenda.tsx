@@ -96,6 +96,7 @@ export function FolhaReprovarAgenda({ aberto, aoFechar, aoReprovar }: Props) {
               {erro}
             </p>
           ) : null}
+          <p className={styles.versaoGuardada}>{textosRoteiro.reprovar.versaoFicaGuardada}</p>
           <button
             type="button"
             onClick={reprovar}
