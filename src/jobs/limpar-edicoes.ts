@@ -45,7 +45,7 @@ import { TAREFAS_DA_EDICAO_COM_FALA } from "@/edicao/resumo-numerico";
 import { boss, FILAS, garantirBossPronto } from "@/jobs/fila";
 import { logger } from "@/lib/log";
 import { limparAnimacoes } from "@/servicos/limpar-animacoes";
-import { apagarArquivosVencidosDaEdicao, edicoesComArquivoVivo, nomesDosArquivosDaEdicaoComDono } from "@/servicos/limpar-arquivos-da-edicao";
+import { apagarArquivosVencidosDaEdicao, nomesDosArquivosDaEdicaoComDono, semArquivoVivoDaEdicao } from "@/servicos/limpar-arquivos-da-edicao";
 import { enfileirarRender, ESTADOS_DO_RENDER } from "@/servicos/render-edicao";
 import { fraseDaEdicao } from "@/textos/edicao";
 
@@ -161,38 +161,38 @@ export async function rodarLimparEdicoes(deps: DepsDaLimpeza = {}): Promise<Reco
     await db().update(edicoes).set({ caminhoEditado: null, editadoApagadoEm: agora, resultado: null, decisao: null, timeline: null }).where(eq(edicoes.id, vencido.id));
   }
 
-  // 3b. (PR 3 do editor) Os arquivos de vários vídeos por edição vencidos saem do volume e a linha vira `apagado`. Falha aqui vai ao log e a limpeza da E47 segue.
+  // 3b. (PR 3 do editor) Os arquivos de vários vídeos por edição vencidos saem do volume e a linha vira `apagado`. Falha aqui vai ao log, aparece no resumo e a limpeza da E47 segue.
   let arquivosDaEdicaoApagados = 0;
+  let guardaDosArquivosFalhou = 0;
   try {
     arquivosDaEdicaoApagados = await apagarArquivosVencidosDaEdicao(agora, ESTADOS_QUE_PRECISAM_DO_BRUTO);
   } catch (erro) {
+    guardaDosArquivosFalhou = 1;
     logger.error({ err: erro }, "edicao: a guarda dos arquivos de varios videos falhou");
   }
-  // Sem nenhum arquivo e com o bruto já apagado pela guarda: a edição acabou. (PR 3 do editor: "nenhum arquivo" inclui os de `edicao_arquivos`. Se o banco não diz quais edições ainda têm arquivo vivo,
-  // ninguém expira nesta rodada: expirar zera o plano, a decisão e a timeline, e esperar uma hora custa muito menos que perder o trabalho de quem ainda tem vídeo no servidor.)
-  let comArquivoVivo: number[] | null = [];
+  // Sem nenhum arquivo e com o bruto já apagado pela guarda: a edição acabou. (PR 3 do editor: "nenhum arquivo" inclui os de `edicao_arquivos`, conferidos no próprio UPDATE. Se o banco não consegue
+  // conferir, o comando inteiro falha e ninguém expira nesta rodada: expirar zera o plano, a decisão e a timeline, e esperar uma hora custa muito menos que perder o trabalho de quem ainda tem
+  // vídeo no servidor.)
+  let expiradas: { id: number }[] = [];
+  let expiracaoPulada = 0;
   try {
-    comArquivoVivo = await edicoesComArquivoVivo();
+    expiradas = await db()
+      .update(edicoes)
+      .set({ estado: "expirada", decisao: null, resultado: null, timeline: null, atualizadaEm: agora })
+      .where(
+        and(
+          inArray(edicoes.estado, ["guardado", "transcrevendo", "transcrito", "decidindo", "decidido", "verificado", "montando_previa", "previa_pronta", "aprovada", "montando_final", "pronta", "para_revisao"]),
+          isNotNull(edicoes.brutoApagadoEm),
+          isNull(edicoes.caminhoBruto),
+          isNull(edicoes.caminhoEditado),
+          semArquivoVivoDaEdicao(),
+        ),
+      )
+      .returning({ id: edicoes.id });
   } catch (erro) {
-    comArquivoVivo = null;
-    logger.error({ err: erro }, "edicao: nao foi possivel saber quais edicoes ainda tem arquivos de varios videos; ninguem expira nesta rodada");
+    expiracaoPulada = 1;
+    logger.error({ err: erro }, "edicao: nao foi possivel expirar as edicoes sem arquivo; ninguem expira nesta rodada");
   }
-  const expiradas =
-    comArquivoVivo === null
-      ? []
-      : await db()
-          .update(edicoes)
-          .set({ estado: "expirada", decisao: null, resultado: null, timeline: null, atualizadaEm: agora })
-          .where(
-            and(
-              inArray(edicoes.estado, ["guardado", "transcrevendo", "transcrito", "decidindo", "decidido", "verificado", "montando_previa", "previa_pronta", "aprovada", "montando_final", "pronta", "para_revisao"]),
-              isNotNull(edicoes.brutoApagadoEm),
-              isNull(edicoes.caminhoBruto),
-              isNull(edicoes.caminhoEditado),
-              comArquivoVivo.length > 0 ? notInArray(edicoes.id, comArquivoVivo) : undefined,
-            ),
-          )
-          .returning({ id: edicoes.id });
 
   // 4. A transcrição que a fila perdeu.
   const esquecidas = await db()
@@ -336,6 +336,8 @@ export async function rodarLimparEdicoes(deps: DepsDaLimpeza = {}): Promise<Reco
     reenfileiradas,
     geracoesLimpas: geracoesLimpas.length,
     arquivosDaEdicaoApagados,
+    guardaDosArquivosFalhou,
+    expiracaoPulada,
     arquivosSemDono: sobras.orfaos,
     partesVelhas: sobras.partes,
     varreduraDosArquivosDaEdicaoPulada: comArquivosDaEdicao ? 0 : 1,

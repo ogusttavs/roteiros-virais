@@ -289,7 +289,7 @@ describe("a varredura de órfãos nas pastas take/ e referencia/", () => {
 
   it("sem nada para fazer (tabelas vazias, pastas que não existem): resumo zerado, sem erro", async () => {
     const resumo = await rodar();
-    expect(resumo).toMatchObject({ arquivosDaEdicaoApagados: 0, arquivosSemDono: 0, partesVelhas: 0, varreduraDosArquivosDaEdicaoPulada: 0 });
+    expect(resumo).toMatchObject({ arquivosDaEdicaoApagados: 0, arquivosSemDono: 0, partesVelhas: 0, varreduraDosArquivosDaEdicaoPulada: 0, guardaDosArquivosFalhou: 0, expiracaoPulada: 0 });
   });
 });
 
@@ -309,7 +309,7 @@ describe("se a parte nova falhar, a limpeza da E47 segue e nada vivo é apagado"
     try {
       const resumo = await rodar();
       expect(await listarVolume()).toEqual([takeVivo.caminho]);
-      expect(resumo).toMatchObject({ brutosApagados: 1, arquivosSemDono: 2, arquivosDaEdicaoApagados: 0, varreduraDosArquivosDaEdicaoPulada: 1, expiradas: 0 });
+      expect(resumo).toMatchObject({ brutosApagados: 1, arquivosSemDono: 2, arquivosDaEdicaoApagados: 0, varreduraDosArquivosDaEdicaoPulada: 1, expiradas: 0, guardaDosArquivosFalhou: 1, expiracaoPulada: 1 });
       expect((await linhaDaEdicao(edicaoAntiga)).caminhoBruto).toBeNull();
       expect((await linhaDaEdicao(edicaoAntiga)).estado).toBe("transcrito");
       expect((await linhaDaEdicao(expiravel)).estado).toBe("transcrito");
@@ -369,6 +369,24 @@ describe("a edição só expira sem nenhum arquivo vivo, e a timeline sai com o 
     expect(await linhaDaEdicao(decidindo)).toMatchObject({ estado: "falhou", resultado: null, decisao: null, timeline: null });
     expect(await linhaDaEdicao(montando)).toMatchObject({ estado: "falhou", resultado: null, decisao: null, timeline: null });
   });
+});
+
+describe("com muitas edições com arquivo vivo", () => {
+  // O protocolo do Postgres aceita no máximo 65535 parâmetros num comando: uma lista com o número de cada edição viva estouraria e derrubaria o resto da limpeza.
+  it("mais de 65535 edições com arquivo vivo: a limpeza termina, nenhuma delas expira e a que não tem arquivo expira", async () => {
+    await db().execute(sql`
+      insert into edicoes (cliente_id, roteiro_id, estado, tamanho_bytes, tipo_do_arquivo, bruto_apagado_em)
+      select ${marcaA}, ${roteiroA}, 'transcrito', 1000, 'video/mp4', now() - interval '50 hours' from generate_series(1, 66000)`);
+    await db().execute(sql`
+      insert into edicao_arquivos (edicao_id, cliente_id, tipo, tamanho_bytes, estado, ordem, expira_em)
+      select id, cliente_id, 'take', 1000, 'guardado', 1, now() + interval '24 hours' from edicoes`);
+    const semArquivo = await criarEdicao(marcaB, roteiroB, { estado: "transcrito", brutoApagadoEm: horasAntes(50) });
+    const resumo = await rodar();
+    expect(resumo).toMatchObject({ expiradas: 1, expiracaoPulada: 0 });
+    expect((await linhaDaEdicao(semArquivo)).estado).toBe("expirada");
+    const contagem = await db().execute(sql`select count(*)::int as total from edicoes where estado = 'transcrito'`);
+    expect(Number((contagem.rows[0] as { total: number }).total)).toBe(66000);
+  }, 180_000);
 });
 
 describe("o disco continua do jeito que estava para os nomes antigos", () => {

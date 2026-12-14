@@ -8,7 +8,7 @@
  *
  * Os arquivos saem do volume pelo nome que está na linha (`apagarArquivoDaEdicao` só aceita o nome que o servidor gera). Nada daqui vai para o log além de erros do banco, sem caminho nem id.
  */
-import { and, eq, isNotNull, isNull, lte, notInArray, or } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, lte, notExists, notInArray, or, sql, type SQL } from "drizzle-orm";
 
 import { ESPERA_MAXIMA_DO_RENDER_APOS_O_PRAZO_MS } from "@/config/edicao";
 import { db } from "@/db";
@@ -48,8 +48,15 @@ export async function nomesDosArquivosDaEdicaoComDono(): Promise<Set<string>> {
   return nomes;
 }
 
-/** Os números das edições que ainda têm algum arquivo vivo (ainda não apagado). Uma edição assim não pode ser dada como `expirada`: ainda há vídeo dela no servidor. */
-export async function edicoesComArquivoVivo(): Promise<number[]> {
-  const linhas = await db().selectDistinct({ edicaoId: edicaoArquivos.edicaoId }).from(edicaoArquivos).where(isNull(edicaoArquivos.apagadoEm));
-  return linhas.map((linha) => linha.edicaoId);
+/**
+ * Condição para um UPDATE ou SELECT em `edicoes`: a edição não tem nenhum arquivo vivo (ainda não apagado). Uma edição com arquivo vivo não pode ser dada como `expirada`: ainda há vídeo dela no
+ * servidor. É um `NOT EXISTS` correlacionado, e não uma lista de números: a lista estouraria o limite de parâmetros do Postgres (65535) e derrubaria o resto da limpeza.
+ */
+export function semArquivoVivoDaEdicao(): SQL {
+  return notExists(
+    db()
+      .select({ um: sql`1` })
+      .from(edicaoArquivos)
+      .where(and(eq(edicaoArquivos.edicaoId, edicoes.id), isNull(edicaoArquivos.apagadoEm))),
+  );
 }
