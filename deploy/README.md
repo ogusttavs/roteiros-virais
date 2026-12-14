@@ -358,12 +358,19 @@ So o banco e a limpeza aprendem os arquivos novos; nada do app usa a tabela nem 
 - **Limpeza** (job `limpar-edicoes`, de hora em hora): apaga os arquivos novos depois da mesma guarda de 48 horas do bruto, com a mesma espera de ate 6 horas para a edicao que aguarda o render. A edicao so vira `expirada` sem nenhum arquivo vivo, e a `timeline` sai junto com o plano e a decisao (tem a fala da pessoa). A varredura de orfaos so olha `take/` e `referencia/` se leu inteira a lista de donos (as linhas vivas de `edicao_arquivos`): se o banco falhar, essas duas pastas sao puladas (nunca se apaga o que nao se sabe de quem e), o erro vai ao log sem caminho nem id, e o resumo mostra `varreduraDosArquivosDaEdicaoPulada: 1`. As pastas antigas continuam sendo varridas. Se a guarda dos arquivos novos falhar, o resumo mostra `guardaDosArquivosFalhou: 1`; se o banco nao conseguir conferir os arquivos vivos, ninguem expira e o resumo mostra `expiracaoPulada: 1`.
 - **Quem pode ler a tabela**: so `src/servicos/edicao-arquivos.ts`, sempre com a marca da sessao no filtro, e a limpeza do sistema (`src/servicos/limpar-arquivos-da-edicao.ts`), a unica sem filtro de marca, de proposito. `src/servicos/edicao-arquivos-cerca.test.ts` trava essa lista e prova que nenhum outro codigo do app usa as colunas novas.
 
+## Id publico da edicao (migracao 0132)
+
+- **O que e**: `edicoes.id_publico` (UUID gerado pelo banco, unico), o id que o navegador vai ver no lugar do numero sequencial. Nenhuma rota usa ainda; a busca e `src/servicos/edicao-id-publico.ts`, sempre junto da marca da sessao.
+- **Migracao 0132** (`drizzle/0132_id-publico-da-edicao.sql`): `ADD COLUMN` com padrao `gen_random_uuid()` e `CREATE UNIQUE INDEX`. Como o padrao muda a cada linha, o Postgres **reescreve a tabela `edicoes` inteira** e a deixa travada (nem leitura) ate a migracao terminar, junto com o indice. O tempo cresce com o tamanho da tabela: conferir `select count(*), pg_size_pretty(pg_total_relation_size('edicoes')) from edicoes` antes de subir.
+- **Cuidado com a regra do deploy sem pedir**: o `CREATE UNIQUE INDEX` numa tabela que ja existe nao e `ADD COLUMN` nem `CREATE TABLE`, entao esta migracao pede o ok antes de subir.
+- **Volta**: **primeiro suba a imagem anterior**, depois `deploy/volta/0132_id-publico-da-edicao.sql` (antes do da 0131). Aplicar de novo gera ids novos.
+
 ## As migracoes e o journal do Drizzle
 
 - **Quem manda e o `when`, nao o `idx`.** O migrador aplica, em ordem, as entradas de `drizzle/meta/_journal.json` cuja data (`when`) e maior que a da ultima migracao ja aplicada naquele banco. Entao o `when` de cada entrada nova precisa ser maior que o da anterior; o `drizzle-kit generate` ja faz isso, e quem escrever uma entrada a mao tem de conferir.
 - **O journal pula de `0089` para `0091`, e esta certo.** A `0090` foi gerada numa branch de 22/10/2026 e descartada antes de entrar na `main`; nunca existiu em nenhuma versao em producao. Nao renumerar: a `0091` e as seguintes ja foram aplicadas na VPS, e renumerar trocaria o nome de migracao ja registrada. O `drizzle-kit generate` usa o ultimo `idx` mais um, entao a numeracao segue de onde parou.
 - Regra do deploy sem pedir (`CLAUDE.md` do projeto, regra 14): so migracao de `ADD COLUMN` ou `CREATE TABLE`.
-- **Plano de volta por escrito**: a migracao que cria tabela ou coluna ganha um arquivo em `deploy/volta/<nome da migracao>.sql` (desfaz so aquela migracao, numa transacao, e diz o que conferir antes). O jeito normal de voltar continua sendo subir de novo a imagem anterior, que ignora o que e novo. Hoje existe o da `0131`.
+- **Plano de volta por escrito**: a migracao que cria tabela ou coluna ganha um arquivo em `deploy/volta/<nome da migracao>.sql` (desfaz so aquela migracao, numa transacao, e diz o que conferir antes). O jeito normal de voltar continua sendo subir de novo a imagem anterior, que ignora o que e novo. Hoje existem o da `0131` e o da `0132`. Voltar sempre da mais nova para a mais antiga: cada arquivo recusa rodar se houver migracao mais nova aplicada.
 
 ## O freio de gasto da IA (achado A4, 26/11/2026)
 
