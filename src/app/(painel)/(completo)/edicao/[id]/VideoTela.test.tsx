@@ -92,6 +92,13 @@ describe("a Espera", () => {
     expect(mocks.cancelarAction).toHaveBeenCalledWith("ex-1-1");
   });
 
+  it("se o contrato diz que cancelar não dá (o vídeo já passou do envio), o botão de cancelar não aparece", async () => {
+    const enviando = await exemplo(1);
+    abrir({ ...enviando, acoes: { ...enviando.acoes, cancelar: { disponivel: false, motivo: "ainda-nao-ligado" } } });
+    expect(screen.getByRole("progressbar", { name: textosEdicaoAba.espera.progressoDoEnvio })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: textosEdicaoAba.espera.cancelarEnvio })).toBeNull();
+  });
+
   it("se o servidor não deixa cancelar, diz o motivo e fica na tela", async () => {
     mocks.cancelarAction.mockResolvedValue({ ok: false, erro: "Este vídeo não está mais sendo enviado." });
     abrir(await exemplo(1));
@@ -202,8 +209,28 @@ describe("a Entrega", () => {
     abrir({ ...previa, ajustesRestantes: 0, acoes: { ...previa.acoes, pedirMudanca: { disponivel: false, motivo: "ajustes-esgotados" } } });
     const linha = screen.getByRole("button", { name: new RegExp(textosEdicaoAba.entrega.caminhos.pedir.nome) });
     expect(linha.getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById(linha.getAttribute("aria-describedby") ?? "")?.textContent).toBe(frasesDeIndisponivel["ajustes-esgotados"]);
     expect(screen.getByText(frasesDeIndisponivel["ajustes-esgotados"])).toBeTruthy();
     expect(screen.getByText(textosEdicaoAba.entrega.ajustes(0))).toBeTruthy();
+  });
+
+  it("se o contrato diz que aprovar não dá, o botão principal fica apagado com o motivo escrito e ligado a ele", async () => {
+    const previa = await exemplo(3);
+    abrir({ ...previa, acoes: { ...previa.acoes, aprovar: { disponivel: false, motivo: "limite-do-mes" } } });
+    const aprovar = screen.getByRole("button", { name: textosEdicaoAba.entrega.aprovar }) as HTMLButtonElement;
+    expect(aprovar.disabled).toBe(true);
+    expect(document.getElementById(aprovar.getAttribute("aria-describedby") ?? "")?.textContent).toBe(frasesDeIndisponivel["limite-do-mes"]);
+    fireEvent.click(aprovar);
+    expect(mocks.aprovarAction).not.toHaveBeenCalled();
+  });
+
+  it("se o contrato diz que mexer na linha do tempo não dá, a linha deixa de ser um link, fica apagada e diz o motivo", async () => {
+    const previa = await exemplo(3);
+    abrir({ ...previa, acoes: { ...previa.acoes, mexerNaLinhaDoTempo: { disponivel: false, motivo: "ainda-nao-ligado" } } });
+    expect(screen.queryByRole("link", { name: new RegExp(textosEdicaoAba.entrega.caminhos.linha.nome) })).toBeNull();
+    const linha = screen.getByRole("button", { name: new RegExp(textosEdicaoAba.entrega.caminhos.linha.nome) });
+    expect(linha.getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById(linha.getAttribute("aria-describedby") ?? "")?.textContent).toBe(frasesDeIndisponivel["ainda-nao-ligado"]);
   });
 
   it("a linha do tempo é um caminho de verdade, com o endereço do vídeo", async () => {

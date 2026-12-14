@@ -41,6 +41,9 @@ describe("a Biblioteca", () => {
 
   it("só pergunta de novo enquanto algum vídeo anda sozinho", () => {
     expect(algumAindaAnda(lista)).toBe(true);
+    // A `lista` acima tem os dois estados que andam; tirar um deles da regra passava despercebido (defeito plantado S26, 14/12/2026). Por isso, cada um sozinho, no meio de vídeos parados:
+    expect(algumAindaAnda([video("d", "pronto"), video("a", "enviando"), video("f", "postado")])).toBe(true);
+    expect(algumAindaAnda([video("d", "pronto"), video("b", "editando"), video("f", "postado")])).toBe(true);
     expect(algumAindaAnda([video("d", "pronto"), video("f", "postado"), video("g", "falhou"), video("c", "para_ver")])).toBe(false);
     expect(algumAindaAnda([])).toBe(false);
     expect(estadoAindaAnda("enviando")).toBe(true);

@@ -12,13 +12,19 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-/** Um serviço que desmente quem o chamar: qualquer método, qualquer propriedade. */
-function servicoQueNaoPodeSerChamado(): ServicoDaAbaEdicao {
-  return new Proxy({}, {
+/**
+ * Um serviço que anota quem mexeu nele: qualquer método, qualquer propriedade, e responde 99 a tudo. Ele NÃO lança erro de propósito: `contarVideosParaVer` engole a falha do serviço (devolve zero), e um
+ * serviço que lançasse deixaria o teste passar mesmo sem a trava da chave (achado pelo defeito plantado S17 em 14/12/2026). Anotando, quem o tocou aparece na lista, e a resposta 99 aparece no número.
+ */
+function servicoQueAnotaOAcesso(): { servico: ServicoDaAbaEdicao; acessos: string[] } {
+  const acessos: string[] = [];
+  const servico = new Proxy({}, {
     get(_alvo, nome) {
-      throw new Error(`o serviço da aba foi chamado (${String(nome)}) com a chave desligada`);
+      acessos.push(String(nome));
+      return async () => 99;
     },
   }) as ServicoDaAbaEdicao;
+  return { servico, acessos };
 }
 
 function servicoQueConta(resposta: () => Promise<number>): ServicoDaAbaEdicao {
@@ -28,8 +34,10 @@ function servicoQueConta(resposta: () => Promise<number>): ServicoDaAbaEdicao {
 describe("contarVideosParaVer", () => {
   it("com a chave desligada devolve zero sem chamar o serviço", async () => {
     vi.stubEnv("EDICAO_ABA_ATIVA", "");
+    const { servico, acessos } = servicoQueAnotaOAcesso();
 
-    await expect(contarVideosParaVer(7, servicoQueNaoPodeSerChamado())).resolves.toBe(0);
+    await expect(contarVideosParaVer(7, servico)).resolves.toBe(0);
+    expect(acessos).toEqual([]);
   });
 
   it("com a chave ligada devolve quantos vídeos esperam a pessoa", async () => {

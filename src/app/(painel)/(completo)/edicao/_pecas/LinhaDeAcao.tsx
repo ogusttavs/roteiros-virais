@@ -1,6 +1,6 @@
 import { ChevronRight } from "lucide-react";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 
 import styles from "./Pecas.module.css";
 
@@ -16,6 +16,7 @@ type Props = {
 
 /** Uma linha que leva a algum lugar: um link (`href`) ou um botão (`onClick`). Sem o que fazer ainda, fica apagada com o motivo. */
 export function LinhaDeAcao({ icone, titulo, ajuda, href, onClick, motivo }: Props) {
+  const idDoMotivo = useId();
   const miolo = (
     <>
       <span className={styles.linhaIcone} aria-hidden="true">
@@ -32,10 +33,12 @@ export function LinhaDeAcao({ icone, titulo, ajuda, href, onClick, motivo }: Pro
   if (motivo) {
     return (
       <>
-        <button type="button" className={styles.linha} aria-disabled="true">
+        <button type="button" className={styles.linha} aria-disabled="true" aria-describedby={idDoMotivo}>
           {miolo}
         </button>
-        <p className={styles.linhaMotivo}>{motivo}</p>
+        <p className={styles.linhaMotivo} id={idDoMotivo}>
+          {motivo}
+        </p>
       </>
     );
   }

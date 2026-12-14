@@ -37,13 +37,18 @@ describe("duracaoDaLinha", () => {
   });
 });
 
+/**
+ * Toda recusa abaixo confere o MOTIVO que a conferência deu, não só que deu alguma: uma regra a menos seria coberta por outra, e o teste passaria do mesmo jeito (os defeitos plantados S28 e S32, em
+ * 14/12/2026, tiravam a regra do fim e a da entrada negativa e nada ficava vermelho, porque mexer no primeiro trecho desencontra os seguintes e a recusa vinha por esse outro motivo). Por isso os casos
+ * de "fim do vídeo" e "entrada negativa" mexem no ÚLTIMO trecho, o único que nada depois dele desencontra.
+ */
 describe("validarLinha", () => {
   it("aceita uma linha que fecha", () => {
     expect(validarLinha(linha())).toBeNull();
   });
 
   it("recusa uma linha sem trechos", () => {
-    expect(validarLinha(comClipes([]))).not.toBeNull();
+    expect(validarLinha(comClipes([]))).toMatch(/nenhum trecho/);
   });
 
   it("recusa um trecho com menos de 1 segundo", () => {
@@ -62,28 +67,34 @@ describe("validarLinha", () => {
 
   it("recusa um trecho que passa do fim do vídeo de origem, ou que começa antes dele", () => {
     const passando = linha();
-    passando.clipes[0] = { ...passando.clipes[0]!, saida: 49 };
-    expect(validarLinha(passando)).not.toBeNull();
+    passando.clipes[2] = { ...passando.clipes[2]!, saida: 52 };
+    expect(validarLinha(passando)).toMatch(/passa do fim do vídeo de origem/);
 
     const antes = linha();
-    antes.clipes[0] = { ...antes.clipes[0]!, entrada: -1 };
-    expect(validarLinha(antes)).not.toBeNull();
+    antes.clipes[2] = { ...antes.clipes[2]!, entrada: -1 };
+    expect(validarLinha(antes)).toMatch(/começa antes do vídeo de origem/);
+  });
+
+  it("aceita um trecho que vai até o último segundo do vídeo de origem", () => {
+    const l = linha();
+    l.clipes[2] = { ...l.clipes[2]!, saida: 51 };
+    expect(validarLinha(l)).toBeNull();
   });
 
   it("recusa um trecho que aponta para um vídeo que não existe", () => {
     const l = linha();
     l.clipes[1] = { ...l.clipes[1]!, fonte: "v9" };
-    expect(validarLinha(l)).not.toBeNull();
+    expect(validarLinha(l)).toMatch(/aponta para um vídeo que não existe/);
   });
 
   it("recusa buraco ou sobreposição: cada trecho começa onde o anterior termina", () => {
     const buraco = linha();
     buraco.clipes[2] = { ...buraco.clipes[2]!, inicio: 11 };
-    expect(validarLinha(buraco)).not.toBeNull();
+    expect(validarLinha(buraco)).toMatch(/não começa onde o anterior termina/);
 
     const sobrepondo = linha();
     sobrepondo.clipes[1] = { ...sobrepondo.clipes[1]!, inicio: 5 };
-    expect(validarLinha(sobrepondo)).not.toBeNull();
+    expect(validarLinha(sobrepondo)).toMatch(/não começa onde o anterior termina/);
   });
 
   it("tolera a diferença de 1 milésimo que vem de arredondar segundos", () => {
@@ -95,47 +106,47 @@ describe("validarLinha", () => {
   it("recusa dois trechos com o mesmo id", () => {
     const l = linha();
     l.clipes[1] = { ...l.clipes[1]!, id: "c1" };
-    expect(validarLinha(l)).not.toBeNull();
+    expect(validarLinha(l)).toMatch(/repete o id c1/);
   });
 
   it("recusa volume fora de 0 a 4 e número que não é número", () => {
     const alto = linha();
     alto.clipes[0] = { ...alto.clipes[0]!, volume: 5 };
-    expect(validarLinha(alto)).not.toBeNull();
+    expect(validarLinha(alto)).toMatch(/volume fora de 0 a 4/);
 
     const negativo = linha();
     negativo.clipes[0] = { ...negativo.clipes[0]!, volume: -0.1 };
-    expect(validarLinha(negativo)).not.toBeNull();
+    expect(validarLinha(negativo)).toMatch(/volume fora de 0 a 4/);
 
     const quebrado = linha();
     quebrado.clipes[0] = { ...quebrado.clipes[0]!, saida: Number.NaN };
-    expect(validarLinha(quebrado)).not.toBeNull();
+    expect(validarLinha(quebrado)).toMatch(/número que não é número/);
   });
 
   it("recusa legenda grande demais num trecho", () => {
     const l = linha();
     l.clipes[0] = { ...l.clipes[0]!, legenda: "a".repeat(500) };
-    expect(validarLinha(l)).not.toBeNull();
+    expect(validarLinha(l)).toMatch(/a legenda do trecho 1 passa de/);
   });
 
   it("recusa o estilo da legenda com cor que não é #RRGGBB, tamanho que não cabe ou posição que não existe", () => {
     const cor = linha();
     cor.estiloDaLegenda = { ...cor.estiloDaLegenda, cor: "branco" };
-    expect(validarLinha(cor)).not.toBeNull();
+    expect(validarLinha(cor)).toMatch(/cor da legenda/);
 
     const tamanho = linha();
     tamanho.estiloDaLegenda = { ...tamanho.estiloDaLegenda, tamanho: 0 };
-    expect(validarLinha(tamanho)).not.toBeNull();
+    expect(validarLinha(tamanho)).toMatch(/tamanho da legenda/);
 
     const posicao = linha();
     posicao.estiloDaLegenda = { ...posicao.estiloDaLegenda, posicao: { vertical: "canto" as never } };
-    expect(validarLinha(posicao)).not.toBeNull();
+    expect(validarLinha(posicao)).toMatch(/posição da legenda/);
   });
 
   it("recusa o que não é um objeto de linha (vem de fora, então a conferência não confia no formato)", () => {
-    expect(validarLinha(null as never)).not.toBeNull();
-    expect(validarLinha({} as never)).not.toBeNull();
-    expect(validarLinha({ ...linha(), clipes: "x" } as never)).not.toBeNull();
+    expect(validarLinha(null as never)).toMatch(/não é um objeto/);
+    expect(validarLinha({} as never)).toMatch(/faltam os vídeos de origem ou os trechos/);
+    expect(validarLinha({ ...linha(), clipes: "x" } as never)).toMatch(/faltam os vídeos de origem ou os trechos/);
   });
 });
 
