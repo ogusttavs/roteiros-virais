@@ -321,6 +321,7 @@ export function criarServicoDeExemplo(opcoes: { agora?: () => number } = {}): Se
       pedido,
       previaUrl: null,
       finalUrl: null,
+      legendaUrl: null,
       fila: s.fila,
       instagram: PADROES.instagram,
       legendaDoPost: textosEdicaoAba.exemplo.legendaDoPost(r.titulo),

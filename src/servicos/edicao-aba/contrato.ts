@@ -67,7 +67,9 @@ export type CodigoDeRecusa =
   | "link-invalido"
   | "linha-invalida"
   | "linha-mudou"
-  | "ainda-nao-ligado";
+  | "ainda-nao-ligado"
+  /** O pedido que chegou do navegador não tem a forma certa. Só acontece com uma chamada adulterada, nunca pela tela. A ação do servidor devolve este código; o serviço nunca. */
+  | "dados-invalidos";
 
 export type Recusa = { ok: false; codigo: CodigoDeRecusa; frase: string };
 export type Resultado<T> = { ok: true; dado: T } | Recusa;
@@ -141,6 +143,8 @@ export type VideoCompleto = VideoNaLista & {
   /** A prévia e o vídeo final, para tocar. `null`: ainda não existe, ou esta implementação não tem o arquivo. */
   previaUrl: string | null;
   finalUrl: string | null;
+  /** O arquivo da legenda, para baixar. `null`: não existe ainda, ou esta implementação não tem o arquivo. */
+  legendaUrl: string | null;
   /** Em "na vez": quantos vídeos estão na frente e quantos minutos a espera deve levar. */
   fila: { aFrente: number; minutos: number } | null;
   /** O Instagram em que o vídeo sairia, sem o arroba. `null` quando a marca não ligou o Instagram. */
