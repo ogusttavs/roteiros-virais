@@ -11,6 +11,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   customType,
   date,
   index,
@@ -21,12 +22,14 @@ import {
   text,
   timestamp,
   uniqueIndex,
+  uuid,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 
 import type { CenaDeEntrada } from "@/animacao/tipos";
 import type { EstadoDaAnimacao } from "@/config/animacao-fila";
 import type { EstadoDoCarrossel, OrigemDoCarrossel, SlideDoCarrossel } from "@/config/carrossel";
+import type { TipoDeArquivoDaEdicao } from "@/edicao/arquivos";
 import type { Edl, Legendas, PalavraFalada } from "@/edicao/tipos";
 import type { PorQueDoBloco } from "@/lib/por-que-do-bloco";
 
@@ -2958,10 +2961,70 @@ export const edicoes = pgTable(
     refeitas: integer("refeitas").notNull().default(0),
     /** Conferência do vídeo montado (a prévia), antes de a pessoa ver. Zerada quando a pessoa pede para refazer com motivo. */
     conferenciaDoVideo: jsonb("conferencia_do_video").$type<ConferenciaDoVideo>(),
+    /**
+     * PR 3 do editor (vários vídeos por edição): a timeline do editor novo, ao lado do `Edl` antigo de `resultado`. Nada do app lê nem grava esta coluna ainda (a PR 4 em diante). Tem a fala da pessoa
+     * (legenda e cortes), então a limpeza a zera junto com `resultado` e `decisao`. O tipo é `unknown` de propósito: o formato é dos pacotes do editor e só entra aqui quando alguém passar a gravá-lo.
+     */
+    timeline: jsonb("timeline").$type<unknown>(),
+    /** PR 3 do editor: qual dos dois formatos vale. 1 é o `Edl` da E47 em `resultado` (todas as edições que existem hoje); a timeline ganha outro número quando passar a ser gravada. */
+    versaoResultado: integer("versao_resultado").notNull().default(1),
   },
   (t) => [index("edicoes_marca_mes").on(t.clienteId, t.criadaEm), index("edicoes_marca_roteiro").on(t.clienteId, t.roteiroId)],
 );
 export type Edicao = typeof edicoes.$inferSelect;
+
+/**
+ * Subindo: a linha foi reservada e o vídeo ainda não chegou inteiro. Guardado: chegou, foi medido pelo servidor e espera. Analisando e analisado: a IA está olhando o take (ou a referência) e já olhou.
+ * Falhou: o envio ou a análise não deu certo. Apagado: a guarda venceu e o arquivo saiu do volume (a linha fica, sem o caminho, para o histórico). A coluna é texto e este tipo é só do código (como em `edicoes`).
+ */
+export type EstadoDoArquivoDaEdicao = "subindo" | "guardado" | "analisando" | "analisado" | "falhou" | "apagado";
+
+/**
+ * PR 3 do editor: um vídeo de uma edição que tem vários. `take` é o que a pessoa grava e `referencia` é o vídeo que ela escolhe para imitar. A edição antiga (E47) guarda o bruto em `edicoes.caminho_bruto`
+ * e não usa esta tabela; nada do app a lê ou grava ainda (a PR 4 em diante), só a limpeza (`servicos/limpar-arquivos-da-edicao.ts`).
+ *
+ * Segurança (R1, R3, R4 e R7 de `docs/seguranca-aba-edicao-exigencias.md` do editor):
+ *  - `id` é UUID v4, o único que pode aparecer fora do servidor. Toda consulta filtra também por `cliente_id` (a marca da sessão), e `cliente_id` é copiado da edição dona, nunca de quem pede.
+ *  - O banco só aceita `caminho` igual ao nome que o servidor gera (`take/m<marca>/<id>.video` ou `referencia/m<marca>/<id>.video`): nada que veio do navegador vira nome de arquivo.
+ *  - `ordem` é a ordem de cada tipo dentro da edição e nunca se repete (nem depois de apagar). Contar e gravar acontece na mesma transação (`servicos/edicao-arquivos.ts`).
+ *  - `tamanho_bytes` e `duracao_s` valem o que o servidor mediu quando o arquivo chega (estado `guardado`); antes disso, `tamanho_bytes` é o tamanho declarado e `duracao_s` é nulo.
+ *  - `expira_em` é a guarda do arquivo (48 horas, como o bruto da E47); `apagado_em` marca que ele já saiu do volume.
+ * `edicao_id` apaga em cascata (a linha da edição sair leva as linhas dos arquivos; o arquivo no volume sai pela varredura de órfãos) e `cliente_id` recusa (uma marca com edições não some).
+ */
+export const edicaoArquivos = pgTable(
+  "edicao_arquivos",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    edicaoId: integer("edicao_id")
+      .notNull()
+      .references(() => edicoes.id, { onDelete: "cascade" }),
+    clienteId: integer("cliente_id")
+      .notNull()
+      .references(() => clientes.id),
+    tipo: text("tipo").$type<TipoDeArquivoDaEdicao>().notNull(),
+    /** Relativo ao volume de edição. `null` quando o arquivo ainda não está lá ou já saiu. */
+    caminho: text("caminho"),
+    tamanhoBytes: integer("tamanho_bytes").notNull(),
+    duracaoS: numeric("duracao_s", { precision: 8, scale: 3 }),
+    estado: text("estado").$type<EstadoDoArquivoDaEdicao>().notNull().default("subindo"),
+    ordem: integer("ordem").notNull(),
+    expiraEm: timestamp("expira_em", { withTimezone: true }).notNull(),
+    apagadoEm: timestamp("apagado_em", { withTimezone: true }),
+    criadoEm: criadoEm(),
+    atualizadoEm: timestamp("atualizado_em", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("edicao_arquivos_edicao").on(t.edicaoId),
+    index("edicao_arquivos_marca").on(t.clienteId),
+    uniqueIndex("edicao_arquivos_ordem").on(t.edicaoId, t.tipo, t.ordem),
+    index("edicao_arquivos_vencendo").on(t.expiraEm).where(sql`${t.apagadoEm} is null`),
+    check("edicao_arquivos_tipo_valido", sql`${t.tipo} in ('take', 'referencia')`),
+    check("edicao_arquivos_tamanho_positivo", sql`${t.tamanhoBytes} > 0`),
+    check("edicao_arquivos_ordem_positiva", sql`${t.ordem} > 0`),
+    check("edicao_arquivos_caminho_do_servidor", sql`${t.caminho} is null or ${t.caminho} = ${t.tipo} || '/m' || ${t.clienteId}::text || '/' || ${t.id}::text || '.video'`),
+  ],
+);
+export type ArquivoDaEdicao = typeof edicaoArquivos.$inferSelect;
 
 /**
  * E19 PR 1: os pedidos de exclusão de dados que a Meta mandou (o aviso assinado de "a pessoa removeu o aplicativo e pediu para apagar"). O `codigo` é o que a Meta mostra à pessoa e
