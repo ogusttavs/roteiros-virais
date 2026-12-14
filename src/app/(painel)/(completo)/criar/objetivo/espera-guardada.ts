@@ -4,7 +4,7 @@
  * da tela), o desfecho: o grupo pronto ou a frase do erro.
  */
 
-/** Quanto tempo a espera guardada vale. É o mesmo número que a tela promete ("Pode levar até 4 minutos", `textosObjetivo.esperaVersoesDuracao`); passado isso, a escrita já terminou ou falhou e a tela volta ao formulário. */
+/** Quanto tempo a espera guardada vale; passado isso, a tela volta ao formulário. A tela não promete prazo, e este número não garante que a escrita no servidor já acabou. */
 export const ESPERA_MAXIMA_MIN = 4;
 export const ESPERA_MAXIMA_MS = ESPERA_MAXIMA_MIN * 60_000;
 

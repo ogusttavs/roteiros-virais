@@ -8,8 +8,9 @@ import { ESPERA_MAXIMA_MIN, ESPERA_MAXIMA_MS, guardarDesfecho, guardarEspera, le
 describe("espera guardada (E74 PR 1)", () => {
   beforeEach(() => window.sessionStorage.clear());
 
-  it("o prazo da espera guardada é o mesmo que a tela promete", () => {
-    expect(textosObjetivo.esperaVersoesDuracao).toContain(String(ESPERA_MAXIMA_MIN));
+  it("a tela da espera não promete prazo (retorno de 14/12, item 3): nem número nem 'até', e não diz 'mais que o normal'", () => {
+    expect(textosObjetivo.esperaVersoesDuracao).not.toMatch(/\d|até/i);
+    expect(textosObjetivo.demorando).not.toMatch(/mais que o normal/i);
     expect(ESPERA_MAXIMA_MS).toBe(ESPERA_MAXIMA_MIN * 60_000);
   });
 
