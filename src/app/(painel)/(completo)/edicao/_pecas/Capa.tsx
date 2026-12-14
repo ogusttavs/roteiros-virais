@@ -3,6 +3,7 @@ import Image from "next/image";
 import type { ReactNode } from "react";
 
 import type { EstadoDoVideo } from "@/servicos/edicao-aba/contrato";
+import { enderecoDaPropriaOrigem } from "@/servicos/edicao-aba/endereco-proprio";
 import { textosEdicaoAba } from "@/textos/edicao-aba";
 
 import { Anel } from "./Anel";
@@ -21,7 +22,7 @@ export const ICONE_DO_ESTADO: Record<EstadoDoVideo, LucideIcon> = {
 };
 
 type CapaProps = {
-  /** O quadro do vídeo. Sem ele (o exemplo não tem vídeo de verdade), a capa de cor. */
+  /** O quadro do vídeo. Sem ele (o exemplo não tem vídeo de verdade), ou com um endereço que não é do próprio site (`enderecoDaPropriaOrigem`), a capa de cor. */
   capaUrl: string | null;
   cor: CorDaCapa;
   proporcao?: "3x4" | "9x16";
@@ -33,10 +34,11 @@ type CapaProps = {
 
 /** A capa é enfeite: quem fala do vídeo é o texto ao lado, por isso a imagem leva `alt` vazio. */
 export function Capa({ capaUrl, cor, proporcao = "3x4", semFigura = false, className, children }: CapaProps) {
+  const endereco = enderecoDaPropriaOrigem(capaUrl);
   return (
     <div className={[styles.capa, cores[`cor${cor}`], proporcao === "9x16" ? styles.p9x16 : styles.p3x4, className].filter(Boolean).join(" ")} aria-hidden="true">
-      {capaUrl ? (
-        <Image src={capaUrl} alt="" fill sizes="(min-width: 600px) 25vw, 50vw" unoptimized />
+      {endereco ? (
+        <Image src={endereco} alt="" fill sizes="(min-width: 600px) 25vw, 50vw" unoptimized />
       ) : semFigura ? null : (
         <svg className={styles.pessoa} viewBox="0 0 100 110" focusable="false">
           <circle cx="50" cy="34" r="20" />

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useState, type Ref } from "react";
 
 import type { Possibilidade, VideoCompleto } from "@/servicos/edicao-aba/contrato";
+import { enderecoDaPropriaOrigem } from "@/servicos/edicao-aba/endereco-proprio";
 import { frasesDeIndisponivel, textosEdicaoAba } from "@/textos/edicao-aba";
 import { dataCurta, horaCurta } from "@/textos/edicao-aba-tempo";
 import { Botao } from "@/ui/componentes/Botao";
@@ -52,14 +53,16 @@ function Reprodutor({ video, momento }: { video: VideoCompleto; momento: Momento
   const t = textosEdicaoAba.entrega.player;
   const [quebrou, setQuebrou] = useState(false);
   const [tentativa, setTentativa] = useState(0);
-  const url = momento === "previa" ? video.previaUrl : momento === "montando" ? null : video.finalUrl;
+  // Os endereços que o serviço devolve só entram na página se são caminhos do próprio site; sem isso, o estado "sem arquivo".
+  const url = enderecoDaPropriaOrigem(momento === "previa" ? video.previaUrl : momento === "montando" ? null : video.finalUrl);
 
   if (quebrou) {
     const f = textosEdicaoAba.falha.naoAbre;
+    const final = enderecoDaPropriaOrigem(video.finalUrl);
     return (
       <EstadoDeTela icone={<CircleAlert size={24} strokeWidth={1.5} />} tom="atencao" titulo={f.titulo} texto={f.texto} papel="alert">
-        {video.finalUrl && video.acoes.baixar.disponivel ? (
-          <a href={video.finalUrl} download className={pecas.botaoLink}>
+        {final && video.acoes.baixar.disponivel ? (
+          <a href={final} download className={pecas.botaoLink}>
             <Download size={18} strokeWidth={1.5} aria-hidden="true" />
             {f.baixar}
           </a>
@@ -95,10 +98,11 @@ function Reprodutor({ video, momento }: { video: VideoCompleto; momento: Momento
 
 /** Baixar o vídeo ou a legenda: um link de verdade quando o arquivo existe; sem ele, o botão apagado com o motivo escrito. */
 function Baixar({ url, possibilidade, rotulo, principal = false, aoBaixar }: { url: string | null; possibilidade: Possibilidade; rotulo: string; principal?: boolean; aoBaixar: () => void }) {
-  const motivo = motivoDe(possibilidade) ?? (url ? null : frasesDeIndisponivel["ainda-nao-ligado"]);
-  if (!motivo && url) {
+  const endereco = enderecoDaPropriaOrigem(url);
+  const motivo = motivoDe(possibilidade) ?? (endereco ? null : frasesDeIndisponivel["ainda-nao-ligado"]);
+  if (!motivo && endereco) {
     return (
-      <a href={url} download className={principal ? styles.botaoLinkPrimario : pecas.botaoLink} onClick={aoBaixar}>
+      <a href={endereco} download className={principal ? styles.botaoLinkPrimario : pecas.botaoLink} onClick={aoBaixar}>
         <Download size={18} strokeWidth={1.5} aria-hidden="true" />
         {rotulo}
       </a>
