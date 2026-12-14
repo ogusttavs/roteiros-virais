@@ -33,6 +33,7 @@ export function iniciosDosTrechos(clipes: ClipeDaLinha[]): number[] {
 
 /**
  * Confere uma linha. Devolve a razão em uma frase curta (para o registro, nunca para a pessoa) ou `null` quando ela fecha. Não confia em nada: a linha pode vir de qualquer lugar.
+ * Cada trecho cabe no vídeo de origem e a soma dos trechos cabe no teto de duração do vídeo final (`LIMITES_DA_ABA.duracaoTotalMaxS`).
  */
 export function validarLinha(linha: LinhaDoTempo): string | null {
   if (!linha || typeof linha !== "object") return "a linha não é um objeto";
@@ -61,6 +62,8 @@ export function validarLinha(linha: LinhaDoTempo): string | null {
     if (typeof c.legenda !== "string" || c.legenda.length > LIMITES_DA_ABA.legendaDoTrechoMaxCaracteres) return `a legenda do trecho ${i + 1} passa de ${LIMITES_DA_ABA.legendaDoTrechoMaxCaracteres} letras`;
     cursor += c.saida - c.entrada;
   }
+  // A soma dos trechos é a duração do vídeo final. Nenhum trecho passa dos 180 segundos de um vídeo de origem, mas 200 trechos iguais somariam horas, e o render é um só para todas as marcas.
+  if (cursor > LIMITES_DA_ABA.duracaoTotalMaxS + TOLERANCIA_DE_TEMPO_S) return `a linha dura mais de ${LIMITES_DA_ABA.duracaoTotalMaxS} segundos`;
 
   const e = linha.estiloDaLegenda;
   if (!e || typeof e !== "object") return "falta o estilo da legenda";

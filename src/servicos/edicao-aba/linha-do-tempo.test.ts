@@ -5,7 +5,8 @@
 import { describe, expect, it } from "vitest";
 
 import type { ClipeDaLinha, LinhaDoTempo } from "./contrato";
-import { duracaoDaLinha, planoDaLinha, validarLinha } from "./linha-do-tempo";
+import { LIMITES_DA_ABA } from "./limites";
+import { TOLERANCIA_DE_TEMPO_S, duracaoDaLinha, planoDaLinha, validarLinha } from "./linha-do-tempo";
 
 function linha(): LinhaDoTempo {
   return {
@@ -147,6 +148,51 @@ describe("validarLinha", () => {
     expect(validarLinha(null as never)).toMatch(/não é um objeto/);
     expect(validarLinha({} as never)).toMatch(/faltam os vídeos de origem ou os trechos/);
     expect(validarLinha({ ...linha(), clipes: "x" } as never)).toMatch(/faltam os vídeos de origem ou os trechos/);
+  });
+});
+
+/**
+ * O teto da duração do vídeo final. Nenhum trecho passa dos 180 segundos (o limite de entrada), mas 200 trechos iguais somariam horas, e o render é um só para todas as marcas (achado de segurança de
+ * 14/12/2026). Cada caso monta a linha para que NENHUMA outra regra recuse antes: ids próprios, um trecho atrás do outro, tudo dentro do vídeo de origem e, no caso dos 200, o número de trechos no limite e não
+ * acima dele (com 201, a regra do número de trechos recusaria primeiro e o teto ficaria sem teste, o mesmo buraco que os defeitos S28 e S32 mostraram).
+ */
+describe("validarLinha: o teto de duração do vídeo final", () => {
+  const TETO = LIMITES_DA_ABA.duracaoTotalMaxS;
+  const RAZAO = new RegExp(`dura mais de ${TETO} segundos`);
+
+  /** Uma linha de trechos de um mesmo vídeo de origem, um atrás do outro, com as durações dadas. */
+  function deDuracoes(duracoes: number[]): LinhaDoTempo {
+    let inicio = 0;
+    const clipes: ClipeDaLinha[] = duracoes.map((duracao, i) => {
+      const clipe: ClipeDaLinha = { id: `c${i + 1}`, fonte: "v1", entrada: 0, saida: duracao, inicio, volume: 1, mudo: false, legenda: "" };
+      inicio += duracao;
+      return clipe;
+    });
+    return { ...linha(), fontes: [{ id: "v1", numero: 1, duracao: Math.max(...duracoes), temAudio: true, capaUrl: null }], clipes };
+  }
+
+  it("recusa 200 trechos iguais, cada um com o vídeo de origem inteiro (horas de vídeo final)", () => {
+    const l = deDuracoes(Array.from({ length: LIMITES_DA_ABA.trechosMax }, () => 60));
+    expect(l.clipes).toHaveLength(LIMITES_DA_ABA.trechosMax);
+    // Cada trecho cabe sozinho, e três deles somam justo o teto: é a soma dos 200 que passa.
+    expect(validarLinha({ ...l, clipes: l.clipes.slice(0, 1) })).toBeNull();
+    expect(validarLinha({ ...l, clipes: l.clipes.slice(0, 3) })).toBeNull();
+    expect(validarLinha(l)).toMatch(RAZAO);
+  });
+
+  it("recusa quando cada trecho cabe e o conjunto não (quatro trechos de 50 segundos)", () => {
+    expect(validarLinha(deDuracoes([50, 50, 50, 50]))).toMatch(RAZAO);
+  });
+
+  it("aceita uma linha que dura exatamente o teto", () => {
+    const l = deDuracoes([90, 90]);
+    expect(duracaoDaLinha(l)).toBe(TETO);
+    expect(validarLinha(l)).toBeNull();
+  });
+
+  it("tolera o milésimo que vem de arredondar segundos, mas recusa meio segundo a mais", () => {
+    expect(validarLinha(deDuracoes([90, 90 + TOLERANCIA_DE_TEMPO_S / 2]))).toBeNull();
+    expect(validarLinha(deDuracoes([90, 90.5]))).toMatch(RAZAO);
   });
 });
 
