@@ -1,0 +1,236 @@
+/* As peças pequenas que as telas da aba Edição repetem: botão com motivo, caixa de aviso, linha de ação e estado de tela inteira (vazia, erro, não deu). */
+
+.motivo {
+  display: block;
+  margin: 0;
+  text-align: center;
+  font-size: var(--tamanho-rodape);
+  color: var(--cor-texto-suave);
+}
+
+.aviso {
+  display: flex;
+  gap: var(--espaco-3);
+  align-items: flex-start;
+  padding: var(--espaco-4);
+  border-radius: var(--raio-md);
+  background: var(--cor-superficie-recuada);
+  color: var(--cor-texto);
+  font-size: var(--tamanho-secundario);
+}
+
+.aviso svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--cor-titulo);
+}
+
+.avisoErro {
+  background: var(--cor-erro-fundo);
+}
+
+.avisoErro svg {
+  color: var(--cor-erro);
+}
+
+.avisoAtencao {
+  background: var(--cor-atencao-fundo);
+}
+
+.avisoAtencao svg {
+  color: var(--cor-atencao);
+}
+
+.avisoPositivo {
+  background: var(--cor-positivo-fundo);
+}
+
+.avisoPositivo svg {
+  color: var(--cor-positivo);
+}
+
+.avisoTexto {
+  min-width: 0;
+}
+
+.avisoTexto strong {
+  display: block;
+  color: var(--cor-titulo);
+  font-weight: var(--peso-semibold);
+}
+
+.avisoTexto p {
+  margin: 0;
+}
+
+/* A linha: ícone redondo, título com ajuda embaixo e a seta. Vira link ou botão. */
+.linha {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--espaco-4);
+  width: 100%;
+  min-height: 4.25rem;
+  padding: var(--espaco-3) 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition: transform var(--duracao-soltar) var(--curva-mola);
+}
+
+.linha:active {
+  transform: scale(var(--escala-toque-grande));
+  transition-duration: var(--duracao-toque);
+}
+
+.linha[aria-disabled="true"] {
+  opacity: var(--opacidade-desabilitado);
+  cursor: not-allowed;
+}
+
+.linha[aria-disabled="true"]:active {
+  transform: none;
+}
+
+.linhaIcone {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: var(--raio-pill);
+  background: var(--cor-superficie-recuada);
+  color: var(--cor-titulo);
+}
+
+.linhaTexto strong {
+  display: block;
+  font-size: var(--tamanho-corpo);
+  font-weight: var(--peso-semibold);
+  color: var(--cor-titulo);
+}
+
+.linhaTexto span {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--tamanho-rodape);
+  color: var(--cor-texto-suave);
+}
+
+.linhaSeta {
+  color: var(--cor-texto-dica);
+}
+
+.linhaMotivo {
+  margin: 0 0 var(--espaco-3);
+  padding-left: calc(2.75rem + var(--espaco-4));
+  font-size: var(--tamanho-rodape);
+  color: var(--cor-texto-suave);
+}
+
+/* O estado de tela inteira: ícone, título, o que houve, o que fazer e as ações. */
+.estado {
+  display: grid;
+  justify-items: center;
+  gap: var(--espaco-3);
+  padding: var(--espaco-8) var(--espaco-2) var(--espaco-6);
+  text-align: center;
+}
+
+.estadoIcone {
+  display: grid;
+  place-items: center;
+  width: 3.5rem;
+  height: 3.5rem;
+  margin-bottom: var(--espaco-2);
+  border-radius: 50%;
+  background: var(--cor-superficie-recuada);
+  color: var(--cor-titulo);
+}
+
+.estadoErro {
+  background: var(--cor-erro-fundo);
+  color: var(--cor-erro);
+}
+
+.estadoAtencao {
+  background: var(--cor-atencao-fundo);
+  color: var(--cor-atencao);
+}
+
+.estado h2 {
+  max-width: 20ch;
+  margin: 0;
+  font-size: var(--tamanho-leitura);
+  line-height: 1.2;
+}
+
+.estado p {
+  max-width: 34ch;
+  margin: 0;
+  color: var(--cor-texto-suave);
+}
+
+.estado p.detalhe {
+  max-width: 40ch;
+  font-size: var(--tamanho-rodape);
+}
+
+.estadoAcoes {
+  display: grid;
+  justify-items: stretch;
+  gap: var(--espaco-2);
+  width: 100%;
+  max-width: 20rem;
+  margin-top: var(--espaco-3);
+}
+
+/* Um link com cara de botão secundário (o Botao do painel é só <button>). */
+.botaoLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--espaco-2);
+  min-height: var(--altura-toque);
+  padding: 0 var(--espaco-5);
+  border: var(--largura-borda) solid var(--cor-borda-forte);
+  border-radius: var(--raio-pill);
+  color: var(--cor-titulo);
+  font-size: var(--tamanho-secundario);
+  font-weight: var(--peso-medio);
+  line-height: 1.1;
+  text-align: center;
+  text-decoration: none;
+  transition:
+    background var(--duracao-rapida) var(--curva-padrao),
+    transform var(--duracao-soltar) var(--curva-mola);
+}
+
+.botaoLink:hover {
+  background: var(--cor-superficie-hover);
+}
+
+.botaoLink:active {
+  transform: scale(var(--escala-toque));
+  transition-duration: var(--duracao-toque);
+}
+
+/* A barra de andamento (envio dos vídeos, montagem da prévia). */
+.barra {
+  display: block;
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--raio-pill);
+  background: var(--cor-superficie-recuada);
+}
+
+.barra > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--cor-acao);
+  transition: width var(--duracao-troca) var(--curva-padrao);
+}

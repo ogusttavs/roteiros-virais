@@ -1,0 +1,155 @@
+/*
+ * A capa de um vídeo, o selo de estado, a duração e o véu de andamento (desenho aprovado, "Capa de vídeo, selo de estado, anel de andamento").
+ * O desenho tinha três tokens novos (selo, véu e as capas de cor); aqui saem dos tokens que já existem, misturados com `color-mix`, para não mexer em `tokens.css`.
+ * A capa muda de cor com o vídeo, então o fundo é escuro nos dois temas (`--cor-video` não troca com o tema).
+ */
+.capa {
+  --selo-fundo: color-mix(in srgb, var(--cor-video) 78%, transparent);
+  --veu-capa: color-mix(in srgb, var(--cor-video) 66%, transparent);
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--raio-md);
+  background: var(--cor-capa);
+}
+
+.p9x16 {
+  aspect-ratio: 9 / 16;
+}
+
+.p3x4 {
+  aspect-ratio: 3 / 4;
+}
+
+.pessoa {
+  position: absolute;
+  left: 50%;
+  bottom: -6%;
+  width: 78%;
+  height: auto;
+  transform: translateX(-50%);
+  opacity: 0.5;
+  fill: var(--cor-video);
+  stroke: none;
+}
+
+.selo {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: calc(100% - 16px);
+  padding: 5px 10px 5px 8px;
+  border-radius: var(--raio-pill);
+  background: var(--selo-fundo);
+  color: var(--cor-video-texto);
+  font-size: var(--tamanho-rodape);
+  font-weight: var(--peso-semibold);
+  line-height: 1.1;
+}
+
+/* A prévia da linha do tempo tem 99 px de largura: o selo encolhe junto. */
+.seloPequeno {
+  left: 6px;
+  top: 6px;
+  padding: 3px 8px 3px 6px;
+  font-size: var(--tamanho-minusculo);
+}
+
+/* O vídeo que espera a pessoa: o único selo claro, para chamar o olho. */
+.chama {
+  background: var(--cor-video-texto);
+  color: var(--cor-video);
+}
+
+.duracao {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: var(--selo-fundo);
+  color: var(--cor-video-texto);
+  font-family: var(--fonte-mono);
+  font-size: var(--tamanho-rodape);
+  line-height: 1.2;
+}
+
+.andamento {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  padding: 12px;
+  background: var(--veu-capa);
+  color: var(--cor-video-texto);
+  text-align: center;
+}
+
+.andamento b {
+  font-size: var(--tamanho-rodape);
+  font-weight: var(--peso-semibold);
+  line-height: 1.25;
+}
+
+.anelCaixa {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+}
+
+.anel {
+  position: absolute;
+  inset: 0;
+  width: 56px;
+  height: 56px;
+  transform: rotate(-90deg);
+}
+
+.anel circle {
+  fill: none;
+  stroke-width: 5;
+}
+
+.trilho {
+  stroke: color-mix(in srgb, var(--cor-video-texto) 30%, transparent);
+}
+
+.prog {
+  stroke-linecap: round;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .gira {
+    animation: gira 1.6s linear infinite;
+  }
+}
+
+@keyframes gira {
+  to {
+    transform: rotate(270deg);
+  }
+}
+
+.anelNumero {
+  position: relative;
+  font-size: var(--tamanho-rodape);
+  color: var(--cor-video-texto);
+  line-height: 1;
+}
+
+/* O anel pequeno da etapa "agora" da Espera: dentro de um círculo escuro de 1,75 rem. */
+.anelPequeno {
+  position: static;
+  width: 1.75rem;
+  height: 1.75rem;
+}
+
+.anelPequeno circle {
+  stroke-width: 6;
+}

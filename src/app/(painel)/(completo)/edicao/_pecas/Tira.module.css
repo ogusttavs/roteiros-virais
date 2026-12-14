@@ -1,0 +1,75 @@
+/* A tira de cortes: o vídeo como trechos. Cada trecho leva a cor do vídeo de onde veio, e o NÚMERO do vídeo escrito nele (nunca só a cor). */
+.tira {
+  --selo-fundo: color-mix(in srgb, var(--cor-video) 78%, transparent);
+  display: flex;
+  gap: 2px;
+  height: 44px;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.alta {
+  height: 56px;
+  border-radius: 10px;
+}
+
+.trecho {
+  position: relative;
+  display: block;
+  flex: var(--d, 1) 1 0;
+  min-width: 3px;
+  background: var(--cor-capa);
+}
+
+.trecho b {
+  position: absolute;
+  left: 3px;
+  bottom: 3px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--selo-fundo);
+  color: var(--cor-video-texto);
+  font-family: var(--fonte-mono);
+  font-size: var(--tamanho-minusculo);
+  font-weight: var(--peso-semibold);
+  line-height: 1.5;
+}
+
+/* A tira vazia, enquanto a gente ainda escolhe os cortes: caixas tracejadas. */
+.vazia {
+  width: 100%;
+  height: 2.25rem;
+  gap: 6px;
+  border-radius: 0;
+  overflow: visible;
+}
+
+.vazia > i {
+  display: block;
+  flex: var(--d, 1) 1 0;
+  border: 1.5px dashed var(--cor-borda-forte);
+  border-radius: 8px;
+}
+
+.legenda {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espaco-2) var(--espaco-4);
+  margin-top: var(--espaco-3);
+  font-size: var(--tamanho-rodape);
+  color: var(--cor-texto-suave);
+}
+
+.legenda span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legenda i {
+  display: block;
+  width: 18px;
+  height: 24px;
+  border-radius: 4px;
+  background: var(--cor-capa);
+}
