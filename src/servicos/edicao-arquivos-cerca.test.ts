@@ -74,11 +74,19 @@ describe("a cerca do que pode citar a tabela edicao_arquivos e as colunas novas 
     expect(limpeza.match(/timeline: null/g) ?? []).toHaveLength(4);
   });
 
-  it("nenhum arquivo do app importa o serviço de arquivos da edição (a PR 4 em diante é quem passa a importar)", () => {
-    expect(quemCita(/servicos\/edicao-arquivos"/)).toEqual([]);
+  it("nenhum arquivo do app importa o serviço de arquivos da edição, nem por caminho relativo (a PR 4 em diante é quem passa a importar)", () => {
+    expect(quemCita(/\/edicao-arquivos["']/)).toEqual([]);
   });
 
-  it("só a rotina de limpeza da E47 importa a limpeza dos arquivos de vários vídeos", () => {
-    expect(quemCita(/servicos\/limpar-arquivos-da-edicao"/)).toEqual(["src/jobs/limpar-edicoes.ts"]);
+  it("só a rotina de limpeza da E47 importa a limpeza dos arquivos de vários vídeos, nem por caminho relativo", () => {
+    expect(quemCita(/\/limpar-arquivos-da-edicao["']/)).toEqual(["src/jobs/limpar-edicoes.ts"]);
+  });
+
+  it("o detector de importação pega o caminho com alias, o relativo e as aspas simples", () => {
+    const procurado = /\/edicao-arquivos["']/;
+    for (const linha of ['import { a } from "@/servicos/edicao-arquivos";', 'import { a } from "./edicao-arquivos";', 'import { a } from "../servicos/edicao-arquivos";', "import { a } from '@/servicos/edicao-arquivos';", 'const m = await import("./edicao-arquivos");']) {
+      expect(procurado.test(semComentarios(linha)), linha).toBe(true);
+    }
+    expect(procurado.test(semComentarios('import { a } from "./edicao-arquivos-cerca";'))).toBe(false);
   });
 });

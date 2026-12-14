@@ -295,27 +295,35 @@ describe("a varredura de órfãos nas pastas take/ e referencia/", () => {
 
 describe("se a parte nova falhar, a limpeza da E47 segue e nada vivo é apagado", () => {
   it("a tabela fora do ar: o bruto vencido e o órfão antigo da E47 saem, o take vivo velho fica, o erro vai ao log sem caminho nem id", async () => {
-    const edicao = await criarEdicao(marcaA, roteiroA, { estado: "transcrito" });
+    // Esta edição já teria acabado pela regra de antes (bruto apagado, nenhum arquivo da E47); só o take vivo a segura.
+    const edicao = await criarEdicao(marcaA, roteiroA, { estado: "transcrito", brutoApagadoEm: horasAntes(50) });
     const takeVivo = await criarLinha({ edicaoId: edicao, clienteId: marcaA, expiraEm: horasDepois(24), idadeNoDiscoH: 24 * 30 });
     // Um bruto da E47 vencido (a guarda antiga tem de continuar valendo) e um órfão antigo da E47.
     await colocarNoDisco("bruto/ed-777.video", 60);
     await colocarNoDisco("editado/ed-778.mp4", 60);
     const edicaoAntiga = await criarEdicao(marcaB, roteiroB, { estado: "transcrito", caminhoBruto: "bruto/ed-9999.video", brutoExpiraEm: horasAntes(1), recebidaEm: horasAntes(49) });
     await colocarNoDisco("bruto/ed-9999.video", 49);
+    // Uma edição que pela regra de antes acabaria nesta rodada (bruto já apagado, nenhum arquivo da E47): com a tabela nova fora do ar, não dá para saber se ela tem arquivo vivo, então não expira.
+    const expiravel = await criarEdicao(marcaB, roteiroB, { estado: "transcrito", brutoApagadoEm: horasAntes(50), caminhoBruto: null, caminhoEditado: null });
     await db().execute(sql`alter table edicao_arquivos rename to edicao_arquivos_fora_do_ar`);
     try {
       const resumo = await rodar();
       expect(await listarVolume()).toEqual([takeVivo.caminho]);
-      expect(resumo).toMatchObject({ brutosApagados: 1, arquivosSemDono: 2, arquivosDaEdicaoApagados: 0, varreduraDosArquivosDaEdicaoPulada: 1 });
+      expect(resumo).toMatchObject({ brutosApagados: 1, arquivosSemDono: 2, arquivosDaEdicaoApagados: 0, varreduraDosArquivosDaEdicaoPulada: 1, expiradas: 0 });
       expect((await linhaDaEdicao(edicaoAntiga)).caminhoBruto).toBeNull();
+      expect((await linhaDaEdicao(edicaoAntiga)).estado).toBe("transcrito");
+      expect((await linhaDaEdicao(expiravel)).estado).toBe("transcrito");
       // O erro foi registrado (e o afterEach garante que sem caminho nem id de arquivo).
       expect(estado.logs.some((l) => typeof l[1] === "string" && l[1].includes("varios videos"))).toBe(true);
     } finally {
       await db().execute(sql`alter table edicao_arquivos_fora_do_ar rename to edicao_arquivos`);
     }
-    // Com a tabela de volta, o take vivo continua sendo dono do seu arquivo.
+    // Com a tabela de volta, o take vivo continua sendo dono do seu arquivo e as edições sem arquivo vivo expiram, como sempre.
     await rodar();
     expect(await listarVolume()).toEqual([takeVivo.caminho]);
+    expect((await linhaDaEdicao(expiravel)).estado).toBe("expirada");
+    expect((await linhaDaEdicao(edicaoAntiga)).estado).toBe("expirada");
+    expect((await linhaDaEdicao(edicao)).estado).toBe("transcrito");
   });
 });
 
