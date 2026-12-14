@@ -2907,6 +2907,8 @@ export const edicoes = pgTable(
   "edicoes",
   {
     id: id(),
+    /** O id que o navegador vê (R7: opaco, no lugar do número sequencial). Nunca basta sozinho: a busca é sempre junto da marca da sessão (`servicos/edicao-id-publico.ts`). */
+    idPublico: uuid("id_publico").notNull().defaultRandom(),
     clienteId: integer("cliente_id")
       .notNull()
       .references(() => clientes.id),
@@ -2969,7 +2971,7 @@ export const edicoes = pgTable(
     /** PR 3 do editor: qual dos dois formatos vale. 1 é o `Edl` da E47 em `resultado` (todas as edições que existem hoje); a timeline ganha outro número quando passar a ser gravada. */
     versaoResultado: integer("versao_resultado").notNull().default(1),
   },
-  (t) => [index("edicoes_marca_mes").on(t.clienteId, t.criadaEm), index("edicoes_marca_roteiro").on(t.clienteId, t.roteiroId)],
+  (t) => [index("edicoes_marca_mes").on(t.clienteId, t.criadaEm), index("edicoes_marca_roteiro").on(t.clienteId, t.roteiroId), uniqueIndex("edicoes_id_publico").on(t.idPublico)],
 );
 export type Edicao = typeof edicoes.$inferSelect;
 
