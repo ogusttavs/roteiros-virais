@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { LIMITES_DA_ABA, type IdDoVideo, type MarcaId, type PedidoDeNovoVideo, type ServicoDaAbaEdicao } from "./contrato";
 import { TEMPOS_DO_EXEMPLO, criarServicoDeExemplo } from "./exemplo";
-import { provarIsolamentoEntreMarcas } from "./prova-de-isolamento";
+import { REFERENCIA_QUE_NAO_EXISTE, ROTEIRO_QUE_NAO_EXISTE, provarIsolamentoEntreMarcas } from "./prova-de-isolamento";
 
 const MARCA_A: MarcaId = 11;
 const MARCA_B: MarcaId = 22;
@@ -34,6 +34,21 @@ async function primeiroDo(servico: ServicoDaAbaEdicao, marca: MarcaId, estado: s
 }
 
 const ate = (...partes: number[]) => partes.reduce((a, b) => a + b, 0);
+
+/** O cenário da prova de isolamento: os vídeos de A e o de B que o exemplo já traz, nos estados de que a prova precisa. */
+async function cenarioDe(servico: ServicoDaAbaEdicao) {
+  return {
+    servico,
+    marcaA: MARCA_A,
+    marcaB: MARCA_B,
+    deA: {
+      enviando: await primeiroDo(servico, MARCA_A, "enviando"),
+      paraVer: await primeiroDo(servico, MARCA_A, "para_ver"),
+      pronto: await primeiroDo(servico, MARCA_A, "pronto"),
+    },
+    deB: await primeiroDo(servico, MARCA_B, "para_ver"),
+  };
+}
 
 describe("exemplo: o que a marca vê quando abre a aba", () => {
   it("traz os vídeos de exemplo nos seis estados, o mais novo primeiro", async () => {
@@ -439,6 +454,68 @@ describe("exemplo: o dado de uma marca nunca aparece para outra", () => {
         deB: await primeiroDo(servico, MARCA_B, "para_ver"),
       }),
     ).rejects.toThrow();
+  });
+
+  it("criar com o roteiro de outra marca é recusado igual a um roteiro que não existe, e não cria nem gasta nada", async () => {
+    const { servico } = comRelogio();
+    const [roteiroDeA] = (await servico.contexto(MARCA_A)).roteiros;
+    const [roteiroDeB] = (await servico.contexto(MARCA_B)).roteiros;
+    expect(roteiroDeB).toBeDefined();
+    expect(roteiroDeB?.id).not.toBe(roteiroDeA?.id);
+    const antes = await servico.listar(MARCA_A);
+    const usadasAntes = (await servico.contexto(MARCA_A)).uso.usadas;
+
+    const alheio = await servico.criar(MARCA_A, { ...UM_VIDEO, roteiroId: roteiroDeB?.id ?? null });
+    const inexistente = await servico.criar(MARCA_A, { ...UM_VIDEO, roteiroId: ROTEIRO_QUE_NAO_EXISTE });
+
+    expect(alheio).toMatchObject({ ok: false, codigo: "sem-roteiro" });
+    expect(alheio).toEqual(inexistente);
+    expect(await servico.listar(MARCA_A)).toEqual(antes);
+    expect((await servico.contexto(MARCA_A)).uso.usadas).toBe(usadasAntes);
+  });
+
+  it("o vídeo de referência do setor: um da lista da marca passa; um que não está nela é recusado e não cria nada", async () => {
+    const { servico } = comRelogio();
+    const [daLista] = (await servico.contexto(MARCA_A)).referenciasDoSetor;
+    expect(daLista).toBeDefined();
+    const com = (referenciaId: string): PedidoDeNovoVideo => ({ ...UM_VIDEO, pedido: { jeito: "referencia", origem: { tipo: "setor", referenciaId } } });
+
+    expect((await servico.criar(MARCA_A, com(daLista?.id ?? ""))).ok).toBe(true);
+    const antes = await servico.listar(MARCA_A);
+    const recusado = await servico.criar(MARCA_A, com(REFERENCIA_QUE_NAO_EXISTE));
+
+    expect(recusado).toMatchObject({ ok: false, codigo: "sem-referencia" });
+    expect(await servico.listar(MARCA_A)).toEqual(antes);
+  });
+
+  it("a prova pega um vazamento: um serviço que deixa B criar com o roteiro de A reprova", async () => {
+    const { servico } = comRelogio();
+    const roteiroDeA = (await servico.contexto(MARCA_A)).roteiros[0]?.id;
+    // O exemplo, menos a conferência do roteiro quando o número é o de A: o pedido de B passa, só que sem o roteiro.
+    const vazando: ServicoDaAbaEdicao = { ...servico, criar: (marca, pedido) => servico.criar(marca, pedido.roteiroId === roteiroDeA ? { ...pedido, roteiroId: null } : pedido) };
+
+    await expect(provarIsolamentoEntreMarcas({ ...(await cenarioDe(servico)), servico: vazando })).rejects.toThrow(/roteiro de A/);
+  });
+
+  it("a prova pega um vazamento: um serviço que aceita um vídeo de referência fora do setor da marca reprova", async () => {
+    const { servico } = comRelogio();
+    // O exemplo, menos a conferência da referência: qualquer id de referência do setor passa, e o pedido segue como um pedido comum.
+    const vazando: ServicoDaAbaEdicao = {
+      ...servico,
+      criar: (marca, pedido) => servico.criar(marca, pedido.pedido.jeito === "referencia" && pedido.pedido.origem.tipo === "setor" ? { ...pedido, pedido: { jeito: "nada" } } : pedido),
+    };
+
+    await expect(provarIsolamentoEntreMarcas({ ...(await cenarioDe(servico)), servico: vazando })).rejects.toThrow(/referência que não existe/);
+  });
+
+  it("a prova pega um serviço que recusa até o roteiro e a referência da própria marca (ele passaria em todo caso de recusa)", async () => {
+    const { servico } = comRelogio();
+    const recusando: ServicoDaAbaEdicao = {
+      ...servico,
+      criar: async (marca, pedido) => (pedido.roteiroId !== null || pedido.pedido.jeito === "referencia" ? { ok: false, codigo: "sem-roteiro", frase: "recusado" } : servico.criar(marca, pedido)),
+    };
+
+    await expect(provarIsolamentoEntreMarcas({ ...(await cenarioDe(servico)), servico: recusando })).rejects.toThrow(/B não conseguiu criar/);
   });
 
   it("o que B cria não aparece para A, nem a edição que B gasta do mês dela", async () => {

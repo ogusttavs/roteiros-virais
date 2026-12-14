@@ -65,6 +65,7 @@ export type CodigoDeRecusa =
   | "pedido-vazio"
   | "pedido-grande"
   | "link-invalido"
+  | "sem-referencia"
   | "linha-invalida"
   | "linha-mudou"
   | "ainda-nao-ligado"

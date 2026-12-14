@@ -395,6 +395,12 @@ export function criarServicoDeExemplo(opcoes: { agora?: () => number } = {}): Se
       if (!contexto.podeEnviar.disponivel) return recusar("limite-do-mes");
       const roteiro = pedido.roteiroId === null ? null : contexto.roteiros.find((r) => r.id === pedido.roteiroId) ?? null;
       if (pedido.roteiroId !== null && !roteiro) return recusar("sem-roteiro");
+      // O vídeo de referência do setor também vem do navegador: só vale um que está na lista desta marca, e a recusa é a mesma para um que é de outro setor e para um que não existe.
+      const origem = p.jeito === "referencia" ? p.origem : null;
+      if (origem && origem.tipo === "setor") {
+        const referenciaId = origem.referenciaId;
+        if (!contexto.referenciasDoSetor.some((r) => r.id === referenciaId)) return recusar("sem-referencia");
+      }
 
       const agoraMs = agora();
       const id = `ex-${marca}-${loja.proximo}`;

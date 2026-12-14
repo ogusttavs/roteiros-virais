@@ -20,6 +20,7 @@ const frasesDaAba = {
   "pedido-vazio": "Conte o que você quer, ou escolha Deixar com a gente.",
   "pedido-grande": `O pedido passou de ${LIMITES_DA_ABA.pedidoMaxCaracteres} letras. Encurte e tente de novo.`,
   "link-invalido": "Esse endereço não parece o link de um vídeo. Cole o endereço inteiro.",
+  "sem-referencia": "Não achamos esse vídeo de referência. Escolha outro da lista.",
   "linha-invalida": "Não deu para guardar essa linha do tempo. Confira os trechos e tente de novo.",
   "linha-mudou": "A edição deste vídeo mudou enquanto você mexia. Abra a linha do tempo de novo para ver a versão nova.",
   "ainda-nao-ligado": "Esta parte ainda não funciona nesta versão de exemplo.",

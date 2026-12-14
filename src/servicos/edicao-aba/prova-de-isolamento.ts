@@ -5,11 +5,19 @@
  *
  * O que ela cobre, método por método: a lista e a contagem de uma marca não trazem vídeo da outra; `obter` e `obterLinhaDoTempo` com o id de outra marca respondem IGUAL a um id que não existe; cada ação
  * que muda algo (`cancelar`, `aprovar`, `pedirMudanca`, `salvarLinhaDoTempo`, `postar`), com o id de outra marca, recusa com a MESMA resposta de um id que não existe (nem o código nem a frase podem
- * dizer "existe, mas não é seu") e deixa o vídeo da outra marca como estava; o que uma marca cria só aparece para ela; os roteiros do dia de uma marca não aparecem na outra.
+ * dizer "existe, mas não é seu") e deixa o vídeo da outra marca como estava; `criar` com o roteiro do dia de outra marca, ou com um vídeo de referência que o setor da marca não tem, recusa igual a um
+ * id que não existe e não cria nem gasta nada; o que uma marca cria só aparece para ela; os roteiros do dia de uma marca não aparecem na outra.
+ *
+ * O que o cenário precisa ter (no banco, o mesmo que o exemplo já tem): vídeos de A em três estados e um de B; um roteiro do dia que só A tem; B com vaga no limite do mês (senão todo `criar` volta
+ * "limite-do-mes" e os casos de recusa passariam sem provar nada).
+ *
+ * Um limite desta prova: o vídeo de referência é do SETOR, não da marca. A conferência "uma referência que A tem e B não" só tem o que provar se A e B estão em setores diferentes. No exemplo todas as
+ * marcas têm as mesmas três referências, então ali esse laço fica vazio e o caso vale pela referência inventada (`REFERENCIA_QUE_NAO_EXISTE`). Contra o banco, ponha A e B em setores diferentes: com os dois
+ * no mesmo setor o laço também fica vazio, e a prova passa sem provar que a referência de outro setor é recusada.
  */
 import assert from "node:assert/strict";
 
-import type { IdDoVideo, MarcaId, ServicoDaAbaEdicao, VideoCompleto } from "./contrato";
+import type { IdDoVideo, MarcaId, PedidoDeNovoVideo, ServicoDaAbaEdicao, VideoCompleto } from "./contrato";
 
 export type CenarioDeIsolamento = {
   servico: ServicoDaAbaEdicao;
@@ -23,6 +31,12 @@ export type CenarioDeIsolamento = {
 
 /** Um id que nenhuma marca tem. */
 export const ID_QUE_NAO_EXISTE: IdDoVideo = "nao-existe-em-lugar-nenhum";
+/** Um número de roteiro que nenhuma marca tem. Cabe em 4 bytes (o maior é 2.147.483.647): a prova também roda contra o banco, onde um número maior seria erro do banco e não uma recusa. */
+export const ROTEIRO_QUE_NAO_EXISTE = 2_000_000_000;
+/** Um id de vídeo de referência que nenhum setor tem. */
+export const REFERENCIA_QUE_NAO_EXISTE = "referencia-que-nao-existe-em-lugar-nenhum";
+
+const UM_ARQUIVO = { nome: "take.mp4", duracaoS: 20, bytes: 30_000_000 };
 
 /** O que de um vídeo uma ação de outra marca não pode mexer. */
 function marcasDoEstado(v: VideoCompleto | null) {
@@ -80,10 +94,52 @@ export async function provarIsolamentoEntreMarcas(c: CenarioDeIsolamento): Promi
   assert.deepEqual(marcasDoEstado(await servico.obter(marcaA, deA.pronto)), antes.pronto, "uma ação de B mexeu no vídeo de A que está pronto");
   assert.deepEqual((await servico.obterLinhaDoTempo(marcaA, deA.paraVer))?.revisao, linhaDeA.revisao, "uma ação de B mudou a linha do tempo de A");
 
-  // 4. O que B cria só aparece para B.
+  // 4. Os dois ids que o navegador manda ao criar um vídeo, o do roteiro do dia e o do vídeo de referência do setor, valem só para quem os tem: com o de outra marca, ou com um que não existe, a recusa é a
+  // mesma, e nada é criado nem gasto.
+  const contextoA = await servico.contexto(marcaA);
   const contextoB = await servico.contexto(marcaB);
-  const criado = await servico.criar(marcaB, { videos: [{ nome: "take.mp4", duracaoS: 20, bytes: 30_000_000 }], roteiroId: null, pedido: { jeito: "nada" } });
-  assert.equal(criado.ok, true, "B não conseguiu criar um vídeo");
+  // Sem isto, com B no limite do mês todo pedido voltaria "limite-do-mes" e os casos abaixo passariam sem provar nada.
+  assert.equal(contextoB.podeEnviar.disponivel, true, "o cenário precisa de uma marca B que ainda pode enviar vídeo, senão os casos de criar abaixo passam sem provar nada");
+  const roteiroDeA = contextoA.roteiros.find((r) => !contextoB.roteiros.some((o) => o.id === r.id));
+  assert.ok(roteiroDeA, "o cenário precisa de um roteiro do dia que só A tem");
+  assert.ok(![...contextoA.roteiros, ...contextoB.roteiros].some((r) => r.id === ROTEIRO_QUE_NAO_EXISTE), "o número de roteiro inventado existe de verdade");
+  assert.ok(![...contextoA.referenciasDoSetor, ...contextoB.referenciasDoSetor].some((r) => r.id === REFERENCIA_QUE_NAO_EXISTE), "o id de referência inventado existe de verdade");
+  const idsDe = async (marca: MarcaId) => (await servico.listar(marca)).map((v) => v.id).sort();
+  const idsDeAAntes = await idsDe(marcaA);
+  const idsDeBAntes = await idsDe(marcaB);
+  const criarComoB = (extra: Pick<PedidoDeNovoVideo, "roteiroId" | "pedido">) => servico.criar(marcaB, { videos: [UM_ARQUIVO], ...extra });
+
+  // 4a. O roteiro: o de A é recusado igual a um roteiro que não existe.
+  const semRoteiro = await criarComoB({ roteiroId: ROTEIRO_QUE_NAO_EXISTE, pedido: { jeito: "nada" } });
+  assert.equal(semRoteiro.ok, false, "criar com um roteiro que não existe precisa ser recusado");
+  assert.deepEqual(
+    await criarComoB({ roteiroId: roteiroDeA.id, pedido: { jeito: "nada" } }),
+    semRoteiro,
+    "B usou o roteiro de A para criar um vídeo: a recusa precisa ser igual à de um roteiro que não existe",
+  );
+
+  // 4b. O vídeo de referência do setor: um que ninguém tem, e os de A que B não tem (só existem se os setores forem diferentes).
+  const criarComReferencia = (referenciaId: string) => criarComoB({ roteiroId: null, pedido: { jeito: "referencia", origem: { tipo: "setor", referenciaId } } });
+  const semReferencia = await criarComReferencia(REFERENCIA_QUE_NAO_EXISTE);
+  assert.equal(semReferencia.ok, false, "criar com uma referência que não existe precisa ser recusado");
+  for (const r of contextoA.referenciasDoSetor.filter((r) => !contextoB.referenciasDoSetor.some((o) => o.id === r.id))) {
+    assert.deepEqual(await criarComReferencia(r.id), semReferencia, `B usou a referência ${r.id}, que não é do setor dela: a recusa precisa ser igual à de uma referência que não existe`);
+  }
+
+  // Nenhum desses pedidos criou vídeo, para B nem para A, nem gastou uma edição do mês de B.
+  assert.deepEqual(await idsDe(marcaB), idsDeBAntes, "um pedido recusado criou um vídeo para B");
+  assert.deepEqual(await idsDe(marcaA), idsDeAAntes, "um pedido de B criou um vídeo para A");
+  assert.equal((await servico.contexto(marcaB)).uso.usadas, contextoB.uso.usadas, "um pedido recusado gastou uma edição do mês de B");
+
+  // 4c. O que B cria com o que é dela (o roteiro do dia e o vídeo de referência do setor dela, quando ela tem) só aparece para B.
+  const roteiroDeB = contextoB.roteiros[0];
+  const referenciaDeB = contextoB.referenciasDoSetor[0];
+  const criado = await servico.criar(marcaB, {
+    videos: [UM_ARQUIVO],
+    roteiroId: roteiroDeB?.id ?? null,
+    pedido: referenciaDeB ? { jeito: "referencia", origem: { tipo: "setor", referenciaId: referenciaDeB.id } } : { jeito: "nada" },
+  });
+  assert.equal(criado.ok, true, "B não conseguiu criar um vídeo com o roteiro e a referência dela");
   if (criado.ok) {
     assert.ok((await servico.listar(marcaB)).some((v) => v.id === criado.dado.videoId), "o vídeo que B criou não aparece para B");
     assert.ok(!(await servico.listar(marcaA)).some((v) => v.id === criado.dado.videoId), "o vídeo que B criou apareceu para A");
@@ -91,6 +147,5 @@ export async function provarIsolamentoEntreMarcas(c: CenarioDeIsolamento): Promi
   }
 
   // 5. O contexto: os roteiros do dia de uma marca não aparecem na outra.
-  const contextoA = await servico.contexto(marcaA);
   for (const r of contextoA.roteiros) assert.ok(!contextoB.roteiros.some((o) => o.id === r.id), `o roteiro ${r.id} de A apareceu no contexto de B`);
 }
