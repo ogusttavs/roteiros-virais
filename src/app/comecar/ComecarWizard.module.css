@@ -150,7 +150,8 @@
 }
 
 /** As três formas de responder, no primeiro bloco de perguntas (E37a, item 3). */
-.tresJeitos {
+.tresJeitos,
+.salvaSozinho {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: var(--espaco-2);
@@ -159,7 +160,8 @@
   color: var(--cor-texto);
 }
 
-.tresJeitos svg {
+.tresJeitos svg,
+.salvaSozinho svg {
   margin-top: 0.15rem;
   color: var(--cor-texto-suave);
 }
