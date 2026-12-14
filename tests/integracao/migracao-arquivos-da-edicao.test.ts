@@ -20,7 +20,7 @@ vi.mock("@/jobs/fila", async (importOriginal) => {
   return { ...original, garantirBossPronto: async () => undefined, boss: () => ({ send: async () => undefined }) };
 });
 
-import { db } from "@/db";
+import { db, getPool } from "@/db";
 import { clientes, nichos, roteiros, user } from "@/db/schema";
 import { vistaDaEdicao } from "@/servicos/edicao";
 import { vistaCompletaDaEdicao } from "@/servicos/edicao-tela";
@@ -230,6 +230,29 @@ describe("a migração contra um banco que está no ponto da 0130", () => {
   it("o código de antes (SQL sem as colunas novas) continua gravando uma edição, e as colunas novas ficam nos valores neutros", async () => {
     const [r] = await consultar(sql`insert into edicoes (cliente_id, roteiro_id, tamanho_bytes, tipo_do_arquivo) values (${marca}, ${roteiro}, 5, 'video/mp4') returning id, timeline, versao_resultado, estado`);
     expect(r).toMatchObject({ timeline: null, versao_resultado: 1, estado: "subindo" });
+  });
+
+  it("o plano de volta recusa rodar com uma migração mais nova aplicada (o migrador não traria a 0131 de volta) e não apaga nada", async () => {
+    const volta = await readFile(join("deploy", "volta", `${TAG}.sql`), "utf8");
+    await db().execute(sql`insert into drizzle.__drizzle_migrations (hash, created_at) values ('mais-nova-de-teste', ${quandoDaMigracao + 1})`);
+    // Uma conexão só, desfeita depois do erro, como o `psql -v ON_ERROR_STOP=1`.
+    const conexao = await getPool().connect();
+    try {
+      await expect(conexao.query(volta)).rejects.toThrow(/migracao mais nova/);
+      await conexao.query("ROLLBACK");
+    } finally {
+      conexao.release();
+    }
+    expect(await tabelaExiste()).toBe(true);
+    expect(await colunasNovasDeEdicoes()).toEqual(["timeline", "versao_resultado"]);
+    await db().execute(sql`delete from drizzle.__drizzle_migrations where hash = 'mais-nova-de-teste'`);
+    expect(await migracoesAplicadas()).toBe(antesDaMigracao + 1);
+  });
+
+  it("o plano de volta e o README mandam subir a imagem anterior antes de rodar", async () => {
+    const volta = await readFile(join("deploy", "volta", `${TAG}.sql`), "utf8");
+    expect(volta).toMatch(/PRIMEIRO suba a imagem anterior/);
+    expect(await readFile(join("deploy", "README.md"), "utf8")).toMatch(/primeiro suba a imagem anterior/);
   });
 
   it("voltar atrás: o plano escrito apaga só o que a 0131 criou, devolve a contagem de migrações e não toca na edição antiga", async () => {
