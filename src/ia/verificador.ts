@@ -1076,7 +1076,8 @@ async function tentarGerarEVerificar<T>(
     modelo: resultado.modelo,
     nivel: params.nivel,
     clienteId: params.clienteId,
-    entradas: { entrada: params.entrada },
+    // R3: a tentativa (1 ou 2) fica na linha, para a taxa de segunda tentativa se contar por consulta, sem procurar texto dentro da entrada.
+    entradas: { entrada: params.entrada, tentativa },
     evidencias,
     saida: dados as Record<string, unknown>,
     uso: {

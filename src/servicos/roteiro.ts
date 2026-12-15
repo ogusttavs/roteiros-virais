@@ -620,6 +620,7 @@ export async function filtrarEvidenciaPelaMarca(
 ): Promise<VideoEvidenciaRoteiro[]> {
   if (evidencias.length === 0) return evidencias;
   try {
+    const inicio = Date.now();
     const resultado = await gerarEstruturado({
       clienteId: clienteId,
       tarefa: "filtrarEvidenciaPorMarca",
@@ -640,6 +641,7 @@ export async function filtrarEvidenciaPelaMarca(
       nivel: filtrarEvidenciaPorMarca.nivel,
       clienteId,
       entradas: { evidenciasIds: evidencias.map((v) => v.id) },
+      duracaoMs: Date.now() - inicio,
       saida: resultado.dados,
       uso: {
         tokensEntrada: resultado.tokensEntrada,
@@ -1056,7 +1058,12 @@ type MontarERoteiroDados = {
    * no que o prompt já recebe como "roteiros recentes" e nas listas que o verificador já confere (ganchos e tipo de abertura), sem mudar o prompt do roteiro.
    */
   versoesDoMesmoTema?: VersaoJaEscrita[];
+  /** R3: a evidência e o tipo de abertura já resolvidos para as versões escritas ao mesmo tempo (`prepararGrupoDeVersoes`). */
+  contextoDoGrupo?: ContextoDaVersao;
 };
+
+/** R3: o que cada versão de um grupo recebe pronto, para as três serem escritas ao mesmo tempo sem filtrar a evidência três vezes nem repetir a abertura. */
+export type ContextoDaVersao = { evidencias: VideoEvidenciaRoteiro[]; instrucaoAbertura: InstrucaoAbertura };
 
 /** O que uma versão já escrita conta para a próxima do mesmo tema: o título, o objetivo, o gancho e o tipo de abertura. */
 export type VersaoJaEscrita = { tema: string; objetivo: Objetivo; gancho: string; tipoAbertura: TipoAbertura | null };
@@ -1132,17 +1139,19 @@ async function gerarConteudo(dados: MontarERoteiroDados): Promise<{
     marcaCitada,
     vozesDoSetorAtual,
   ] = await Promise.all([
-    evidenciasDoRoteiro({
-      clienteId: dados.clienteId,
-      nichoId,
-      cliente: dados.cliente,
-      perfil,
-      tema: dados.tema,
-      estilo: dados.estilo,
-      evidenciasPrevistas: dados.evidenciasPrevistas,
-      semEvidencia: ehMomento || ehLongo,
-      formatosDaMarca,
-    }),
+    dados.contextoDoGrupo
+      ? Promise.resolve(dados.contextoDoGrupo.evidencias)
+      : evidenciasDoRoteiro({
+          clienteId: dados.clienteId,
+          nichoId,
+          cliente: dados.cliente,
+          perfil,
+          tema: dados.tema,
+          estilo: dados.estilo,
+          evidenciasPrevistas: dados.evidenciasPrevistas,
+          semEvidencia: ehMomento || ehLongo,
+          formatosDaMarca,
+        }),
     modeloNichoAtual(nichoId),
     historicoDeRoteiros(dados.clienteId, DIAS_HISTORICO),
     regrasAtivasDoCliente(dados.clienteId),
@@ -1206,7 +1215,7 @@ async function gerarConteudo(dados: MontarERoteiroDados): Promise<{
     : undefined;
 
   const ultimosTiposAbertura = ultimosRoteiros.map((r) => r.tipoAbertura);
-  const instrucaoAbertura = escolherTipoAbertura(evidencias, ultimosTiposAbertura);
+  const instrucaoAbertura = dados.contextoDoGrupo?.instrucaoAbertura ?? escolherTipoAbertura(evidencias, ultimosTiposAbertura);
   /**
    * V4, item 5: o verificador só reprova repetir o tipo do roteiro anterior
    * quando essa repetição não foi o próprio serviço quem decidiu. Sem isto,
@@ -1597,6 +1606,44 @@ export async function gerarRoteiro(clienteId: number, params: ParametrosGerarRot
   return roteiro;
 }
 
+/** E55: tendência é para o mesmo dia ("não adianta pegar uma tendência e fazer daqui a uma semana"): o tema do momento não vai para outro dia, e a recusa é do servidor. */
+function recusarTemaDoMomentoEmOutroDia(doMomento: TemaResolvido["doMomento"], data: string | undefined): void {
+  if (doMomento && data && data !== hojeISO()) throw new ErroRoteiro(textosHoje.emAlta.naoMudaDeDia);
+}
+
+/**
+ * R3 (retorno de 14/12/2026): o que as versões de um grupo têm em comum, resolvido uma vez antes de escrevê-las ao mesmo tempo. A evidência é a mesma (um filtro só), e o tipo de abertura
+ * de cada uma é sorteado aqui, em código, como se as anteriores já estivessem escritas: com menos tipos na evidência do que versões, eles se repetem em rodízio.
+ */
+export async function prepararGrupoDeVersoes(clienteId: number, params: ParametrosGerarRoteiro, temaResolvido: TemaResolvido, quantidade: number): Promise<ContextoDaVersao[]> {
+  const cliente = await clientePorId(clienteId);
+  if (!cliente) throw new ErroRoteiro("cliente nao encontrado.");
+  if (!cliente.nichoId) throw new ErroRoteiro("este cliente ainda nao tem um nicho definido.");
+  const perfil = await perfilDoCliente(clienteId);
+  if (!perfil) throw new ErroRoteiro("o briefing deste cliente ainda nao foi compilado.");
+  recusarTemaDoMomentoEmOutroDia(temaResolvido.doMomento, params.data);
+
+  const ehMomento = params.origem === "momento";
+  const evidencias = await evidenciasDoRoteiro({
+    clienteId,
+    nichoId: cliente.nichoId,
+    cliente,
+    perfil,
+    tema: temaResolvido.tema,
+    estilo: params.estilo ?? "falado",
+    evidenciasPrevistas: temaResolvido.evidenciasPrevistas,
+    semEvidencia: ehMomento || params.duracao === "longo",
+    formatosDaMarca: ehMomento ? undefined : await filtroDeFormatosDaMarca(clienteId),
+  });
+
+  let usados = (await ultimosRoteirosParaAbertura(clienteId)).map((r) => r.tipoAbertura);
+  return Array.from({ length: quantidade }, () => {
+    const instrucaoAbertura = escolherTipoAbertura(evidencias, usados);
+    if (instrucaoAbertura.tipo) usados = [instrucaoAbertura.tipo, ...usados];
+    return { evidencias, instrucaoAbertura };
+  });
+}
+
 /**
  * Tudo o que `gerarRoteiro` faz antes de gravar (E26, 4b): resolve o tema, monta o contexto e chama a IA com o verificador, e devolve a linha pronta. Quem grava decide onde: `gerarRoteiro` em
  * `roteiros`, as versões em `versoes_do_roteiro`. `versoesDoMesmoTema` faz a versão nova não repetir o gancho nem a abertura das que já foram escritas.
@@ -1604,7 +1651,7 @@ export async function gerarRoteiro(clienteId: number, params: ParametrosGerarRot
 export async function montarRoteiro(
   clienteId: number,
   params: ParametrosGerarRoteiro,
-  opcoes: { versoesDoMesmoTema?: VersaoJaEscrita[]; temaResolvido?: TemaResolvido } = {},
+  opcoes: { versoesDoMesmoTema?: VersaoJaEscrita[]; temaResolvido?: TemaResolvido; contextoDoGrupo?: ContextoDaVersao } = {},
 ): Promise<ValoresDoRoteiro> {
   const { versoesDoMesmoTema } = opcoes;
   const cliente = await clientePorId(clienteId);
@@ -1626,10 +1673,7 @@ export async function montarRoteiro(
 
   // As versões de um mesmo grupo recebem o tema já resolvido uma vez (E26, 4b): "sugerido" é um índice na lista do dia, que muda de um instante para o outro, e "outra versão" tem de ser do mesmo tema.
   const { tema, evidenciasPrevistas, doMomento, pergunta, pesquisa, noticiaDoTemaId } = opcoes.temaResolvido ?? (await resolverTema(cliente, params));
-  // E55: tendência é para o mesmo dia ("não adianta pegar uma tendência e fazer daqui a uma semana"): o tema do momento não vai para outro dia, e a recusa é do servidor.
-  if (doMomento && params.data && params.data !== hojeISO()) {
-    throw new ErroRoteiro(textosHoje.emAlta.naoMudaDeDia);
-  }
+  recusarTemaDoMomentoEmOutroDia(doMomento, params.data);
   const momento = params.origem === "momento" ? params.momento : undefined;
   const formato = params.formato ?? "reels";
   const estilo = params.estilo ?? "falado";
@@ -1668,6 +1712,7 @@ export async function montarRoteiro(
     pesquisa: pesquisa ?? undefined,
     temaDoMomento: doMomento !== null,
     versoesDoMesmoTema,
+    contextoDoGrupo: opcoes.contextoDoGrupo,
     temaDaPessoa: params.origem === "livre",
   });
 
