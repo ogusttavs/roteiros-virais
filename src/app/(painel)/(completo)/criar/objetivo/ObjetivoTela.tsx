@@ -158,7 +158,7 @@ export function ObjetivoTela({
    * Hotfix de 22/10/2026: o que a pessoa já escolheu aqui fica no `sessionStorage`, por tema; quem vai a Referências (ou recarrega) volta e acha tudo como deixou. Lê uma vez, depois de montar (o servidor
    * não tem `sessionStorage`); só passa a gravar depois de ter lido, para o padrão da tela não apagar a escolha guardada.
    */
-  const chaveDaEscolhaDoTema = chaveDaEscolha([origem.origem, temaEscolhidoTexto, noticiaId, noticiaAssuntoId, assuntoEmAlta, perguntaChave, pesquisa?.id]);
+  const chaveDaEscolhaDoTema = chaveDaEscolha(donoDaEspera, [origem.origem, temaEscolhidoTexto, noticiaId, noticiaAssuntoId, assuntoEmAlta, perguntaChave, pesquisa?.id]);
   const [escolhaLida, setEscolhaLida] = useState(false);
 
   // A sugestão que chega depois de a pessoa já ter tocado no controle nunca sobrescreve a escolha dela.
