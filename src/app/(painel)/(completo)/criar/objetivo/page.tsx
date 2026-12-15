@@ -114,6 +114,7 @@ export default async function Objetivo({ searchParams }: Props) {
       assuntoEmAlta={assuntoEmAlta}
       perguntaChave={perguntaChave}
       pesquisa={pesquisaDoRoteiro}
+      donoDaEspera={{ pessoaId: sessao.user.id, marcaId: cliente.id }}
     />
   );
 }

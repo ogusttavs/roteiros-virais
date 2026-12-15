@@ -12,6 +12,7 @@
 import type { PerguntaBriefing } from "@/config/briefing";
 import type { TipoMarca } from "@/db/schema";
 import type { MotivoLeituraSite } from "@/jobs/site-api";
+import { duracaoDoBriefing } from "@/textos/duracao-do-briefing";
 
 function formatarNota(valor: number): string {
   return valor.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -43,6 +44,8 @@ export const textosBriefing = {
     tirar: (endereco: string) => `Tirar ${endereco}`,
     perfilInvalido: "Confira o nome do perfil",
   },
+  /** Fixo nos blocos do /comecar (retorno de 14/12, item 9). Vale só para as respostas: o passo dos dados do negócio salva no "Continuar". */
+  salvaSozinho: "O que você escreve nas respostas é salvo sozinho. Quando aparecer “salvo” embaixo, pode fechar e continuar depois.",
   comecar: {
     passoUm: "Primeiro passo",
     titulo: "Antes de escrever, a gente precisa te conhecer",
@@ -56,8 +59,8 @@ export const textosBriefing = {
         : "São treze perguntas sobre o seu negócio e sobre quem você atende. É com elas que a gente escreve roteiro do seu jeito, e não um texto que serviria para qualquer um.",
     promessas: [
       {
-        titulo: "Leva cerca de 20 minutos",
-        texto: "Dá para parar no meio. Tudo salva sozinho e você volta de onde parou.",
+        titulo: duracaoDoBriefing.titulo,
+        texto: "Dá para parar no meio. As respostas ficam salvas enquanto você escreve, e você volta de onde parou.",
       },
       {
         titulo: "Cada resposta recebe uma nota",

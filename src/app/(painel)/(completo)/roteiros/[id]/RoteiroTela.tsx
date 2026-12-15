@@ -80,6 +80,7 @@ import { PublicarNoInstagram } from "./PublicarNoInstagram";
 import { RoteiroLongo, type EdicaoDoCapitulo } from "./RoteiroLongo";
 import styles from "./RoteiroTela.module.css";
 import { useMarcasDeFala } from "./useMarcasDeFala";
+import { VersaoAnterior } from "./VersaoAnterior";
 
 function formatarData(dataISO: string): string {
   return new Intl.DateTimeFormat("pt-BR", {
@@ -951,6 +952,7 @@ export function RoteiroTela({
               </span>
             </p>
           ) : null}
+          {versaoReprovada ? <VersaoAnterior id={versaoReprovada.id} aoTocar={irParaVersao} /> : null}
         </div>
 
         {/* E54 (parte 3, passo 22): o "Atenção" vem ANTES dos blocos, para ser lido antes de gravar, não depois; não trava o modo gravação. */}
@@ -1617,6 +1619,7 @@ export function RoteiroTela({
                 {erroReprovar}
               </p>
             ) : null}
+            <p className={styles.avisoVersaoGuardada}>{textosRoteiro.reprovar.versaoFicaGuardada}</p>
             <button
               type="button"
               onClick={reprovarRoteiro}

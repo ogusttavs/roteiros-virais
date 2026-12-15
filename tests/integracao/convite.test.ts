@@ -122,7 +122,7 @@ describe("dar acesso a um cliente novo", () => {
     const saida = mensagens.join("\n");
     expect(saida).toContain("para maria@convite.teste");
     expect(saida).toContain("Oi, Maria da Silva.");
-    expect(saida).toContain("cerca de 20 minutos");
+    expect(saida).toContain("pode levar mais de uma hora");
     expect(saida).toContain("48 horas");
     expect(saida).toContain("esqueci a senha");
     const token = saida.match(/magic-link\/verify\?token=([A-Za-z0-9_-]+)/)?.[1];

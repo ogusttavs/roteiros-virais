@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleCheck, Clock, Mic, Pencil } from "lucide-react";
+import { CircleCheck, Clock, Mic, Pencil, Save } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -329,6 +329,10 @@ export function ComecarWizard({
                 <span>{textosBriefing.tresJeitos}</span>
               </p>
             ) : null}
+            <p className={styles.salvaSozinho}>
+              <Save aria-hidden="true" size={18} />
+              <span>{textosBriefing.salvaSozinho}</span>
+            </p>
             <Progresso
               rotulo={textosBriefing.progresso.respondidas(Object.keys(avaliacoes).length, perguntasDoBriefing(tipo).length)}
               atual={Object.keys(avaliacoes).length}
