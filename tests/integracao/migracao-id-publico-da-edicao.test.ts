@@ -1,6 +1,6 @@
 /**
  * Migração 0132 (id público da edição): prova, contra o Postgres de teste e nunca contra produção, que ela
- *  1. só acrescenta a coluna `edicoes.id_publico` e cria o índice único dela;
+ *  1. só acrescenta a coluna `edicoes.id_publico`, os dois índices únicos e a chave estrangeira composta (arquivo e edição da mesma marca), com uma conferência que para com mensagem clara se houver dado torto;
  *  2. dá um UUID v4 próprio a cada edição que já existia, sem mudar mais nada na linha, e o código de antes continua gravando sem saber da coluna;
  *  3. volta atrás pelo plano escrito (`deploy/volta/0132_id-publico-da-edicao.sql`) e pode ser aplicada de novo;
  *  4. e que os planos de volta recusam rodar fora de ordem (a 0131 com a 0132 aplicada).
@@ -122,16 +122,17 @@ afterAll(async () => {
 }, 180_000);
 
 describe("o arquivo da migração 0132", () => {
-  it("só acrescenta a coluna e cria o índice único dela", async () => {
+  it("só acrescenta a coluna, os índices únicos, a conferência de dado torto e a chave estrangeira composta (nesta ordem)", async () => {
     const texto = await readFile(join("drizzle", `${TAG}.sql`), "utf8");
     const comandos = texto
       .split("--> statement-breakpoint")
       .map((c) => c.trim().replace(/;$/, ""))
       .filter((c) => c !== "");
-    expect(comandos).toEqual([
-      'ALTER TABLE "edicoes" ADD COLUMN "id_publico" uuid DEFAULT gen_random_uuid() NOT NULL',
-      'CREATE UNIQUE INDEX "edicoes_id_publico" ON "edicoes" USING btree ("id_publico")',
-    ]);
+    expect(comandos.map((c) => c.split(/\s+/).slice(0, 4).join(" "))).toEqual(["ALTER TABLE \"edicoes\" ADD", "CREATE UNIQUE INDEX \"edicoes_id_publico\"", "CREATE UNIQUE INDEX \"edicoes_id_cliente\"", "DO $$ DECLARE tortas", "ALTER TABLE \"edicao_arquivos\" ADD"]);
+    expect(comandos[0]).toBe('ALTER TABLE "edicoes" ADD COLUMN "id_publico" uuid DEFAULT gen_random_uuid() NOT NULL');
+    expect(comandos[1]).toBe('CREATE UNIQUE INDEX "edicoes_id_publico" ON "edicoes" USING btree ("id_publico")');
+    expect(comandos[2]).toBe('CREATE UNIQUE INDEX "edicoes_id_cliente" ON "edicoes" USING btree ("id","cliente_id")');
+    expect(comandos[4]).toMatch(/^ALTER TABLE "edicao_arquivos" ADD CONSTRAINT "edicao_arquivos_edicao_marca_fk" FOREIGN KEY \("edicao_id","cliente_id"\) REFERENCES "public"\."edicoes"\("id","cliente_id"\) ON DELETE cascade/);
   });
 
   it("o plano de volta escrito aponta para a mesma data do journal", async () => {
@@ -153,6 +154,21 @@ describe("a migração contra um banco que está no ponto da 0131", () => {
     expect(linhasAntigas).toHaveLength(3);
   });
 
+  it("com um arquivo de marca diferente da edição, a migração PARA com a mensagem e desfaz tudo (nada fica pela metade)", async () => {
+    const [outra] = await consultar(sql`insert into clientes (usuario_id, nome, nicho_id, perfis) select 'mig2-dono', '[teste] Outra marca 0132', nicho_id, perfis from clientes where id = ${marca} returning id`);
+    const [e] = await consultar(sql`select id from edicoes order by id limit 1`);
+    const uuid = "00000000-0000-4000-8000-000000000001";
+    await db().execute(sql`insert into edicao_arquivos (id, edicao_id, cliente_id, tipo, caminho, tamanho_bytes, estado, ordem, expira_em) values (${uuid}::uuid, ${e.id}, ${outra.id}, 'take', ${`take/m${outra.id}/${uuid}.video`}, 10, 'guardado', 1, now())`);
+    await expect(migrate(db(), { migrationsFolder: pastaAteA0132 })).rejects.toMatchObject({ cause: { message: expect.stringMatching(/migracao 0132 parada: 1 arquivo/) } });
+    expect(await temColuna()).toBe(false);
+    expect(await migracoesAplicadas()).toBe(antesDaMigracao);
+    expect(await consultar(sql`select 1 from pg_indexes where indexname = 'edicoes_id_cliente'`)).toEqual([]);
+    const conferencia = await consultar(sql`select a.id from edicao_arquivos a left join edicoes e on e.id = a.edicao_id where e.id is null or e.cliente_id <> a.cliente_id`);
+    expect(conferencia).toHaveLength(1);
+    await db().execute(sql`delete from edicao_arquivos`);
+    await db().execute(sql`delete from clientes where id = ${outra.id}`);
+  });
+
   it("depois de migrar: cada edição antiga ganha o seu UUID v4, o resto da linha fica igual, e o índice é único", async () => {
     await migrate(db(), { migrationsFolder: pastaAteA0132 });
     expect(await migracoesAplicadas()).toBe(antesDaMigracao + 1);
@@ -167,6 +183,10 @@ describe("a migração contra um banco que está no ponto da 0131", () => {
     const [indice] = await consultar(sql`select indexdef from pg_indexes where tablename = 'edicoes' and indexname = 'edicoes_id_publico'`);
     expect(String(indice.indexdef)).toMatch(/^CREATE UNIQUE INDEX .*\(id_publico\)$/);
     await expect(db().execute(sql`update edicoes set id_publico = ${ids[0]}::uuid where id_publico = ${ids[1]}::uuid`)).rejects.toMatchObject({ cause: { code: "23505" } });
+    const [fk] = await consultar(sql`select pg_get_constraintdef(oid) as def from pg_constraint where conname = 'edicao_arquivos_edicao_marca_fk'`);
+    expect(String(fk.def)).toBe("FOREIGN KEY (edicao_id, cliente_id) REFERENCES edicoes(id, cliente_id) ON DELETE CASCADE");
+    const [ix] = await consultar(sql`select indexdef from pg_indexes where indexname = 'edicoes_id_cliente'`);
+    expect(String(ix.indexdef)).toMatch(/^CREATE UNIQUE INDEX .*\(id, cliente_id\)$/);
   });
 
   it("o código de antes (SQL sem a coluna) continua gravando, e a edição nova nasce com o seu UUID", async () => {
@@ -197,7 +217,8 @@ describe("a migração contra um banco que está no ponto da 0131", () => {
     const antes = await linhasSemAColunaNova();
     await rodarVolta(TAG);
     expect(await temColuna()).toBe(false);
-    expect(await consultar(sql`select 1 from pg_indexes where indexname = 'edicoes_id_publico'`)).toEqual([]);
+    expect(await consultar(sql`select 1 from pg_indexes where indexname in ('edicoes_id_publico', 'edicoes_id_cliente')`)).toEqual([]);
+    expect(await consultar(sql`select 1 from pg_constraint where conname = 'edicao_arquivos_edicao_marca_fk'`)).toEqual([]);
     expect(await migracoesAplicadas()).toBe(antesDaMigracao);
     expect(await linhasSemAColunaNova()).toEqual(antes);
     await inserirComoOCodigoDeAntes();
