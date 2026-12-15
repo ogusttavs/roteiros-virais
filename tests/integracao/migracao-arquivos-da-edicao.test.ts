@@ -26,6 +26,7 @@ import { vistaDaEdicao } from "@/servicos/edicao";
 import { vistaCompletaDaEdicao } from "@/servicos/edicao-tela";
 
 import { resetarSchema } from "../../scripts/resetar-schema";
+
 import { copiarMigracoesAte, journalDasMigracoes } from "./pasta-de-migracoes";
 
 const TAG = "0131_arquivos-da-edicao";
