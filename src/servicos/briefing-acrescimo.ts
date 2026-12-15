@@ -5,6 +5,19 @@
 import { createHash } from "node:crypto";
 
 import type { AvaliacaoAnterior } from "@/db/schema";
+import { logger } from "@/lib/log";
+
+/**
+ * Acima disto a comparação não roda (achado da segurança no R4): ela calcula um hash por começo de palavra, no processo web, e um texto de 1 MB prenderia todas as marcas por dezenas de
+ * segundos. Não limita o que a pessoa escreve: o texto grande só não herda a nota anterior.
+ */
+export const MAXIMO_DE_CARACTERES_COMPARADOS = 20_000;
+
+function grandeDemais(texto: string): boolean {
+  if (texto.length <= MAXIMO_DE_CARACTERES_COMPARADOS) return false;
+  logger.warn({ caracteres: texto.length }, "briefing: resposta grande demais para comparar com a avaliada; vale como texto novo");
+  return true;
+}
 
 /** Sem acento, minúsculas e pontuação: corrigir um ponto ou um acento não deixa de ser acréscimo. */
 function normalizar(texto: string): string {
@@ -19,14 +32,15 @@ function normalizar(texto: string): string {
 const impressao = (texto: string) => createHash("sha256").update(texto).digest("hex");
 
 export function registroDaAvaliacao(nota: number, textoAvaliado: string, agora: Date = new Date()): AvaliacaoAnterior {
-  const texto = normalizar(textoAvaliado);
+  // Texto avaliado grande demais: a reserva fica com tamanho zero, que nunca casa.
+  const texto = grandeDemais(textoAvaliado) ? "" : normalizar(textoAvaliado);
   return { nota, data: agora.toISOString(), tamanho: texto.length, impressao: impressao(texto) };
 }
 
 /** O texto novo traz inteiro, em palavras inteiras, o texto que aquela nota avaliou? */
 export function contemOTextoAvaliado(textoNovo: string, anterior: AvaliacaoAnterior): boolean {
+  if (anterior.tamanho === 0 || grandeDemais(textoNovo)) return false;
   const texto = normalizar(textoNovo);
-  if (anterior.tamanho === 0) return false;
   for (let inicio = 0; inicio + anterior.tamanho <= texto.length; inicio += 1) {
     const fim = inicio + anterior.tamanho;
     const palavraInteira = (inicio === 0 || texto[inicio - 1] === " ") && (fim === texto.length || texto[fim] === " ");
