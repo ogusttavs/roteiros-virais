@@ -1032,6 +1032,7 @@ export async function conferirSaida<T>(params: ParametrosGeracaoVerificada<T>, d
   if (aprovado && Object.keys(campos).length > 0) {
     // 1.9.0: com a conferência de fato (com fontes), as instruções de gravação e de edição vão num bloco à parte, que o critério manda nunca conferir como fato (`montarTextoParaConferir`).
     const textoJunto = verificarTexto.montarTextoParaConferir(campos, Boolean(params.fontesDosFatos));
+    const inicioDaConferencia = Date.now();
     const verificacao = await gerarEstruturado({
       clienteId: params.clienteId,
       tarefa: "verificarTexto",
@@ -1047,6 +1048,7 @@ export async function conferirSaida<T>(params: ParametrosGeracaoVerificada<T>, d
         fontes: params.citarProibicaoVale && params.fontesDosFatos ? verificarTexto.fontesSemProibicoes(params.fontesDosFatos) : params.fontesDosFatos,
       }),
     });
+    const duracaoDaConferenciaMs = Date.now() - inicioDaConferencia;
     // 1.11.0: o caso recontado com outras palavras, apoiado por uma frase que as fontes trazem de fato, não reprova (`fatoApoiadoPelasFontes`); o aprovado vale também para o registro abaixo.
     // 1.12.0: só as fontes DA MARCA valem aqui (`fontesDaMarca`), nunca a evidência, as notícias ou a pesquisa que vêm junto nas `fontesDosFatos`.
     // 1.12.0 (segunda mudança): só quando o verificador diz que o ÚNICO motivo é o fato (`soPorFato`); um motivo de tom, proibição ou ataque nunca some atrás de um fato apoiado.
@@ -1075,6 +1077,7 @@ export async function conferirSaida<T>(params: ParametrosGeracaoVerificada<T>, d
       nivel: verificarTexto.nivel,
       clienteId: params.clienteId,
       entradas: { texto: textoJunto },
+      duracaoMs: duracaoDaConferenciaMs,
       saida: desfeitoPorParafrase ? { ...verificacao.dados, desfeitoPorParafrase } : verificacao.dados,
       uso: {
         tokensEntrada: verificacao.tokensEntrada,
@@ -1125,7 +1128,8 @@ async function tentarGerarEVerificar<T>(
     modelo: resultado.modelo,
     nivel: params.nivel,
     clienteId: params.clienteId,
-    entradas: { entrada: params.entrada },
+    // R3: a tentativa (1 ou 2) fica na linha, para a taxa de segunda tentativa se contar por consulta, sem procurar texto dentro da entrada.
+    entradas: { entrada: params.entrada, tentativa },
     evidencias,
     saida: dados as Record<string, unknown>,
     uso: {
