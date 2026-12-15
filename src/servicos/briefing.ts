@@ -25,8 +25,9 @@ import { gerarComVerificacao } from "@/ia/verificador";
 import { config } from "@/lib/config";
 import { logger } from "@/lib/log";
 import { modoVerComoLigado } from "@/lib/ver-como";
+import { textosBriefing } from "@/textos/briefing";
 
-import { perguntaPorId, perguntasDoBriefing } from "../config/briefing";
+import { MAXIMO_DE_CARACTERES_DA_RESPOSTA, perguntaPorId, perguntasDoBriefing } from "../config/briefing";
 
 import { contemOTextoAvaliado, registroDaAvaliacao } from "./briefing-acrescimo";
 import { calcularNotaGeral, perguntaQueMaisAjuda, blocoInicial, enunciadoParaLer } from "./briefing-regras";
@@ -41,6 +42,21 @@ import { referenciasParaPerfil } from "./referencias";
 export { calcularNotaGeral, perguntaQueMaisAjuda, blocoInicial };
 
 export class ErroBriefing extends Error {}
+
+/** T13: a resposta (ou a transcrição bruta) passou do teto. A mensagem já é a frase de tela; nada foi gravado nem enviado à IA. */
+export class ErroRespostaGrandeDemais extends ErroBriefing {
+  constructor() {
+    super(textosBriefing.pergunta.respostaGrandeDemais);
+    this.name = "ErroRespostaGrandeDemais";
+  }
+}
+
+/** Primeira coisa que todo caminho de resposta faz, antes de ler o banco, criar a linha ou chamar a IA. */
+function exigirRespostaNoTeto(...textos: (string | undefined)[]): void {
+  for (const texto of textos) {
+    if (texto !== undefined && texto.length > MAXIMO_DE_CARACTERES_DA_RESPOSTA) throw new ErroRespostaGrandeDemais();
+  }
+}
 
 /** Cria a linha do briefing na primeira visita; depois so le e atualiza. */
 export async function garantirBriefing(clienteId: number): Promise<Briefing> {
@@ -115,6 +131,7 @@ export async function salvarRascunho(
   tipo: TipoMarca,
   transcricaoBruta?: string,
 ): Promise<void> {
+  exigirRespostaNoTeto(resposta, transcricaoBruta);
   if (!perguntaPorId(perguntaId, tipo)) {
     throw new ErroBriefing(`pergunta desconhecida: ${perguntaId}`);
   }
@@ -282,6 +299,7 @@ export async function avaliarResposta(
   resposta: string,
   tipo: TipoMarca,
 ): Promise<ResultadoAvaliarResposta> {
+  exigirRespostaNoTeto(resposta);
   const pergunta = perguntaPorId(perguntaId, tipo);
   if (!pergunta) {
     throw new ErroBriefing(`pergunta desconhecida: ${perguntaId}`);

@@ -117,6 +117,8 @@ export const textosBriefing = {
   pergunta: {
     contador: (n: number) => `${n} caracteres`,
     botaoAvaliar: "Avaliar esta resposta",
+    /** T13: a resposta passou do teto de caracteres (`MAXIMO_DE_CARACTERES_DA_RESPOSTA`); o servidor recusa e esta é a frase que a tela mostra. */
+    respostaGrandeDemais: "Sua resposta passou do tamanho que dá para avaliar. Encurte um pouco e tente de novo.",
     avaliando: "Lendo a sua resposta. Costuma levar menos de 10 segundos.",
     botaoAjustarResposta: "ajustar resposta",
     fraseAjuste: "Você pode ajustar agora ou seguir assim.",

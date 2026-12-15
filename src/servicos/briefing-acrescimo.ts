@@ -4,6 +4,7 @@
  */
 import { createHash } from "node:crypto";
 
+import { MAXIMO_DE_CARACTERES_DA_RESPOSTA } from "@/config/briefing";
 import type { AvaliacaoAnterior } from "@/db/schema";
 import { logger } from "@/lib/log";
 
@@ -11,7 +12,7 @@ import { logger } from "@/lib/log";
  * Acima disto a comparação não roda (achado da segurança no R4): ela calcula um hash por começo de palavra, no processo web, e um texto de 1 MB prenderia todas as marcas por dezenas de
  * segundos. Não limita o que a pessoa escreve: o texto grande só não herda a nota anterior.
  */
-export const MAXIMO_DE_CARACTERES_COMPARADOS = 20_000;
+export const MAXIMO_DE_CARACTERES_COMPARADOS = MAXIMO_DE_CARACTERES_DA_RESPOSTA;
 
 function grandeDemais(texto: string): boolean {
   if (texto.length <= MAXIMO_DE_CARACTERES_COMPARADOS) return false;
