@@ -200,7 +200,7 @@ describe("medir as etapas (a consulta que a central roda)", () => {
     await tresTipos();
     await gerarVersoes(clienteId, pedido());
     const linhas = await db().select().from(geracoesIA).where(eq(geracoesIA.clienteId, clienteId));
-    for (const tarefa of ["filtrarEvidenciaPorMarca", "roteiro", "notaDaVersao"]) {
+    for (const tarefa of ["filtrarEvidenciaPorMarca", "roteiro", "verificarTexto", "notaDaVersao"]) {
       const da = linhas.filter((l) => l.tarefa === tarefa);
       expect(da.length, tarefa).toBeGreaterThan(0);
       expect(da.every((l) => l.duracaoMs !== null), tarefa).toBe(true);
