@@ -1,0 +1,131 @@
+/* A Biblioteca (desenho aprovado, tela 2): título e botão, aviso do que espera a pessoa, filtros e a grade de vídeos. */
+.biblioteca {
+  display: grid;
+  align-content: start;
+  gap: var(--espaco-5);
+  min-width: 0;
+}
+
+.topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--espaco-3);
+  min-height: var(--altura-toque);
+}
+
+.titulo {
+  margin: 0;
+  font-size: var(--tamanho-titulo-sm);
+  line-height: 1.15;
+  letter-spacing: var(--espacamento-titulo);
+}
+
+.avisoVer {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--espaco-3);
+  width: 100%;
+  min-height: 4.25rem;
+  padding: var(--espaco-3) var(--espaco-4);
+  border: 0;
+  border-radius: var(--raio-md);
+  background: var(--cor-selecao-suave);
+  box-shadow: inset 0 0 0 var(--largura-borda) var(--cor-selecao-borda);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition: transform var(--duracao-soltar) var(--curva-mola);
+}
+
+.avisoVer:active {
+  transform: scale(var(--escala-toque-grande));
+  transition-duration: var(--duracao-toque);
+}
+
+.avisoVer > svg:first-child {
+  color: var(--cor-destaque);
+}
+
+.avisoVer > svg:last-child {
+  color: var(--cor-texto-dica);
+}
+
+.avisoVer strong {
+  display: block;
+  color: var(--cor-titulo);
+  font-weight: var(--peso-semibold);
+}
+
+.avisoVer span span {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--tamanho-rodape);
+  color: var(--cor-texto-suave);
+}
+
+.grade {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--espaco-5) var(--espaco-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (min-width: 640px) {
+  .grade {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--espaco-6) var(--espaco-4);
+  }
+}
+
+@media (min-width: 1024px) {
+  .grade {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.cartao {
+  display: grid;
+  align-content: start;
+  gap: var(--espaco-2);
+  width: 100%;
+  min-width: 0;
+  border-radius: var(--raio-md);
+  color: inherit;
+  text-align: left;
+  text-decoration: none;
+  transition: transform var(--duracao-soltar) var(--curva-mola);
+}
+
+.cartao:active {
+  transform: scale(var(--escala-toque-grande));
+  transition-duration: var(--duracao-toque);
+}
+
+.nome {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: var(--tamanho-secundario);
+  font-weight: var(--peso-semibold);
+  line-height: 1.25;
+  color: var(--cor-titulo);
+}
+
+.situacao {
+  font-size: var(--tamanho-rodape);
+  line-height: 1.3;
+  color: var(--cor-texto-suave);
+}
+
+.cartaoCarregando {
+  display: grid;
+  align-content: start;
+  gap: var(--espaco-2);
+}

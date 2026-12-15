@@ -1,0 +1,19 @@
+/*
+ * As quatro cores de um vídeo sem imagem (a capa, e o trecho da tira de cortes). O desenho tinha quatro tokens novos para isto (`--capa-a` a `--capa-d`);
+ * aqui saem dos tokens que já existem, com `color-mix`, para não mexer em `tokens.css`. Num vídeo de verdade o fundo é o quadro do próprio vídeo.
+ */
+.cor1 {
+  --cor-capa: linear-gradient(160deg, color-mix(in srgb, var(--luz-b) 26%, var(--cor-video)) 0%, color-mix(in srgb, var(--luz-b) 9%, var(--cor-video)) 55%, var(--cor-video) 100%);
+}
+
+.cor2 {
+  --cor-capa: linear-gradient(200deg, color-mix(in srgb, var(--cor-video-texto) 30%, var(--cor-video)) 0%, color-mix(in srgb, var(--cor-video-texto) 11%, var(--cor-video)) 55%, var(--cor-video) 100%);
+}
+
+.cor3 {
+  --cor-capa: linear-gradient(150deg, color-mix(in srgb, var(--luz-a) 20%, var(--cor-video)) 0%, color-mix(in srgb, var(--luz-a) 8%, var(--cor-video)) 50%, var(--cor-video) 100%);
+}
+
+.cor4 {
+  --cor-capa: linear-gradient(190deg, color-mix(in srgb, var(--luz-b) 14%, color-mix(in srgb, var(--cor-video-texto) 14%, var(--cor-video))) 0%, color-mix(in srgb, var(--cor-video-texto) 8%, var(--cor-video)) 55%, var(--cor-video) 100%);
+}
