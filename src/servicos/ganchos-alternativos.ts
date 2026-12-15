@@ -21,6 +21,7 @@ import { conferirSaida, gerarComVerificacao, palavrasDeConteudo, type Parametros
 import { acharResultadoOuMedoEmSaude, temNumeroNoTexto, verificarConformidadeDoLongo } from "@/ia/verificar-copy-roteiro";
 import { logger } from "@/lib/log";
 import { reservarEnvioPorTrava } from "@/lib/reserva-de-envio";
+import { frasesUsadasDaMarca } from "@/servicos/frases-usadas";
 
 import { formatarPerfilCompilado, perfilDaMarca, perfilDoCliente } from "./briefing";
 import { clientePorId } from "./clientes";
@@ -334,6 +335,14 @@ async function pedirSemTrava(clienteId: number, roteiroId: number, agora: Date):
   const corpo: ConteudoRoteiro = roteiro.conteudo;
   const fontes = `${montarFontesDosFatos({ perfilCompilado, camadaExclusiva, tema: roteiro.tema, objetivoDoVideo: roteiro.objetivoDoVideo })}\nO roteiro (o que o vídeo diz): ${corpo.gancho} ${corpo.corpo} ${corpo.fechamento} ${corpo.chamadaFinal}`;
   const detalhes = [perfilCompilado, camadaExclusiva, corpo.corpo, corpo.fechamento, corpo.chamadaFinal].join("\n");
+  // R12: as frases dela que já saíram nesta semana (a deste roteiro inclusive); o que a pessoa escreveu não conta.
+  const frasesJaUsadas = await frasesUsadasDaMarca(clienteId, perfil.fatos.frasesDaFala, [
+    roteiro.origem === "livre" ? roteiro.tema : undefined,
+    roteiro.objetivoDoVideo,
+    roteiro.momento?.onde,
+    roteiro.momento?.oQueEstaAcontecendo,
+    roteiro.momento?.oQueDaParaMostrar,
+  ]);
   const contexto: Contexto = { ganchoAtual: corpo.gancho, tipoAtual: roteiro.tipoAbertura ?? null, fontes, ramoSaude, detalhes, jaDito: `${roteiro.tema}\n${corpo.gancho}` };
 
   const parametros: ParametrosGeracaoVerificada<ganchosIA.SaidaGanchosAlternativos> = {
@@ -352,6 +361,7 @@ async function pedirSemTrava(clienteId: number, roteiroId: number, agora: Date):
       corpo: corpo.corpo,
       fechamento: corpo.fechamento,
       chamadaFinal: corpo.chamadaFinal,
+      frasesJaUsadas,
     }),
     fontesDosFatos: fontes,
     // 1.12.0: o roteiro (texto da IA) que vai junto nas `fontes` não conta como fonte da marca.
@@ -363,6 +373,8 @@ async function pedirSemTrava(clienteId: number, roteiroId: number, agora: Date):
     exigeEvidencia: false,
     evidenciasFornecidas: [],
     generoTexto: "roteiro",
+    semCitacaoDeComentarios: true,
+    frasesSemRepetir: frasesJaUsadas,
     maxTokens: 1500,
     extrairEvidencias: () => [],
     extrairCampos: (d) => Object.fromEntries(d.ganchos.map((g, i) => [`gancho ${i + 1}`, g.texto])),
