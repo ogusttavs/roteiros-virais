@@ -3,7 +3,11 @@ import type { AvaliacaoResposta } from "@/db/schema";
 import styles from "./AnaliseQuatroPartes.module.css";
 import { faixaMeta } from "./notaFaixaMeta";
 
-type Rotulos = { bom: string; melhorar: string; como: string; impacto: string };
+type Parte = "bom" | "melhorar" | "como" | "impacto";
+type Rotulos = Record<Parte, string> & {
+  /** Na meta, o que sobra em "melhorar" é opcional e nunca soa como pendência. */
+  melhorarOpcional: string;
+};
 type RotulosFaixa = { naMeta: string; neutra: string; baixa: string };
 
 type Props = {
@@ -14,7 +18,7 @@ type Props = {
   rotulosFaixa: RotulosFaixa;
 };
 
-const ORDEM: (keyof Rotulos)[] = ["bom", "melhorar", "como", "impacto"];
+const ORDEM: Parte[] = ["bom", "melhorar", "como", "impacto"];
 const CLASSE_FAIXA = { naMeta: "naMeta", neutra: "neutra", baixa: "baixa" } as const;
 
 function formatarNota(valor: number): string {
@@ -31,6 +35,8 @@ function formatarNota(valor: number): string {
  */
 export function AnaliseQuatroPartes({ avaliacao, rotulos, meta, rotulosFaixa }: Props) {
   const faixa = faixaMeta(avaliacao.nota, meta);
+  // Na meta o serviço manda "como" vazio (R4): parte sem texto não ganha título.
+  const opcional = faixa === "naMeta" && !avaliacao.como.trim();
   return (
     <div className={[styles.analise, styles[CLASSE_FAIXA[faixa]]].join(" ")}>
       <div className={styles.topo}>
@@ -38,9 +44,9 @@ export function AnaliseQuatroPartes({ avaliacao, rotulos, meta, rotulosFaixa }: 
         <span className={styles.faixa}>{rotulosFaixa[faixa]}</span>
       </div>
       <dl className={styles.partes}>
-        {ORDEM.map((chave) => (
+        {ORDEM.filter((chave) => avaliacao[chave].trim()).map((chave) => (
           <div key={chave} className={styles.parte}>
-            <dt className={styles.rotulo}>{rotulos[chave]}</dt>
+            <dt className={styles.rotulo}>{chave === "melhorar" && opcional ? rotulos.melhorarOpcional : rotulos[chave]}</dt>
             <dd className={styles.texto}>{avaliacao[chave]}</dd>
           </div>
         ))}

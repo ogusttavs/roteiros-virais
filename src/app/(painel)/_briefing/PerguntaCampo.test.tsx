@@ -245,3 +245,37 @@ describe("PerguntaCampo, sugestão com dado para completar (E76 PR 1)", () => {
     expect(screen.queryByText("Complete o que está entre colchetes, ou apague o trecho, antes de avaliar.")).toBeNull();
   });
 });
+
+describe("PerguntaCampo, resposta na meta (retorno de 14/12, item 4)", () => {
+  const NA_META = { nota: 9, bom: "Conta o que faz.", melhorar: "Um caso real ajudaria.", como: "", impacto: "Ajuda o roteiro.", exemplo: "" };
+
+  function renderizar(avaliacao: typeof NA_META, variante: "wizard" | "vivo") {
+    render(
+      <PerguntaCampo
+        pergunta={PERGUNTA}
+        resposta="O que o negócio faz."
+        avaliacao={avaliacao}
+        onSalvarRascunho={vi.fn().mockResolvedValue(undefined)}
+        onAvaliar={vi.fn()}
+        onAtualizado={vi.fn()}
+        meta={8}
+        variante={variante}
+      />,
+    );
+  }
+
+  it.each(["wizard", "vivo"] as const)("%s: sem 'como' e sem sugestão, não sobra título nem bloco", (variante) => {
+    renderizar(NA_META, variante);
+    expect(screen.queryByText("Como melhorar")).toBeNull();
+    expect(screen.queryByText("Sugestão de resposta")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Usar esta sugestão" })).toBeNull();
+    expect(screen.getByText("Se quiser, dá para melhorar")).toBeTruthy();
+  });
+
+  it.each(["wizard", "vivo"] as const)("%s: se vier sugestão na meta, ela aparece como opcional", (variante) => {
+    renderizar({ ...NA_META, exemplo: "Lavo sofá em casa, sem levar o móvel." }, variante);
+    expect(screen.getByText("Se quiser, dá para responder assim")).toBeTruthy();
+    expect(screen.queryByText("Sugestão de resposta")).toBeNull();
+    expect(screen.getByRole("button", { name: "Usar esta sugestão" })).toBeTruthy();
+  });
+});
