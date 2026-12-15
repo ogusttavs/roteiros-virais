@@ -278,6 +278,8 @@ export function conteudoDoRoteiroLongo(saida: roteiroLongoIA.SaidaRoteiroLongo, 
 }
 
 export type DadosDoRoteiroLongo = {
+  /** R3: avisa quando a escrita começa a responder (as outras versões do grupo esperam por isso). */
+  aoComecarAResponder?: () => void;
   clienteId: number;
   nichoId: number;
   tipo: "negocio" | "pessoa";
@@ -342,6 +344,7 @@ export async function gerarConteudoLongo(dados: DadosDoRoteiroLongo): Promise<Co
 
   const { dados: saida, geracaoId } = await gerarComVerificacao({
     tarefa: "roteiroLongo",
+    aoComecarAResponder: dados.aoComecarAResponder,
     nivel: roteiroLongoIA.nivel,
     effort: roteiroLongoIA.esforco,
     versaoPrompt: roteiroLongoIA.versao,

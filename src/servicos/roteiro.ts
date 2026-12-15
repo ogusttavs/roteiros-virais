@@ -1060,6 +1060,8 @@ type MontarERoteiroDados = {
   versoesDoMesmoTema?: VersaoJaEscrita[];
   /** R3: a evidência e o tipo de abertura já resolvidos para as versões escritas ao mesmo tempo (`prepararGrupoDeVersoes`). */
   contextoDoGrupo?: ContextoDaVersao;
+  /** R3: avisa quando a escrita do roteiro começa a responder, para as outras versões do grupo saírem. */
+  aoComecarAResponder?: () => void;
 };
 
 /** R3: o que cada versão de um grupo recebe pronto, para as três serem escritas ao mesmo tempo sem filtrar a evidência três vezes nem repetir a abertura. */
@@ -1320,6 +1322,7 @@ async function gerarConteudo(dados: MontarERoteiroDados): Promise<{
     try {
       const longo = await gerarConteudoLongo({
         clienteId: dados.clienteId,
+        aoComecarAResponder: dados.aoComecarAResponder,
         nichoId,
         tipo: dados.cliente.tipo,
         persona: dados.cliente.persona,
@@ -1379,6 +1382,7 @@ async function gerarConteudo(dados: MontarERoteiroDados): Promise<{
 
   const { dados: saida, geracaoId, avisos } = await gerarComVerificacao({
     tarefa: "roteiro",
+    aoComecarAResponder: dados.aoComecarAResponder,
     nivel: roteiroIA.nivel,
     effort: roteiroIA.esforco,
     versaoPrompt: roteiroIA.versao,
@@ -1651,7 +1655,7 @@ export async function prepararGrupoDeVersoes(clienteId: number, params: Parametr
 export async function montarRoteiro(
   clienteId: number,
   params: ParametrosGerarRoteiro,
-  opcoes: { versoesDoMesmoTema?: VersaoJaEscrita[]; temaResolvido?: TemaResolvido; contextoDoGrupo?: ContextoDaVersao } = {},
+  opcoes: { versoesDoMesmoTema?: VersaoJaEscrita[]; temaResolvido?: TemaResolvido; contextoDoGrupo?: ContextoDaVersao; aoComecarAResponder?: () => void } = {},
 ): Promise<ValoresDoRoteiro> {
   const { versoesDoMesmoTema } = opcoes;
   const cliente = await clientePorId(clienteId);
@@ -1713,6 +1717,7 @@ export async function montarRoteiro(
     temaDoMomento: doMomento !== null,
     versoesDoMesmoTema,
     contextoDoGrupo: opcoes.contextoDoGrupo,
+    aoComecarAResponder: opcoes.aoComecarAResponder,
     temaDaPessoa: params.origem === "livre",
   });
 

@@ -3,7 +3,7 @@
  * a falha de uma não derruba as outras e o mesmo pedido em dobro grava um grupo só.
  */
 import { eq, sql } from "drizzle-orm";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/ia/cliente", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/ia/cliente")>();
@@ -19,7 +19,7 @@ import { briefings, clientes, geracoesIA, nichos, roteiros, user, versoesDoRotei
 import * as cliente from "@/ia/cliente";
 import { ErroFreioDeGasto } from "@/ia/freio";
 import * as verificador from "@/ia/verificador";
-import { gerarOutraVersao, gerarVersoes } from "@/servicos/versoes";
+import { ESPERA_PELA_PRIMEIRA_VERSAO, gerarOutraVersao, gerarVersoes } from "@/servicos/versoes";
 
 import { resetarSchema } from "../../scripts/resetar-schema";
 
@@ -113,10 +113,10 @@ async function tresTipos() {
 }
 
 describe("as três versões ao mesmo tempo", () => {
-  it("as três escritas correm juntas e o grupo sai com as ordens 1, 2 e 3", async () => {
+  it("a segunda e a terceira correm juntas, e o grupo sai com as ordens 1, 2 e 3", async () => {
     escritaComAtraso(300);
     const { versoes } = await gerarVersoes(clienteId, pedido());
-    expect(pico).toBe(3);
+    expect(pico).toBeGreaterThanOrEqual(2);
     expect(versoes.map((v) => v.ordem)).toEqual([1, 2, 3]);
   });
 
@@ -149,7 +149,7 @@ describe("as três versões ao mesmo tempo", () => {
   });
 
   it("uma que falha não para as outras, e o grupo fica sem buraco na ordem", async () => {
-    escritaComAtraso(50, [1]);
+    escritaComAtraso(50, [2]);
     const { grupo, versoes } = await gerarVersoes(clienteId, pedido());
     expect(versoes.map((v) => v.ordem)).toEqual([1, 2]);
     expect(versoes.every((v) => v.notas !== null)).toBe(true);
@@ -209,5 +209,71 @@ describe("medir as etapas (a consulta que a central roda)", () => {
       sql`select count(*) filter (where entradas->>'tentativa' = '1')::int as primeiras, count(*) filter (where entradas->>'tentativa' = '2')::int as segundas from geracoes_ia where tarefa = 'roteiro' and entradas ? 'tentativa'`,
     );
     expect(rows[0]).toEqual({ primeiras: 3, segundas: 0 });
+  });
+});
+
+/** A escrita passo a passo: quando cada versão sai, quando "começa a responder" e quando termina. */
+function cliente_de_roteiro(plano: (numero: number) => { comecaMs: number | null; terminaMs: number; falha?: boolean }) {
+  const passos: string[] = [];
+  const deVerdade = vi.mocked(cliente.gerarEstruturado).getMockImplementation()!;
+  let numero = 0;
+  const sistemas: string[] = [];
+  const espiao = vi.mocked(cliente.gerarEstruturado);
+  espiao.mockImplementation(async (params) => {
+    if (params.tarefa !== "roteiro") return deVerdade(params);
+    numero += 1;
+    const eu = numero;
+    const { comecaMs, terminaMs, falha } = plano(eu);
+    sistemas.push(params.sistemaEstavel);
+    passos.push(`sai ${eu}`);
+    const { aoComecarAResponder, ...resto } = params;
+    if (comecaMs !== null) {
+      await new Promise((r) => setTimeout(r, comecaMs));
+      passos.push(`comeca ${eu}`);
+      aoComecarAResponder?.();
+    }
+    await new Promise((r) => setTimeout(r, terminaMs - (comecaMs ?? 0)));
+    passos.push(`termina ${eu}`);
+    if (falha) throw new Error(`a escrita ${eu} falhou`);
+    return deVerdade(resto as typeof params);
+  });
+  return { passos, sistemas, desfazer: () => espiao.mockImplementation(deVerdade) };
+}
+
+describe("a segunda e a terceira esperam a primeira começar a responder (o cache do prompt)", () => {
+  const TETO = ESPERA_PELA_PRIMEIRA_VERSAO.tetoMs;
+  afterEach(() => {
+    ESPERA_PELA_PRIMEIRA_VERSAO.tetoMs = TETO;
+  });
+
+  it("saem depois do começo da primeira e antes do fim dela, com o mesmo sistema (o que o cache reaproveita)", async () => {
+    const { passos, sistemas, desfazer } = cliente_de_roteiro(() => ({ comecaMs: 100, terminaMs: 600 }));
+    await gerarVersoes(clienteId, pedido());
+    desfazer();
+    expect(passos.slice(0, 2)).toEqual(["sai 1", "comeca 1"]);
+    expect(passos.indexOf("sai 2")).toBeGreaterThan(passos.indexOf("comeca 1"));
+    expect(passos.indexOf("sai 3")).toBeLessThan(passos.indexOf("termina 1"));
+    expect(new Set(sistemas).size).toBe(1);
+  });
+
+  it("se a primeira demora a começar, as outras saem no teto", async () => {
+    ESPERA_PELA_PRIMEIRA_VERSAO.tetoMs = 150;
+    const { passos, desfazer } = cliente_de_roteiro((n) => (n === 1 ? { comecaMs: null, terminaMs: 1500 } : { comecaMs: 10, terminaMs: 50 }));
+    const inicio = Date.now();
+    await gerarVersoes(clienteId, pedido());
+    desfazer();
+    expect(passos.indexOf("sai 2")).toBeLessThan(passos.indexOf("termina 1"));
+    expect(passos.indexOf("sai 3")).toBeLessThan(passos.indexOf("termina 1"));
+    expect(Date.now() - inicio).toBeGreaterThanOrEqual(150);
+  });
+
+  it("se a primeira falha antes de começar, as outras saem na hora, sem esperar o teto", async () => {
+    const { passos, desfazer } = cliente_de_roteiro((n) => (n === 1 ? { comecaMs: null, terminaMs: 30, falha: true } : { comecaMs: 10, terminaMs: 50 }));
+    const inicio = Date.now();
+    const { versoes } = await gerarVersoes(clienteId, pedido());
+    desfazer();
+    expect(passos.indexOf("sai 2")).toBeGreaterThan(passos.indexOf("termina 1"));
+    expect(versoes.map((v) => v.ordem)).toEqual([1, 2]);
+    expect(Date.now() - inicio).toBeLessThan(5_000);
   });
 });

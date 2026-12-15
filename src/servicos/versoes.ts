@@ -307,6 +307,12 @@ async function gravarNotas(versaoId: number, notas: NotasDaVersao | null): Promi
   }
 }
 
+/**
+ * R3: a segunda e a terceira versões só saem quando a primeira começa a responder, para aproveitarem o cache do prompt que ela escreveu (uma escrita e duas leituras, no lugar de três
+ * escritas). Se ela demorar mais que o teto, ou falhar antes de começar, as outras saem do mesmo jeito. O teto é um objeto para o teste poder encurtar.
+ */
+export const ESPERA_PELA_PRIMEIRA_VERSAO = { tetoMs: 20_000 };
+
 /** Os pedidos de versões em andamento neste processo (o painel é um processo só): o mesmo pedido da mesma marca, feito em dobro, recebe o mesmo grupo em vez de pagar outro. */
 const gruposEmAndamento = new Map<string, Promise<{ grupo: string; versoes: VersaoDoGrupo[] }>>();
 
@@ -344,16 +350,32 @@ async function escreverGrupo(clienteId: number, params: ParametrosGerarRoteiro, 
     return gravacao;
   };
 
+  let soltarAsOutras = () => {};
+  const primeiraComecou = new Promise<void>((resolver) => {
+    soltarAsOutras = () => resolver();
+  });
+  let prazo: ReturnType<typeof setTimeout> | undefined;
+
   const resultados = await Promise.allSettled(
-    contextos.map(async (contextoDoGrupo) => {
+    contextos.map(async (contextoDoGrupo, indice) => {
+      if (indice > 0) await primeiraComecou;
+      else prazo = setTimeout(soltarAsOutras, ESPERA_PELA_PRIMEIRA_VERSAO.tetoMs);
       const comeco = Date.now();
-      const linha = await gravarEmFila(await montarRoteiro(clienteId, parametros.pedido, { temaResolvido: parametros.tema, contextoDoGrupo }));
+      const escrita = montarRoteiro(clienteId, parametros.pedido, {
+        temaResolvido: parametros.tema,
+        contextoDoGrupo,
+        aoComecarAResponder: indice === 0 ? soltarAsOutras : undefined,
+      });
+      // A primeira terminou (ou falhou antes de começar a responder): as outras não esperam mais.
+      if (indice === 0) void escrita.then(soltarAsOutras, soltarAsOutras);
+      const linha = await gravarEmFila(await escrita);
       const escritaMs = Date.now() - comeco;
       await gravarNotas(linha.id, await julgarVersao(clienteId, linha.valores as unknown as ValoresDoRoteiro));
       return { ordem: linha.ordem, escritaMs, notaMs: Date.now() - comeco - escritaMs };
     }),
   );
 
+  clearTimeout(prazo);
   const falhas = resultados.filter((r) => r.status === "rejected");
   if (falhas.length === resultados.length) throw falhas[0].reason;
   for (const falha of falhas) {
