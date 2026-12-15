@@ -151,14 +151,15 @@ describe("o roteiro que responde a uma pergunta do público", () => {
     expect(roteiro.perguntaDoPublico).toMatchObject({ chave: CHAVE, tipo: "duvida", texto: PERGUNTA, vezes: 14, plataformas: ["youtube"] });
 
     const { entrada, fontes } = ultimaChamada("roteiro");
-    expect(entrada).toContain("A pessoa quer responder em vídeo esta pergunta, lida nos comentários de vídeos do YouTube do setor em");
+    expect(entrada).toContain("A pessoa quer responder em vídeo esta pergunta do público do setor");
     expect(entrada).toContain(`<pergunta_do_publico>${PERGUNTA}</pergunta_do_publico>`);
-    expect(entrada).toContain("com 14 comentários.");
+    expect(entrada).not.toContain("14 comentários");
     expect(entrada).toContain(`O tema escolhido acima é a resposta dela`);
     expect(entrada).not.toContain("vozes_do_publico");
-    expect(fontes).toContain(`${PERGUNTA} (14 comentários)`);
+    expect(fontes).toContain(PERGUNTA);
+    expect(fontes).not.toContain("14 comentários");
     const dia = diaPorExtenso(new Date(roteiro.perguntaDoPublico!.lidaEm));
-    expect(entrada).toContain(`em ${dia}`);
+    expect(entrada).not.toContain(dia);
   });
 
   it("sem a chave, o roteiro é o de antes: nenhuma cópia, e o bloco geral das vozes continua", async () => {
@@ -209,7 +210,7 @@ describe("o roteiro que responde a uma pergunta do público", () => {
 
     const { entrada } = ultimaChamada("roteiro");
     expect(entrada).toContain(`<pergunta_do_publico>${PERGUNTA}</pergunta_do_publico>`);
-    expect(entrada).toContain("com 14 comentários.");
+    expect(entrada).not.toContain("14 comentários");
     expect(entrada).not.toContain("Outra pergunta que apareceu depois?");
   });
 

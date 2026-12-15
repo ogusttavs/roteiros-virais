@@ -20,6 +20,12 @@
  */
 import type { Alcance, IdiomaDoConteudo, ModoDeIdioma, Persona, QuemGrava, TipoMarca, TipoPerfilCitado } from "@/db/schema";
 
+/**
+ * T13: o teto de caracteres de UMA resposta do briefing, em todo caminho que a grava ou avalia (`servicos/briefing.ts`). É também o limite da comparação "acréscimo" do R4 (`briefing-acrescimo.ts`):
+ * um número só. Conta por `.length` (o que o navegador e o banco veem), então acima do teto o servidor recusa antes de qualquer IA e sem gravar nada.
+ */
+export const MAXIMO_DE_CARACTERES_DA_RESPOSTA = 20_000;
+
 export type PersonaOpcao = { valor: Persona; rotulo: string };
 export type QuemGravaOpcao = { valor: QuemGrava; rotulo: string };
 /**

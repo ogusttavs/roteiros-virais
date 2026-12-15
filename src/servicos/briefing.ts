@@ -17,6 +17,7 @@ import {
   type TipoMarca,
 } from "@/db/schema";
 import { gerarEstruturado } from "@/ia/cliente";
+import { FRASE_GENERICA_DO_CLIENTE } from "@/ia/erro";
 import * as avaliarRespostaIA from "@/ia/prompts/avaliarResposta";
 import * as compilarPerfilIA from "@/ia/prompts/compilarPerfil";
 import * as organizarFalaBriefingIA from "@/ia/prompts/organizarFalaBriefing";
@@ -25,9 +26,11 @@ import { gerarComVerificacao } from "@/ia/verificador";
 import { config } from "@/lib/config";
 import { logger } from "@/lib/log";
 import { modoVerComoLigado } from "@/lib/ver-como";
+import { textosBriefing } from "@/textos/briefing";
 
-import { perguntaPorId, perguntasDoBriefing } from "../config/briefing";
+import { MAXIMO_DE_CARACTERES_DA_RESPOSTA, perguntaPorId, perguntasDoBriefing } from "../config/briefing";
 
+import { contemOTextoAvaliado, registroDaAvaliacao } from "./briefing-acrescimo";
 import { calcularNotaGeral, perguntaQueMaisAjuda, blocoInicial, enunciadoParaLer } from "./briefing-regras";
 import { conferirSugestao, montarFontesDaSugestao } from "./briefing-sugestao";
 import { clientePorId } from "./clientes";
@@ -40,6 +43,32 @@ import { referenciasParaPerfil } from "./referencias";
 export { calcularNotaGeral, perguntaQueMaisAjuda, blocoInicial };
 
 export class ErroBriefing extends Error {}
+
+/** T13: a resposta (ou a transcrição bruta) passou do teto. A mensagem já é a frase de tela; nada foi gravado nem enviado à IA. */
+export class ErroRespostaGrandeDemais extends ErroBriefing {
+  constructor() {
+    super(textosBriefing.pergunta.respostaGrandeDemais);
+    this.name = "ErroRespostaGrandeDemais";
+  }
+}
+
+/**
+ * T13b (revisão de segurança da T13): o que chega de uma Server Action não é confiável pelo tipo do TypeScript. A resposta (e a transcrição bruta, quando vem) que não for texto, como um objeto com
+ * `length`, um número ou uma lista, é recusada com a frase genérica de sempre, nunca a do teto: quem manda isso não é a tela.
+ */
+export class ErroRespostaInvalida extends ErroBriefing {
+  constructor() {
+    super(FRASE_GENERICA_DO_CLIENTE);
+    this.name = "ErroRespostaInvalida";
+  }
+}
+
+/** Primeira coisa que todo caminho de resposta faz, antes de ler o banco, criar a linha ou chamar a IA: é texto, e cabe no teto. `transcricaoBruta` é opcional (ausente é `undefined`). */
+function exigirRespostaNoTeto(resposta: unknown, transcricaoBruta?: unknown): void {
+  const textos = transcricaoBruta === undefined ? [resposta] : [resposta, transcricaoBruta];
+  if (textos.some((t) => typeof t !== "string")) throw new ErroRespostaInvalida();
+  if ((textos as string[]).some((t) => t.length > MAXIMO_DE_CARACTERES_DA_RESPOSTA)) throw new ErroRespostaGrandeDemais();
+}
 
 /** Cria a linha do briefing na primeira visita; depois so le e atualiza. */
 export async function garantirBriefing(clienteId: number): Promise<Briefing> {
@@ -114,6 +143,7 @@ export async function salvarRascunho(
   tipo: TipoMarca,
   transcricaoBruta?: string,
 ): Promise<void> {
+  exigirRespostaNoTeto(resposta, transcricaoBruta);
   if (!perguntaPorId(perguntaId, tipo)) {
     throw new ErroBriefing(`pergunta desconhecida: ${perguntaId}`);
   }
@@ -132,6 +162,14 @@ export async function salvarRascunho(
     const avaliacoes = textoMudou
       ? Object.fromEntries(Object.entries(linha.avaliacoes).filter(([id]) => id !== perguntaId))
       : linha.avaliacoes;
+    // R4: a avaliação que este rascunho apaga deixa a nota de reserva, só se o texto novo apenas acrescentou ao que ela avaliou. Sem avaliação para apagar, a reserva fica como está.
+    const avaliacoesAnteriores = { ...linha.avaliacoesAnteriores };
+    const apagada = textoMudou ? linha.avaliacoes[perguntaId] : undefined;
+    if (apagada) {
+      const registro = registroDaAvaliacao(apagada.nota, linha.respostas[perguntaId] ?? "");
+      if (contemOTextoAvaliado(resposta, registro)) avaliacoesAnteriores[perguntaId] = registro;
+      else delete avaliacoesAnteriores[perguntaId];
+    }
     const notaGeral = textoMudou ? calcularNotaGeral(avaliacoes, tipo) : Number(linha.notaGeral ?? 0);
     const transcricoesBrutas =
       textoMudou && transcricaoBruta ? { ...linha.transcricoesBrutas, [perguntaId]: transcricaoBruta } : linha.transcricoesBrutas;
@@ -141,6 +179,7 @@ export async function salvarRascunho(
       .set({
         respostas,
         avaliacoes,
+        avaliacoesAnteriores,
         transcricoesBrutas,
         notaGeral: notaGeral.toFixed(2),
         atualizadoEm: new Date(),
@@ -206,6 +245,15 @@ function comSugestaoConferida(avaliacao: AvaliacaoResposta, fontes: string): Ava
 }
 
 /**
+ * R4 (retorno de 14/12/2026): resposta na meta não pede complemento. "Como melhorar" e a sugestão de resposta saem vazios ("usar esta sugestão" também é pedir complemento); o que está bom,
+ * o que pode melhorar e o impacto ficam. Vale no código, não só no prompt, e também para o que já estava gravado. A mesma avaliação volta quando nada mudou.
+ */
+function semPedidoDeComplemento(avaliacao: AvaliacaoResposta): AvaliacaoResposta {
+  if (avaliacao.nota < config.regras.notaMinimaBriefing || (!avaliacao.como && !avaliacao.exemplo)) return avaliacao;
+  return { ...avaliacao, como: "", exemplo: "" };
+}
+
+/**
  * E76 PR 1: as avaliações guardadas com a sugestão conferida contra as fontes de HOJE, para a tela (o briefing e o Começar). Uma
  * avaliação gravada antes desta conferência, ou antes de a pessoa tirar um item do site, pode trazer um dado sem fonte: a tela
  * nunca o mostra. Só lê (nada é gravado, e o "ver como" também passa por aqui) e não chama IA.
@@ -215,10 +263,13 @@ export async function avaliacoesParaMostrar(
   briefing: Pick<Briefing, "respostas" | "avaliacoes">,
   tipo: TipoMarca,
 ): Promise<Record<string, AvaliacaoResposta>> {
-  const comSugestao = Object.entries(briefing.avaliacoes).filter(([, avaliacao]) => Boolean(avaliacao?.exemplo));
-  if (comSugestao.length === 0) return briefing.avaliacoes;
-  const base = await carregarBaseDasFontes(clienteId);
   const resultado = { ...briefing.avaliacoes };
+  for (const [perguntaId, avaliacao] of Object.entries(resultado)) {
+    if (avaliacao) resultado[perguntaId] = semPedidoDeComplemento(avaliacao);
+  }
+  const comSugestao = Object.entries(resultado).filter(([, avaliacao]) => Boolean(avaliacao?.exemplo));
+  if (comSugestao.length === 0) return resultado;
+  const base = await carregarBaseDasFontes(clienteId);
   for (const [perguntaId, avaliacao] of comSugestao) {
     const fontes = fontesDaPergunta(base, perguntaId, briefing.respostas[perguntaId] ?? "", briefing.respostas, briefing.avaliacoes, tipo);
     resultado[perguntaId] = comSugestaoConferida(avaliacao, fontes.texto);
@@ -260,6 +311,7 @@ export async function avaliarResposta(
   resposta: string,
   tipo: TipoMarca,
 ): Promise<ResultadoAvaliarResposta> {
+  exigirRespostaNoTeto(resposta);
   const pergunta = perguntaPorId(perguntaId, tipo);
   if (!pergunta) {
     throw new ErroBriefing(`pergunta desconhecida: ${perguntaId}`);
@@ -342,9 +394,18 @@ export async function avaliarResposta(
 
     const aindaValida = linha.respostas[perguntaId] === respostaGuardada;
     const respostas = aindaValida ? { ...linha.respostas, [perguntaId]: resposta } : linha.respostas;
+    // R4: complemento que só acrescentou fica com a maior das duas notas (a de reserva, ou a da avaliação que ainda estava guardada); a limpeza vale pela nota final.
+    const reservas = [
+      linha.avaliacoesAnteriores[perguntaId],
+      avaliacaoGuardada && respostaGuardada !== undefined && respostaGuardada !== resposta ? registroDaAvaliacao(avaliacaoGuardada.nota, respostaGuardada) : undefined,
+    ];
+    const piso = Math.max(0, ...reservas.map((r) => (!reusada && r && contemOTextoAvaliado(resposta, r) ? r.nota : 0)));
+    const final = semPedidoDeComplemento(piso > avaliacao.nota ? { ...avaliacao, nota: piso } : avaliacao);
     const avaliacoes = aindaValida
-      ? { ...linha.avaliacoes, [perguntaId]: avaliacao }
+      ? { ...linha.avaliacoes, [perguntaId]: final }
       : linha.avaliacoes;
+    const avaliacoesAnteriores = { ...linha.avaliacoesAnteriores };
+    if (aindaValida) delete avaliacoesAnteriores[perguntaId];
 
     const notaGeral = calcularNotaGeral(avaliacoes, tipo);
     const completoAntes = linha.completo;
@@ -357,6 +418,7 @@ export async function avaliarResposta(
       .set({
         respostas,
         avaliacoes,
+        avaliacoesAnteriores,
         notaGeral: notaGeral.toFixed(2),
         completo,
         atualizadoEm: new Date(),
@@ -364,7 +426,7 @@ export async function avaliarResposta(
       .where(eq(briefings.id, briefing.id));
 
     return {
-      avaliacao: avaliacoes[perguntaId] ?? avaliacao,
+      avaliacao: avaliacoes[perguntaId] ?? final,
       respostas,
       avaliacoes,
       notaGeral,

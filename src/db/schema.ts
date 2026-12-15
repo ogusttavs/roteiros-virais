@@ -455,6 +455,9 @@ export type InscricaoPush = typeof inscricoesPush.$inferSelect;
 // Briefing vivo (escopo 4.1)
 // ---------------------------------------------------------------------------
 
+/** R4: o que sobra da avaliação que o rascunho apagou: nota e data, mais o tamanho e o hash do texto avaliado, para saber se o texto novo só acrescentou. Nunca o texto. */
+export type AvaliacaoAnterior = { nota: number; data: string; tamanho: number; impressao: string };
+
 export type AvaliacaoResposta = {
   nota: number;
   bom: string;
@@ -535,6 +538,8 @@ export const briefings = pgTable("briefings", {
   respostas: jsonb("respostas").$type<Record<string, string>>().notNull().default({}),
   /** perguntaId -> avaliacao em quatro partes */
   avaliacoes: jsonb("avaliacoes").$type<Record<string, AvaliacaoResposta>>().notNull().default({}),
+  /** R4: por pergunta, a avaliação apagada por um rascunho que só acrescentou texto; a avaliação seguinte consome. */
+  avaliacoesAnteriores: jsonb("avaliacoes_anteriores").$type<Record<string, AvaliacaoAnterior>>().notNull().default({}),
   /**
    * P2, item 3: perguntaId -> a fala tal como veio da transcrição, antes de `organizarFalaBriefing`
    * tirar as muletas de fala. Opcional, para análise e auditoria; só existe quando a resposta veio

@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleCheck, Clock, Mic, Pencil } from "lucide-react";
+import { CircleCheck, Clock, Mic, Pencil, Save } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -147,8 +147,9 @@ export function ComecarWizard({
    * PROXIMO.md). So depois de o servidor confirmar, para nunca mostrar como salvo o que nao foi.
    */
   const salvarRascunho = useCallback(async (perguntaId: string, texto: string, transcricaoBruta?: string) => {
-    await salvarRascunhoAction(perguntaId, texto, transcricaoBruta);
-    setRespostas((atual) => (atual[perguntaId] === texto ? atual : { ...atual, [perguntaId]: texto }));
+    const resultado = await salvarRascunhoAction(perguntaId, texto, transcricaoBruta);
+    if (resultado.ok) setRespostas((atual) => (atual[perguntaId] === texto ? atual : { ...atual, [perguntaId]: texto }));
+    return resultado;
   }, []);
 
   /**
@@ -329,6 +330,10 @@ export function ComecarWizard({
                 <span>{textosBriefing.tresJeitos}</span>
               </p>
             ) : null}
+            <p className={styles.salvaSozinho}>
+              <Save aria-hidden="true" size={18} />
+              <span>{textosBriefing.salvaSozinho}</span>
+            </p>
             <Progresso
               rotulo={textosBriefing.progresso.respondidas(Object.keys(avaliacoes).length, perguntasDoBriefing(tipo).length)}
               atual={Object.keys(avaliacoes).length}

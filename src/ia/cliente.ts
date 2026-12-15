@@ -43,7 +43,21 @@ export type ParametrosGeracao<T> = {
    * do dia. Sem ela (tarefa do setor ou do sistema), não há freio. Quem registra a geração com `clienteId` passa o mesmo aqui.
    */
   clienteId?: number;
+  /**
+   * R3: avisa quando a resposta começa a chegar (`message_start`), que é quando o cache do sistema já existe para a próxima chamada igual. Pode ser chamado mais de uma vez (segunda
+   * tentativa); quem não pede não muda nada. Sem transmissão (saída curta), avisa quando a resposta chega.
+   */
+  aoComecarAResponder?: () => void;
 };
+
+/** O aviso nunca derruba a chamada que já está paga. */
+function avisarComeco(params: { aoComecarAResponder?: () => void }): void {
+  try {
+    params.aoComecarAResponder?.();
+  } catch {
+    // quem escuta trata o próprio erro
+  }
+}
 
 export async function gerarEstruturado<T>(
   params: ParametrosGeracao<T>,
@@ -51,7 +65,10 @@ export async function gerarEstruturado<T>(
   // O freio vale também no simulador (custo zero, então só freia quando o teste grava gasto de propósito): é assim que o teste prova o caminho inteiro.
   return comFreioDeGasto(params.clienteId, params.tarefa, async () => {
     try {
-      if (config.ia.provedor === "mock") return await gerarMock(params);
+      if (config.ia.provedor === "mock") {
+        avisarComeco(params);
+        return await gerarMock(params);
+      }
       return await gerarReal(params);
     } catch (erro) {
       // A causa conhecida (crédito, sobrecarga, chave) fica anotada para o Início do admin; a anotação nunca muda o erro que sobe.
@@ -102,10 +119,18 @@ async function gerarReal<T>(params: ParametrosGeracao<T>): Promise<ResultadoGera
 
   let mensagem: Anthropic.Message & { parsed_output?: T | null };
   try {
-    mensagem =
-      maxTokens > LIMITE_STREAMING
-        ? await anthropic().messages.stream(corpo).finalMessage()
-        : await anthropic().messages.parse(corpo);
+    if (maxTokens > LIMITE_STREAMING) {
+      const transmissao = anthropic().messages.stream(corpo);
+      if (params.aoComecarAResponder) {
+        transmissao.on("streamEvent", (evento) => {
+          if (evento.type === "message_start") avisarComeco(params);
+        });
+      }
+      mensagem = await transmissao.finalMessage();
+    } else {
+      mensagem = await anthropic().messages.parse(corpo);
+      avisarComeco(params);
+    }
   } catch (erro) {
     throw traduzirErro(erro, params.tarefa);
   }

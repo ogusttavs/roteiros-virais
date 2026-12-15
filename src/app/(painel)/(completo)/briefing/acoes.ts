@@ -4,10 +4,11 @@ import { revalidatePath } from "next/cache";
 
 import { temColchete } from "@/carrossel/colchetes";
 import { exigirAssinaturaValida } from "@/lib/portao-cobranca";
+import type { ResultadoAcao } from "@/lib/resultado-acao";
 import { comoResultadoDaIA } from "@/lib/resultado-da-ia";
 import { exigirForaDoVerComo } from "@/lib/ver-como";
 import { desativarRegra, reativarRegra } from "@/servicos/aprendizado";
-import { avaliarResposta, salvarRascunho } from "@/servicos/briefing";
+import { avaliarResposta, ErroRespostaGrandeDemais, salvarRascunho } from "@/servicos/briefing";
 import { clienteDaSessaoAtual, clientePorId } from "@/servicos/clientes";
 import { confirmarItem, corrigirItem, desfazerTirarItem, tirarItem } from "@/servicos/contexto-marca";
 import {
@@ -30,11 +31,18 @@ import { textosBriefing } from "@/textos/briefing";
  * sessao, nunca de um parametro; mesma defesa de /comecar/acoes.ts.
  */
 
-export async function salvarRascunhoAction(perguntaId: string, resposta: string, transcricaoBruta?: string) {
+export async function salvarRascunhoAction(perguntaId: string, resposta: string, transcricaoBruta?: string): Promise<ResultadoAcao<void>> {
   await exigirForaDoVerComo();
   await exigirAssinaturaValida();
   const cliente = await clienteDaSessaoAtual();
-  await salvarRascunho(cliente.id, perguntaId, resposta, cliente.tipo, transcricaoBruta);
+  // T14: a resposta acima do teto volta como frase de tela (a exceção viraria o texto genérico do Next em produção e acenderia o aviso de rede); nada foi gravado.
+  try {
+    await salvarRascunho(cliente.id, perguntaId, resposta, cliente.tipo, transcricaoBruta);
+    return { ok: true, dado: undefined };
+  } catch (erro) {
+    if (erro instanceof ErroRespostaGrandeDemais) return { ok: false, erro: erro.message };
+    throw erro;
+  }
 }
 
 export async function avaliarRespostaAction(perguntaId: string, resposta: string) {
@@ -43,7 +51,13 @@ export async function avaliarRespostaAction(perguntaId: string, resposta: string
   // E76 PR 1: a resposta com um trecho entre colchetes (a sugestão aceita sem completar) não vai para avaliação; a tela já não deixa.
   if (temColchete(resposta)) return { ok: false as const, erro: textosBriefing.pergunta.completeOsColchetes };
   const cliente = await clienteDaSessaoAtual();
-  return comoResultadoDaIA(() => avaliarResposta(cliente.id, perguntaId, resposta, cliente.tipo));
+  // T13: a resposta acima do teto volta como frase de tela (a exceção viraria o texto genérico do Next em produção); nada foi gravado nem enviado à IA.
+  try {
+    return await comoResultadoDaIA(() => avaliarResposta(cliente.id, perguntaId, resposta, cliente.tipo));
+  } catch (erro) {
+    if (erro instanceof ErroRespostaGrandeDemais) return { ok: false as const, erro: erro.message };
+    throw erro;
+  }
 }
 
 /** "O que a gente aprendeu com você" (E27 parte 2, item 4): "Não é bem assim" e "Desfazer". */

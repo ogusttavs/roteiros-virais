@@ -4,10 +4,10 @@ import { CircleAlert, Copy, Mic, Square } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { temColchete } from "@/carrossel/colchetes";
-import type { PerguntaBriefing } from "@/config/briefing";
+import { MAXIMO_DE_CARACTERES_DA_RESPOSTA, type PerguntaBriefing } from "@/config/briefing";
 import type { AvaliacaoResposta } from "@/db/schema";
 import { ehFalhaDeRede } from "@/lib/offline";
-import { dadoOuErro, type ResultadoAcao } from "@/lib/resultado-acao";
+import { dadoOuErro, ErroDeAcao, type ResultadoAcao } from "@/lib/resultado-acao";
 import { montarTextoParaIA, textosBriefing } from "@/textos/briefing";
 import { textosComuns } from "@/textos/comuns";
 import { AnaliseQuatroPartes } from "@/ui/componentes/AnaliseQuatroPartes";
@@ -26,6 +26,7 @@ import { useTrocaMarcaOpcional } from "../_casca/TrocaMarcaContext";
 import { organizarFalaBriefingAction } from "./acoes";
 import { BlocoPerfisCitados } from "./BlocoPerfisCitados";
 import styles from "./PerguntaCampo.module.css";
+import { estadoDoTamanho } from "./tamanho-da-resposta";
 
 export type ResultadoAcaoBriefing = {
   avaliacao: AvaliacaoResposta;
@@ -42,7 +43,7 @@ type Props = {
    * Precisa ter identidade estavel (a action do servidor, ou um useCallback): o salvamento depende
    * dela. `transcricaoBruta` (P2, item 3): só quando a resposta veio pelo microfone.
    */
-  onSalvarRascunho: (perguntaId: string, resposta: string, transcricaoBruta?: string) => Promise<void>;
+  onSalvarRascunho: (perguntaId: string, resposta: string, transcricaoBruta?: string) => Promise<ResultadoAcao<void>>;
   /** `ok: false` só quando a IA está trancada pela chave ou pelo crédito (`comoResultadoDaIA`): a frase vem pronta do servidor. */
   onAvaliar: (perguntaId: string, resposta: string) => Promise<ResultadoAcao<ResultadoAcaoBriefing>>;
   onAtualizado: (perguntaId: string, resposta: string, resultado: ResultadoAcaoBriefing) => void;
@@ -209,6 +210,8 @@ export function PerguntaCampo({
   const [erro, setErro] = useState<ErroDeAvaliacao | null>(null);
   const [rascunhoSalvo, setRascunhoSalvo] = useState(true);
   const [rascunhoComErro, setRascunhoComErro] = useState(false);
+  /** T14: a frase que o servidor mandou ao recusar o rascunho (o teto). Não é falha de rede nem texto perdido por acidente: nada de "sem conexão" nem de "só nesta tela". */
+  const [recusaDoRascunho, setRecusaDoRascunho] = useState<string | null>(null);
   /**
    * P1, item 8: guarda o texto de antes de "Usar esta sugestão" ou de "Responder falando", para o
    * "desfazer" do toast. `tipo` escolhe o texto do toast (a sugestão e a fala usam frases diferentes).
@@ -255,17 +258,26 @@ export function PerguntaCampo({
       return true;
     }
     try {
-      await onSalvarRascunho(pergunta.id, valor, transcricaoBruta);
+      dadoOuErro(await onSalvarRascunho(pergunta.id, valor, transcricaoBruta));
       salvoRef.current = valor;
       if (textoRef.current === valor) {
         setRascunhoSalvo(true);
         setRascunhoComErro(false);
+        setRecusaDoRascunho(null);
         // So limpa depois do sucesso, e so se nada mudou de novo enquanto salvava.
         if (transcricaoBrutaPendenteRef.current === transcricaoBruta) transcricaoBrutaPendenteRef.current = undefined;
       }
       avisarRedeOk();
       return true;
     } catch (falha) {
+      if (falha instanceof ErroDeAcao) {
+        // Recusa do servidor com frase pronta (o teto): fica só a frase, sem faixa de rede e sem o aviso de rascunho só local.
+        if (textoRef.current === valor) {
+          setRecusaDoRascunho(falha.message);
+          setRascunhoComErro(false);
+        }
+        return false;
+      }
       // Acende a faixa "Sem conexao" se foi a rede; o indicador ja diz que o texto so esta nesta tela.
       tratarFalha(falha, t.rascunhoComErro);
       if (textoRef.current === valor) setRascunhoComErro(true);
@@ -317,6 +329,7 @@ export function PerguntaCampo({
     setTexto(valor);
     setRascunhoSalvo(false);
     setRascunhoComErro(false);
+    setRecusaDoRascunho(null);
     setErro(null);
     setCopiado(false);
     if (timerRef.current) clearTimeout(timerRef.current);
@@ -453,6 +466,22 @@ export function PerguntaCampo({
     </p>
   ) : null;
 
+  const tamanho = estadoDoTamanho(texto.length);
+  /** T14: o aviso fica sempre no mesmo lugar, com texto e ícone (não só cor). Região de status com texto fixo: a leitura de tela anuncia ao entrar e ao mudar de faixa, não a cada tecla. */
+  const avisoDeTamanho =
+    tamanho === "longe" ? null : (
+      <p className={tamanho === "passou" ? styles.erroInline : styles.avisoDeTamanho} role="status" data-testid="aviso-de-tamanho">
+        <CircleAlert size={16} strokeWidth={1.5} aria-hidden="true" />
+        {tamanho === "passou" ? t.passouDoTeto(MAXIMO_DE_CARACTERES_DA_RESPOSTA) : t.pertoDoTeto(MAXIMO_DE_CARACTERES_DA_RESPOSTA)}
+      </p>
+    );
+  const avisoDaRecusa = recusaDoRascunho ? (
+    <p className={styles.erroInline} role="alert">
+      <CircleAlert size={16} strokeWidth={1.5} aria-hidden="true" />
+      {recusaDoRascunho}
+    </p>
+  ) : null;
+
   const indicadorRascunho = (
     <span className={rascunhoComErro ? styles.rascunhoComErro : styles.indicadorSalvo}>
       {rascunhoComErro ? t.rascunhoComErro : rascunhoSalvo ? t.rascunhoSalvo : t.rascunhoAindaNao}
@@ -469,9 +498,11 @@ export function PerguntaCampo({
 
   /** Variavel local para o closure de `onUsar` abaixo nao perder o estreitamento de tipo do optional. */
   const exemploDaAvaliacao = avaliacao?.exemplo;
-  const sugestaoDaAnalise = exemploDaAvaliacao
+  /** R4: resposta na meta não tem pendência; uma sugestão que venha mesmo assim é opcional. */
+  const sugestaoOpcional = avaliacao !== null && avaliacao.nota >= meta && !avaliacao.como.trim();
+  const sugestaoDaAnalise = exemploDaAvaliacao?.trim()
     ? {
-        rotulo: t.rotuloSugestao,
+        rotulo: sugestaoOpcional ? t.rotuloSugestaoOpcional : t.rotuloSugestao,
         botaoUsar: t.usarEstaSugestao,
         onUsar: () => usarSugestaoEAbrirEdicao(exemploDaAvaliacao),
       }
@@ -508,6 +539,8 @@ export function PerguntaCampo({
           />
         </CampoComMicrofone>
         <div className={styles.rodapeAberto}>{indicadorRascunho}</div>
+        {avisoDeTamanho}
+        {avisoDaRecusa}
         {textoMudouDesdeAUltimaAvaliacao ? (
           <div className={styles.notaAntiga}>
             <Nota valor={avaliacao.nota} tamanho="lista" meta={meta} />
@@ -634,6 +667,8 @@ export function PerguntaCampo({
         {indicadorRascunho}
         <span className={styles.contador}>{t.contador(texto.length)}</span>
       </div>
+      {avisoDeTamanho}
+      {avisoDaRecusa}
       {avaliando ? (
         <Progresso mensagem={t.avaliando} />
       ) : erro ? (

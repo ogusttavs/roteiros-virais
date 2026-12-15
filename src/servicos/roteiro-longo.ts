@@ -278,6 +278,8 @@ export function conteudoDoRoteiroLongo(saida: roteiroLongoIA.SaidaRoteiroLongo, 
 }
 
 export type DadosDoRoteiroLongo = {
+  /** R3: avisa quando a escrita começa a responder (as outras versões do grupo esperam por isso). */
+  aoComecarAResponder?: () => void;
   clienteId: number;
   nichoId: number;
   tipo: "negocio" | "pessoa";
@@ -302,6 +304,8 @@ export type DadosDoRoteiroLongo = {
   fontesDosFatos: string;
   /** 1.12.0: só o que a pessoa escreveu ou confirmou (`montarFontesDaMarca`); é o único texto que pode desfazer a reprovação por paráfrase. */
   fontesDaMarca?: string;
+  /** T12b: o nome da marca e o que ela vende, as únicas palavras próprias que a conferência de paráfrase não conta como elemento novo. */
+  nomesDaMarca?: string[];
   roteirosRecentes: { tema: string; objetivo: Objetivo; status: string; gancho: string }[];
   ganchosUltimos5: string[];
   anguloParaEvitar?: { gancho: string; motivos: string[]; motivoTexto?: string };
@@ -311,7 +315,8 @@ export type DadosDoRoteiroLongo = {
   noticiasDoAssunto?: NoticiaDoAssuntoNaEntrada[];
   temaDoMomento?: boolean;
   vozesDoPublico?: VozNumerada[];
-  lidasEm?: string;
+  /** R12: frases dela que já saíram nos roteiros desta semana. */
+  frasesJaUsadas?: string[];
   perguntaPresa?: PerguntaPresaNaEntrada;
   agora?: Date;
 };
@@ -342,6 +347,7 @@ export async function gerarConteudoLongo(dados: DadosDoRoteiroLongo): Promise<Co
 
   const { dados: saida, geracaoId } = await gerarComVerificacao({
     tarefa: "roteiroLongo",
+    aoComecarAResponder: dados.aoComecarAResponder,
     nivel: roteiroLongoIA.nivel,
     effort: roteiroLongoIA.esforco,
     versaoPrompt: roteiroLongoIA.versao,
@@ -383,12 +389,15 @@ export async function gerarConteudoLongo(dados: DadosDoRoteiroLongo): Promise<Co
       noticiasDoAssunto: dados.noticiasDoAssunto,
       temaDoMomento: dados.temaDoMomento,
       vozesDoPublico: dados.vozesDoPublico,
-      lidasEm: dados.lidasEm,
+      frasesJaUsadas: dados.frasesJaUsadas,
       perguntaPresa: dados.perguntaPresa,
       proibicoesComoAviso: dados.temaDaPessoa ? dados.proibicoes : undefined,
     }),
     fontesDosFatos: dados.fontesDosFatos,
     fontesDaMarca: dados.fontesDaMarca,
+    nomesDaMarca: dados.nomesDaMarca,
+    semCitacaoDeComentarios: true,
+    frasesSemRepetir: dados.frasesJaUsadas,
     // E76 PR 3: com outro idioma, o lembrete diz a mistura e a acentuação vale só para o que ficar em português.
     lembreteFinal: lembreteDoIdioma(dados.estrategiaIdioma, roteiroLongoIA.LEMBRETE_ACENTUACAO),
     variosIdiomas: estrategiaTemOutroIdioma(dados.estrategiaIdioma),
