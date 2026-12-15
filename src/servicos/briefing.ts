@@ -28,6 +28,7 @@ import { modoVerComoLigado } from "@/lib/ver-como";
 
 import { perguntaPorId, perguntasDoBriefing } from "../config/briefing";
 
+import { contemOTextoAvaliado, registroDaAvaliacao } from "./briefing-acrescimo";
 import { calcularNotaGeral, perguntaQueMaisAjuda, blocoInicial, enunciadoParaLer } from "./briefing-regras";
 import { conferirSugestao, montarFontesDaSugestao } from "./briefing-sugestao";
 import { clientePorId } from "./clientes";
@@ -132,6 +133,14 @@ export async function salvarRascunho(
     const avaliacoes = textoMudou
       ? Object.fromEntries(Object.entries(linha.avaliacoes).filter(([id]) => id !== perguntaId))
       : linha.avaliacoes;
+    // R4: a avaliação que este rascunho apaga deixa a nota de reserva, só se o texto novo apenas acrescentou ao que ela avaliou. Sem avaliação para apagar, a reserva fica como está.
+    const avaliacoesAnteriores = { ...linha.avaliacoesAnteriores };
+    const apagada = textoMudou ? linha.avaliacoes[perguntaId] : undefined;
+    if (apagada) {
+      const registro = registroDaAvaliacao(apagada.nota, linha.respostas[perguntaId] ?? "");
+      if (contemOTextoAvaliado(resposta, registro)) avaliacoesAnteriores[perguntaId] = registro;
+      else delete avaliacoesAnteriores[perguntaId];
+    }
     const notaGeral = textoMudou ? calcularNotaGeral(avaliacoes, tipo) : Number(linha.notaGeral ?? 0);
     const transcricoesBrutas =
       textoMudou && transcricaoBruta ? { ...linha.transcricoesBrutas, [perguntaId]: transcricaoBruta } : linha.transcricoesBrutas;
@@ -141,6 +150,7 @@ export async function salvarRascunho(
       .set({
         respostas,
         avaliacoes,
+        avaliacoesAnteriores,
         transcricoesBrutas,
         notaGeral: notaGeral.toFixed(2),
         atualizadoEm: new Date(),
@@ -206,6 +216,15 @@ function comSugestaoConferida(avaliacao: AvaliacaoResposta, fontes: string): Ava
 }
 
 /**
+ * R4 (retorno de 14/12/2026): resposta na meta não pede complemento. "Como melhorar" e a sugestão de resposta saem vazios ("usar esta sugestão" também é pedir complemento); o que está bom,
+ * o que pode melhorar e o impacto ficam. Vale no código, não só no prompt, e também para o que já estava gravado. A mesma avaliação volta quando nada mudou.
+ */
+function semPedidoDeComplemento(avaliacao: AvaliacaoResposta): AvaliacaoResposta {
+  if (avaliacao.nota < config.regras.notaMinimaBriefing || (!avaliacao.como && !avaliacao.exemplo)) return avaliacao;
+  return { ...avaliacao, como: "", exemplo: "" };
+}
+
+/**
  * E76 PR 1: as avaliações guardadas com a sugestão conferida contra as fontes de HOJE, para a tela (o briefing e o Começar). Uma
  * avaliação gravada antes desta conferência, ou antes de a pessoa tirar um item do site, pode trazer um dado sem fonte: a tela
  * nunca o mostra. Só lê (nada é gravado, e o "ver como" também passa por aqui) e não chama IA.
@@ -215,10 +234,13 @@ export async function avaliacoesParaMostrar(
   briefing: Pick<Briefing, "respostas" | "avaliacoes">,
   tipo: TipoMarca,
 ): Promise<Record<string, AvaliacaoResposta>> {
-  const comSugestao = Object.entries(briefing.avaliacoes).filter(([, avaliacao]) => Boolean(avaliacao?.exemplo));
-  if (comSugestao.length === 0) return briefing.avaliacoes;
-  const base = await carregarBaseDasFontes(clienteId);
   const resultado = { ...briefing.avaliacoes };
+  for (const [perguntaId, avaliacao] of Object.entries(resultado)) {
+    if (avaliacao) resultado[perguntaId] = semPedidoDeComplemento(avaliacao);
+  }
+  const comSugestao = Object.entries(resultado).filter(([, avaliacao]) => Boolean(avaliacao?.exemplo));
+  if (comSugestao.length === 0) return resultado;
+  const base = await carregarBaseDasFontes(clienteId);
   for (const [perguntaId, avaliacao] of comSugestao) {
     const fontes = fontesDaPergunta(base, perguntaId, briefing.respostas[perguntaId] ?? "", briefing.respostas, briefing.avaliacoes, tipo);
     resultado[perguntaId] = comSugestaoConferida(avaliacao, fontes.texto);
@@ -283,7 +305,7 @@ export async function avaliarResposta(
 
   if (avaliacaoGuardada && respostaGuardada === resposta) {
     // Uma avaliação gravada antes da conferência por código também passa por ela (sem IA), e é gravada assim.
-    avaliacao = comSugestaoConferida(avaliacaoGuardada, fontes.texto);
+    avaliacao = semPedidoDeComplemento(comSugestaoConferida(avaliacaoGuardada, fontes.texto));
     reusada = true;
   } else {
     ({ dados: avaliacao } = await gerarComVerificacao({
@@ -342,9 +364,18 @@ export async function avaliarResposta(
 
     const aindaValida = linha.respostas[perguntaId] === respostaGuardada;
     const respostas = aindaValida ? { ...linha.respostas, [perguntaId]: resposta } : linha.respostas;
+    // R4: complemento que só acrescentou fica com a maior das duas notas (a de reserva, ou a da avaliação que ainda estava guardada); a limpeza vale pela nota final.
+    const reservas = [
+      linha.avaliacoesAnteriores[perguntaId],
+      avaliacaoGuardada && respostaGuardada !== undefined && respostaGuardada !== resposta ? registroDaAvaliacao(avaliacaoGuardada.nota, respostaGuardada) : undefined,
+    ];
+    const piso = Math.max(0, ...reservas.map((r) => (!reusada && r && contemOTextoAvaliado(resposta, r) ? r.nota : 0)));
+    const final = semPedidoDeComplemento(piso > avaliacao.nota ? { ...avaliacao, nota: piso } : avaliacao);
     const avaliacoes = aindaValida
-      ? { ...linha.avaliacoes, [perguntaId]: avaliacao }
+      ? { ...linha.avaliacoes, [perguntaId]: final }
       : linha.avaliacoes;
+    const avaliacoesAnteriores = { ...linha.avaliacoesAnteriores };
+    if (aindaValida) delete avaliacoesAnteriores[perguntaId];
 
     const notaGeral = calcularNotaGeral(avaliacoes, tipo);
     const completoAntes = linha.completo;
@@ -357,6 +388,7 @@ export async function avaliarResposta(
       .set({
         respostas,
         avaliacoes,
+        avaliacoesAnteriores,
         notaGeral: notaGeral.toFixed(2),
         completo,
         atualizadoEm: new Date(),
@@ -364,7 +396,7 @@ export async function avaliarResposta(
       .where(eq(briefings.id, briefing.id));
 
     return {
-      avaliacao: avaliacoes[perguntaId] ?? avaliacao,
+      avaliacao: avaliacoes[perguntaId] ?? final,
       respostas,
       avaliacoes,
       notaGeral,

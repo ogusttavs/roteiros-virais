@@ -94,7 +94,7 @@ describe("1.8.0, a restrição declarada vale tanto quanto o dado", () => {
   const sistema = montarSistemaEstavel().replace(/\s+/g, " ");
 
   it("a versão sobe a partir da 1.7.0 dos fatos travados", () => {
-    expect(versao).toBe("1.8.0");
+    expect(versao).toBe("1.9.0");
   });
 
   it("a restrição com o porquê cumpre Concreto e Específico e pontua tanto quanto um número", () => {
@@ -119,5 +119,19 @@ describe("1.8.0, a restrição declarada vale tanto quanto o dado", () => {
   it("o exemplo mantém a restrição em vez de trocar por um número (coerente com os fatos travados)", () => {
     expect(sistema).toContain("o exemplo mantém a restrição em vez de trocar por um número");
     expect(sistema).toContain("Fatos travados no exemplo");
+  });
+});
+
+describe("a análise fica na pergunta dela (R4)", () => {
+  it("a entrada da pergunta 8 marca as outras respostas só como fonte de fato, e o sistema proíbe comentar o assunto delas", () => {
+    const entrada = montarEntrada({
+      pergunta: "Onde você posta hoje, com que frequência, e o que já aconteceu de bom ou de ruim quando postou?",
+      oQueAIAProcura: "Rede, ritmo real e um episódio.",
+      resposta: "Posto no Instagram duas vezes por semana.",
+      outrasRespostas: [{ enunciado: "Quanto custa?", resposta: "a partir de 89 reais" }],
+    });
+    expect(entrada).toContain("Outras respostas do briefing (só fonte de fato para o exemplo; nunca comente o assunto delas):");
+    expect(montarSistemaEstavel()).toContain("nunca comente, cobre nem sugira assunto");
+    expect(montarSistemaEstavel()).toContain('devolva "como" e "exemplo" vazios');
   });
 });
