@@ -33,6 +33,7 @@ import {
   type ConteudoRoteiro,
   type DuracaoDoVideo,
   type EstiloRoteiro,
+  type PerfilCompilado,
   type FormatoRoteiro,
   type Momento,
   type MomentoDoDia,
@@ -1060,6 +1061,37 @@ type MontarERoteiroDados = {
 /** O que uma versão já escrita conta para a próxima do mesmo tema: o título, o objetivo, o gancho e o tipo de abertura. */
 export type VersaoJaEscrita = { tema: string; objetivo: Objetivo; gancho: string; tipoAbertura: TipoAbertura | null };
 
+/**
+ * A evidência que o roteiro curto pode citar: a prevista pelo tema do dia e a da busca, combinadas e passadas pelo filtro da marca (uma chamada de IA). Momento e vídeo longo não têm
+ * (`semEvidencia`): a cena é a prova do momento, e o longo tem as referências dele em `roteiro-longo.ts`.
+ */
+async function evidenciasDoRoteiro(dados: {
+  clienteId: number;
+  nichoId: number;
+  cliente: Cliente;
+  perfil: PerfilCompilado;
+  tema: string;
+  estilo: EstiloRoteiro;
+  evidenciasPrevistas: number[];
+  semEvidencia: boolean;
+  formatosDaMarca: Awaited<ReturnType<typeof filtroDeFormatosDaMarca>> | undefined;
+}): Promise<VideoEvidenciaRoteiro[]> {
+  if (dados.semEvidencia) return [];
+  // E45 PR 3: a evidência olha o ramo principal e os alternativos da marca (o modelo do nicho continua sendo o do principal).
+  const alternativos = (await ramosAlternativosDaMarca(dados.clienteId)).map((a) => a.nichoId);
+  const [daBusca, prevista, { proporcaoBrasil }] = await Promise.all([
+    evidenciaParaRoteiro(dados.nichoId, dados.tema, LIMITE_EVIDENCIA, alternativos, dados.formatosDaMarca),
+    // A evidência prevista (a que sustentou o tema do dia) não é cortada pelas chaves da marca: o tema já nasceu dela, e cortá-la na hora do roteiro o deixaria sem a prova que o motivou.
+    // Só o corte duro `serve_de_modelo` vale (decisão 106, E44 PR 2).
+    evidenciaPorIds(dados.evidenciasPrevistas),
+    reguaDoSetor(dados.nichoId),
+  ]);
+  const combinadas = combinarEvidencias(prevista, daBusca, LIMITE_EVIDENCIA, proporcaoBrasil, dados.cliente.redePrincipal, dados.estilo);
+  // E38 PR 2: o filtro julga pelo perfil de sempre, sem o bloco do que a pessoa confirmou sobre o site e as redes (mais texto no "na dúvida, reprove" mudaria o que ele reprova, e não há
+  // conjunto de referência dele para medir).
+  return filtrarEvidenciaPelaMarca(combinadas, formatarPerfilCompilado(dados.perfil, { semContextoConfirmado: true }), dados.clienteId);
+}
+
 /** O miolo comum a `gerarRoteiro` e `outroAngulo`: busca contexto, chama a IA, monta o conteúdo. */
 async function gerarConteudo(dados: MontarERoteiroDados): Promise<{
   conteudo: ConteudoRoteiro;
@@ -1087,13 +1119,11 @@ async function gerarConteudo(dados: MontarERoteiroDados): Promise<{
   if (ehLongo) recusarSeNaoCabeNoLongo(dados.formato, dados.estilo, Boolean(dados.pesquisa));
 
   const ehMomento = dados.momento !== undefined;
-  const alternativos = ehMomento ? [] : (await ramosAlternativosDaMarca(dados.clienteId)).map((a) => a.nichoId);
   // E44 PR 1: só vídeo de formato ligado para a marca serve de referência.
   const formatosDaMarca = ehMomento ? undefined : await filtroDeFormatosDaMarca(dados.clienteId);
 
   const [
-    daBusca,
-    prevista,
+    evidencias,
     modeloNichoLinha,
     roteirosRecentesDoBanco,
     regrasCliente,
@@ -1102,11 +1132,17 @@ async function gerarConteudo(dados: MontarERoteiroDados): Promise<{
     marcaCitada,
     vozesDoSetorAtual,
   ] = await Promise.all([
-    // E45 PR 3: a evidência olha o ramo principal e os alternativos da marca (o modelo do nicho, abaixo, continua sendo o do principal).
-    ehMomento || ehLongo ? Promise.resolve([]) : evidenciaParaRoteiro(nichoId, dados.tema, LIMITE_EVIDENCIA, alternativos, formatosDaMarca),
-    ehMomento || ehLongo ? Promise.resolve([]) : // A evidência prevista (a que sustentou o tema do dia) não é cortada pelas chaves da marca: o tema já nasceu dela, e cortá-la na hora do roteiro o deixaria
-    // sem a prova que o motivou. Só o corte duro `serve_de_modelo` vale (decisão 106, E44 PR 2).
-    evidenciaPorIds(dados.evidenciasPrevistas),
+    evidenciasDoRoteiro({
+      clienteId: dados.clienteId,
+      nichoId,
+      cliente: dados.cliente,
+      perfil,
+      tema: dados.tema,
+      estilo: dados.estilo,
+      evidenciasPrevistas: dados.evidenciasPrevistas,
+      semEvidencia: ehMomento || ehLongo,
+      formatosDaMarca,
+    }),
     modeloNichoAtual(nichoId),
     historicoDeRoteiros(dados.clienteId, DIAS_HISTORICO),
     regrasAtivasDoCliente(dados.clienteId),
@@ -1130,27 +1166,6 @@ async function gerarConteudo(dados: MontarERoteiroDados): Promise<{
 
   const { proporcaoBrasil } = await reguaDoSetor(nichoId);
   const perfilCompilado = formatarPerfilCompilado(perfil);
-  // E52 (PR 3): o longo tem as suas referências (os vídeos longos do ramo, lidos em `roteiro-longo.ts`); a evidência dos curtos e o filtro dela (uma chamada de IA) não rodam.
-  const evidenciasCombinadas = ehMomento || ehLongo
-    ? []
-    : combinarEvidencias(
-        prevista,
-        daBusca,
-        LIMITE_EVIDENCIA,
-        proporcaoBrasil,
-        dados.cliente.redePrincipal,
-        dados.estilo,
-      );
-  const evidencias = ehMomento || ehLongo
-    ? []
-    : await filtrarEvidenciaPelaMarca(
-        evidenciasCombinadas,
-        // E38 PR 2: o filtro continua julgando pelo perfil de sempre, sem o bloco do que a pessoa
-        // confirmou sobre o site e as redes (mais texto no "na dúvida, reprove" mudaria o que ele
-        // reprova, e não há conjunto de referência dele para medir).
-        formatarPerfilCompilado(perfil, { semContextoConfirmado: true }),
-        dados.clienteId,
-      );
   const semEvidencia = ehMomento ? true : evidencias.length === 0;
   const evidenciasFornecidas = evidencias.map((v) => v.id);
 
