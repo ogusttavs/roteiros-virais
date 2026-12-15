@@ -13,6 +13,8 @@ describe("acharCitacaoDeComentarios", () => {
       "Numa semana de outubro, nos comentários de vídeos do YouTube, uma pergunta apareceu muito",
       "nos comentarios dos videos sempre perguntam",
       "Apareceu nos comentários de vídeo de quem faz isso",
+      "Muita gente pergunta nos comentários do vídeo",
+      "Foram 3 comentários",
     ]) {
       expect(acharCitacaoDeComentarios(fala), fala).not.toBeNull();
     }
@@ -21,7 +23,7 @@ describe("acharCitacaoDeComentarios", () => {
   it("não pega a chamada final comum nem quem só fala em comentar", () => {
     for (const fala of [
       "Conta aqui nos comentários",
-      "Me conta nos comentários do vídeo",
+      "Me conta nos comentários",
       "Escreve nos comentários deste vídeo qual é a sua dúvida",
       "Deixe 1 comentário",
       "Comente 1 palavra",

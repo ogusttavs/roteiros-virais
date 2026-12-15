@@ -18,10 +18,10 @@ export function normalizarFala(texto: string): string {
 const POR_EXTENSO = "dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|quatorze|catorze|quinze|dezesseis|dezessete|dezoito|dezenove|vinte";
 
 /**
- * "N comentários" (de 2 para cima, em algarismo ou por extenso até vinte) e "nos comentários de/dos vídeos". De propósito NÃO pega "conta nos comentários do vídeo" nem "1 comentário":
- * são chamadas finais comuns, e reprovar uma delas derrubaria o roteiro inteiro.
+ * "N comentários" (algarismo, ou por extenso de dois a vinte) e "nos comentários de/do/dos vídeo(s)", como o critério do R12 pede. Atenção: isso pega também a chamada final "conta nos
+ * comentários do vídeo"; o "conta nos comentários" sem "do vídeo" e o "1 comentário" no singular passam.
  */
-const CITACAO_DE_COMENTARIOS = new RegExp(String.raw`\b(?:\d{2,}|[2-9]|${POR_EXTENSO})(?: mil)? comentarios\b|\bnos comentarios (?:de|dos) videos?\b|\bnos comentarios do videos\b`);
+const CITACAO_DE_COMENTARIOS = new RegExp(String.raw`\b(?:\d+|${POR_EXTENSO})(?: mil)? comentarios\b|\bnos comentarios (?:de|do|dos) videos?\b`);
 
 /** O trecho achado (já normalizado), ou nulo. */
 export function acharCitacaoDeComentarios(texto: string): string | null {
