@@ -128,6 +128,7 @@ export const textosBriefing = {
      * para a sugestão nunca ter cara de campo (`SugestaoResposta.tsx`).
      */
     rotuloSugestao: "Sugestão de resposta",
+    rotuloSugestaoOpcional: "Se quiser, dá para responder assim",
     avisoSugestao: "É um exemplo escrito pela IA com o que você contou. Só vale se for verdade.",
     usarEstaSugestao: "Usar esta sugestão",
     sugestaoAplicada: "Resposta substituída pela sugestão",
@@ -195,6 +196,7 @@ export const textosBriefing = {
     melhorar: "O que pode melhorar",
     como: "Como melhorar",
     impacto: "Impacto no seu resultado",
+    melhorarOpcional: "Se quiser, dá para melhorar",
   },
   /**
    * Faixa da nota relativa a meta (design v2, `base.css`, ".analise",

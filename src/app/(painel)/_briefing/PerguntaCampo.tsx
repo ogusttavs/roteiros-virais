@@ -469,9 +469,11 @@ export function PerguntaCampo({
 
   /** Variavel local para o closure de `onUsar` abaixo nao perder o estreitamento de tipo do optional. */
   const exemploDaAvaliacao = avaliacao?.exemplo;
-  const sugestaoDaAnalise = exemploDaAvaliacao
+  /** R4: resposta na meta não tem pendência; uma sugestão que venha mesmo assim é opcional. */
+  const sugestaoOpcional = avaliacao !== null && avaliacao.nota >= meta && !avaliacao.como.trim();
+  const sugestaoDaAnalise = exemploDaAvaliacao?.trim()
     ? {
-        rotulo: t.rotuloSugestao,
+        rotulo: sugestaoOpcional ? t.rotuloSugestaoOpcional : t.rotuloSugestao,
         botaoUsar: t.usarEstaSugestao,
         onUsar: () => usarSugestaoEAbrirEdicao(exemploDaAvaliacao),
       }
