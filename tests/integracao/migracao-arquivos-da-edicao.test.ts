@@ -4,10 +4,10 @@
  *  2. deixa abrir a edição que já existia antes (a linha continua igual, com `timeline` vazio e `versao_resultado` 1) e deixa o código de antes gravar sem saber das colunas novas;
  *  3. tem o formato certo no banco (índices, as quatro regras CHECK, as duas chaves estrangeiras);
  *  4. volta atrás pelo plano escrito (`deploy/volta/0131_arquivos-da-edicao.sql`, o mesmo arquivo que um operador roda) e pode ser aplicada de novo.
- * O banco sai do ponto da 0130 por uma cópia de `drizzle/` sem a 0131 (`MIGRATIONS_DIR`, o mesmo gancho que o `resetarSchema` já tem).
+ * O banco sai do ponto da 0130 por uma cópia de `drizzle/` que para antes da 0131 (`MIGRATIONS_DIR`, o mesmo gancho que o `resetarSchema` já tem), e a 0131 é aplicada por outra cópia que para
+ * nela: o que vier depois no journal não muda este teste.
  */
-import { cp, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 
 import { sql, type SQL } from "drizzle-orm";
@@ -27,9 +27,12 @@ import { vistaCompletaDaEdicao } from "@/servicos/edicao-tela";
 
 import { resetarSchema } from "../../scripts/resetar-schema";
 
+import { copiarMigracoesAte, journalDasMigracoes } from "./pasta-de-migracoes";
+
 const TAG = "0131_arquivos-da-edicao";
 const anteriorMigracoes = process.env.MIGRATIONS_DIR;
 let pastaSemA0131: string;
+let pastaAteA0131: string;
 let marca: number;
 let roteiro: number;
 let quandoDaMigracao: number;
@@ -72,21 +75,13 @@ const RESULTADO_ANTIGO = {
 };
 
 beforeAll(async () => {
-  // A cópia de drizzle/ no ponto da 0130: sem o arquivo da 0131 e sem a entrada dela no journal.
-  pastaSemA0131 = await mkdtemp(join(tmpdir(), "drizzle-sem-0131-"));
-  await cp("drizzle", pastaSemA0131, { recursive: true });
-  const caminhoDoJournal = join(pastaSemA0131, "meta", "_journal.json");
-  const journal = JSON.parse(await readFile(caminhoDoJournal, "utf8")) as { entries: { idx: number; when: number; tag: string }[] };
-  const entrada = journal.entries.find((e) => e.tag === TAG);
-  expect(entrada, "a 0131 tem de estar no journal").toBeDefined();
-  quandoDaMigracao = entrada!.when;
-  const anterior = journal.entries[journal.entries.length - 2];
-  expect(journal.entries[journal.entries.length - 1].tag).toBe(TAG);
-  expect(quandoDaMigracao, "o `when` da 0131 tem de ser maior que o da anterior (o migrador só aplica o que é mais novo)").toBeGreaterThan(anterior.when);
-  journal.entries = journal.entries.filter((e) => e.tag !== TAG);
-  await writeFile(caminhoDoJournal, JSON.stringify(journal, null, 2));
-  await rm(join(pastaSemA0131, `${TAG}.sql`));
-  await rm(join(pastaSemA0131, "meta", "0131_snapshot.json"), { force: true });
+  const journal = await journalDasMigracoes();
+  const posicao = journal.entries.findIndex((e) => e.tag === TAG);
+  expect(posicao, "a 0131 tem de estar no journal").toBeGreaterThan(0);
+  quandoDaMigracao = journal.entries[posicao].when;
+  expect(quandoDaMigracao, "o `when` da 0131 tem de ser maior que o da anterior (o migrador só aplica o que é mais novo)").toBeGreaterThan(journal.entries[posicao - 1].when);
+  pastaSemA0131 = await copiarMigracoesAte(TAG, { incluir: false });
+  pastaAteA0131 = await copiarMigracoesAte(TAG, { incluir: true });
 
   process.env.MIGRATIONS_DIR = pastaSemA0131;
   await resetarSchema(db());
@@ -120,6 +115,7 @@ afterAll(async () => {
   else process.env.MIGRATIONS_DIR = anteriorMigracoes;
   await resetarSchema(db());
   await rm(pastaSemA0131, { recursive: true, force: true });
+  await rm(pastaAteA0131, { recursive: true, force: true });
 }, 180_000);
 
 describe("o arquivo da migração 0131", () => {
@@ -167,7 +163,7 @@ describe("a migração contra um banco que está no ponto da 0130", () => {
   });
 
   it("depois de migrar: a tabela, as colunas, os índices, as regras CHECK e as chaves estrangeiras estão lá", async () => {
-    await migrate(db(), { migrationsFolder: "./drizzle" });
+    await migrate(db(), { migrationsFolder: pastaAteA0131 });
     expect(await migracoesAplicadas()).toBe(antesDaMigracao + 1);
     const [aplicada] = await consultar(sql`select created_at from drizzle.__drizzle_migrations order by created_at desc limit 1`);
     expect(Number(aplicada.created_at)).toBe(quandoDaMigracao);
@@ -219,12 +215,10 @@ describe("a migração contra um banco que está no ponto da 0130", () => {
     expect(porNome.edicao_arquivos_cliente_id_clientes_id_fk).not.toContain("ON DELETE");
   });
 
-  it("a edição antiga continua igual e abre pelo código de hoje; as colunas novas nascem com os valores neutros", async () => {
+  it("a edição antiga continua igual; as colunas novas nascem com os valores neutros", async () => {
     expect(await linhaSemAsColunasNovas(idAntigo)).toEqual(linhaAntiga);
     const [novas] = await consultar(sql`select timeline, versao_resultado from edicoes where id = ${idAntigo}`);
     expect(novas).toEqual({ timeline: null, versao_resultado: 1 });
-    expect(await vistaDaEdicao(marca, idAntigo)).toMatchObject({ id: idAntigo, estado: "pronta", palavras: 1 });
-    expect(await vistaCompletaDaEdicao(marca, idAntigo)).toMatchObject({ id: idAntigo, estado: "pronta", avisos: ["um aviso antigo"], duracaoDoVideoS: 40.5, temVideoPronto: true });
   });
 
   it("o código de antes (SQL sem as colunas novas) continua gravando uma edição, e as colunas novas ficam nos valores neutros", async () => {
@@ -268,15 +262,22 @@ describe("a migração contra um banco que está no ponto da 0130", () => {
   });
 
   it("e a migração pode ser aplicada de novo depois de voltar", async () => {
-    await migrate(db(), { migrationsFolder: "./drizzle" });
+    await migrate(db(), { migrationsFolder: pastaAteA0131 });
     expect(await tabelaExiste()).toBe(true);
     expect(await colunasNovasDeEdicoes()).toEqual(["timeline", "versao_resultado"]);
     expect(await migracoesAplicadas()).toBe(antesDaMigracao + 1);
     const [novas] = await consultar(sql`select timeline, versao_resultado from edicoes where id = ${idAntigo}`);
     expect(novas).toEqual({ timeline: null, versao_resultado: 1 });
     // Aplicar uma segunda vez não faz nada (o migrador vê que já está em dia).
-    await migrate(db(), { migrationsFolder: "./drizzle" });
+    await migrate(db(), { migrationsFolder: pastaAteA0131 });
     expect(await migracoesAplicadas()).toBe(antesDaMigracao + 1);
+  });
+
+  // Por último, com TODAS as migrações: o código de hoje lê a linha inteira de `edicoes`, então só enxerga a edição antiga num banco com o esquema completo (é o que o deploy garante).
+  it("depois de todas as migrações, a edição antiga abre pelo código de hoje", async () => {
+    await migrate(db(), { migrationsFolder: "./drizzle" });
+    expect(await vistaDaEdicao(marca, idAntigo)).toMatchObject({ id: idAntigo, estado: "pronta", palavras: 1 });
+    expect(await vistaCompletaDaEdicao(marca, idAntigo)).toMatchObject({ id: idAntigo, estado: "pronta", avisos: ["um aviso antigo"], duracaoDoVideoS: 40.5, temVideoPronto: true });
   });
 
   it("a pasta de arquivos temporária só tinha a cópia sem a 0131", async () => {
