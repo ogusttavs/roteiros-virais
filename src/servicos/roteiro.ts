@@ -49,7 +49,7 @@ import {
 } from "@/db/schema";
 import { gerarEstruturado } from "@/ia/cliente";
 import { ROTULO_FIGURINHA } from "@/ia/enums";
-import { montarFontesDaMarca } from "@/ia/fontes-da-marca";
+import { montarFontesDaMarca, nomesDaMarca } from "@/ia/fontes-da-marca";
 import * as aindaValeIA from "@/ia/prompts/aindaValeRoteiro";
 import * as filtrarEvidenciaPorMarca from "@/ia/prompts/filtrarEvidenciaPorMarca";
 import { lembreteDoIdioma } from "@/ia/prompts/idioma";
@@ -1350,6 +1350,7 @@ async function gerarConteudo(dados: MontarERoteiroDados): Promise<{
         observacao: dados.observacao,
         fontesDosFatos,
         fontesDaMarca,
+        nomesDaMarca: nomesDaMarca(dados.cliente.nome, perfil.fatos.oQueVende),
         roteirosRecentes,
         ganchosUltimos5: ultimosRoteiros.map((r) => r.gancho),
         anguloParaEvitar: dados.anguloParaEvitar
@@ -1467,6 +1468,7 @@ async function gerarConteudo(dados: MontarERoteiroDados): Promise<{
     }),
     fontesDosFatos,
     fontesDaMarca,
+    nomesDaMarca: nomesDaMarca(dados.cliente.nome, perfil.fatos.oQueVende),
     // R12: nada de contagem de comentários na fala, nem a frase dela que já saiu nesta semana.
     semCitacaoDeComentarios: true,
     frasesSemRepetir: frasesJaUsadas,

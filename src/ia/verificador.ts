@@ -739,6 +739,8 @@ export type ParametrosGeracaoVerificada<T> = ParametrosGeracao<T> & {
    * público, e o fato de outro criador não pode passar por fato da marca. Ausente, a reprovação nunca é desfeita (o padrão seguro).
    */
   fontesDaMarca?: string;
+  /** T12b: o nome da marca (`clientes.nome`) e o que ela vende (`oQueVende`), as únicas palavras próprias que `fatoApoiadoPelasFontes` não conta como elemento novo (`nomesDaMarca` em `ia/fontes-da-marca.ts`). */
+  nomesDaMarca?: string[];
   /** V9c, item 3: o formato do roteiro, e como extrair os cartões e o "por que assim" da saída, quando houver. */
   formato?: FormatoRoteiro;
   /** M4, item 4: o estilo do roteiro; sem fala troca a checagem de cartões (ver `verificarLocalmente`). */
@@ -1059,7 +1061,7 @@ export async function conferirSaida<T>(params: ParametrosGeracaoVerificada<T>, d
       !verificacao.dados.aprovado &&
       !params.variosIdiomas &&
       verificacao.dados.soPorFato === true &&
-      verificarTexto.fatoApoiadoPelasFontes(verificacao.dados.fatoEspecifico, verificacao.dados.fonteMaisProxima, params.fontesDaMarca)
+      verificarTexto.fatoApoiadoPelasFontes(verificacao.dados.fatoEspecifico, verificacao.dados.fonteMaisProxima, params.fontesDaMarca, params.nomesDaMarca)
     ) {
       desfeitoPorParafrase = { fato: verificacao.dados.fatoEspecifico as string, frase: verificacao.dados.fonteMaisProxima as string };
       verificacao.dados = { ...verificacao.dados, aprovado: true, motivo: null };

@@ -33,7 +33,7 @@ import { formatoPorChave } from "@/config/formatos";
 import { ramoPorSlug } from "@/config/ramos";
 import { db } from "@/db";
 import { carrosselFotos, carrosseis, clientes, type Carrossel, type CarrosselFoto } from "@/db/schema";
-import { montarFontesDaMarca } from "@/ia/fontes-da-marca";
+import { montarFontesDaMarca, nomesDaMarca } from "@/ia/fontes-da-marca";
 import * as carrosselIA from "@/ia/prompts/carrossel";
 import { lembreteDoIdioma } from "@/ia/prompts/idioma";
 import { montarFontesDosFatos } from "@/ia/prompts/roteiro";
@@ -347,6 +347,7 @@ export async function gerarCarrossel(clienteId: number, pedido: PedidoDeCarrosse
     fontesDosFatos,
     // 1.12.0: só o que a pessoa escreveu ou confirmou. Com origem em notícia o tema é o título dela (de terceiros) e fica de fora; o roteiro de origem é texto da IA e também.
     fontesDaMarca: montarFontesDaMarca({ perfilCompilado: perfilDaMarca(perfil), camadaExclusiva: formatarCamadaExclusiva(cliente, []), tema: origem.temaEscritoPelaPessoa ? origem.tema : undefined, observacao: pedido.observacao }),
+    nomesDaMarca: nomesDaMarca(cliente.nome, perfil.fatos.oQueVende),
     conferirNumerosNasFontes: true,
     semCitacaoDeComentarios: true,
     frasesSemRepetir: frasesJaUsadas,

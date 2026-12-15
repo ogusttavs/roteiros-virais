@@ -304,6 +304,8 @@ export type DadosDoRoteiroLongo = {
   fontesDosFatos: string;
   /** 1.12.0: só o que a pessoa escreveu ou confirmou (`montarFontesDaMarca`); é o único texto que pode desfazer a reprovação por paráfrase. */
   fontesDaMarca?: string;
+  /** T12b: o nome da marca e o que ela vende, as únicas palavras próprias que a conferência de paráfrase não conta como elemento novo. */
+  nomesDaMarca?: string[];
   roteirosRecentes: { tema: string; objetivo: Objetivo; status: string; gancho: string }[];
   ganchosUltimos5: string[];
   anguloParaEvitar?: { gancho: string; motivos: string[]; motivoTexto?: string };
@@ -393,6 +395,7 @@ export async function gerarConteudoLongo(dados: DadosDoRoteiroLongo): Promise<Co
     }),
     fontesDosFatos: dados.fontesDosFatos,
     fontesDaMarca: dados.fontesDaMarca,
+    nomesDaMarca: dados.nomesDaMarca,
     semCitacaoDeComentarios: true,
     frasesSemRepetir: dados.frasesJaUsadas,
     // E76 PR 3: com outro idioma, o lembrete diz a mistura e a acentuação vale só para o que ficar em português.
