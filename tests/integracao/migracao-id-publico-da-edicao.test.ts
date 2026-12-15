@@ -18,6 +18,7 @@ import { db, getPool } from "@/db";
 import { clientes, nichos, roteiros, user } from "@/db/schema";
 
 import { resetarSchema } from "../../scripts/resetar-schema";
+
 import { copiarMigracoesAte, journalDasMigracoes } from "./pasta-de-migracoes";
 
 const TAG = "0132_id-publico-da-edicao";
@@ -181,6 +182,14 @@ describe("a migração contra um banco que está no ponto da 0131", () => {
     const [r] = await consultar(sql`select to_regclass('public.edicao_arquivos') is not null as existe`);
     expect(r.existe).toBe(true);
     expect(await temColuna()).toBe(true);
+    expect(await migracoesAplicadas()).toBe(antesDaMigracao + 1);
+  });
+
+  it("a volta da 0132 recusa rodar com uma migração mais nova aplicada e não apaga nada", async () => {
+    await db().execute(sql`insert into drizzle.__drizzle_migrations (hash, created_at) values ('mais-nova-de-teste', ${quandoDaMigracao + 1})`);
+    await expect(rodarVolta(TAG)).rejects.toThrow(/migracao mais nova/);
+    expect(await temColuna()).toBe(true);
+    await db().execute(sql`delete from drizzle.__drizzle_migrations where hash = 'mais-nova-de-teste'`);
     expect(await migracoesAplicadas()).toBe(antesDaMigracao + 1);
   });
 
