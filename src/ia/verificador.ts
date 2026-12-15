@@ -13,6 +13,7 @@ import { dadosForaDasFontes } from "@/servicos/conferencia-da-pesquisa";
 
 import { gerarEstruturado, type ParametrosGeracao } from "./cliente";
 import { ErroReprovadoDuasVezes } from "./erro";
+import { acharCitacaoDeComentarios, frasesQueAparecem } from "./falas-da-marca";
 import { NUMEROS_REGRAS_STORY } from "./prompts/regras-formato";
 import * as repararFato from "./prompts/repararFato";
 import type { InstrucaoAbertura } from "./prompts/roteiro";
@@ -221,6 +222,10 @@ export function verificarLocalmente(
      * `regrasDoReels`). Sem valor, usa `R-IG-STORY` (o único conjunto que existia antes da R1).
      */
     numerosRegrasPlataforma?: Set<string>;
+    /** R12: reprova a fala que cita número de comentários ou "nos comentários de vídeos" (dado de outras pessoas como se fosse dela). Só roteiro, longo, carrossel e ganchos: o tema do dia diz de onde a dúvida veio. */
+    semCitacaoDeComentarios?: boolean;
+    /** R12: frases marcantes dela que já saíram nos roteiros desta semana (`servicos/frases-usadas.ts`): não podem voltar. */
+    frasesSemRepetir?: string[];
     /**
      * E54 (parte 2): o roteiro nasceu de uma pesquisa na hora. O texto das fontes dos fatos (as mesmas `fontesDosFatos`: perfil, tema, os dados marcados com o trecho, a posição da pessoa):
      * todo número com cara de dado no roteiro (porcentagem, valor em dinheiro, ano e quantidade de mil para cima) tem de estar escrito lá, com a MESMA unidade e escala, a mesma trava que o
@@ -395,6 +400,19 @@ export function verificarLocalmente(
     }
   }
 
+  if (opcoes.semCitacaoDeComentarios || (opcoes.frasesSemRepetir?.length ?? 0) > 0) {
+    for (const [nomeCampo, valor] of Object.entries(campos)) {
+      // O "por que assim" é explicação para a pessoa, não fala.
+      if (nomeCampo.startsWith("porQueAssim")) continue;
+      const citacao = opcoes.semCitacaoDeComentarios ? acharCitacaoDeComentarios(valor) : null;
+      if (citacao) {
+        motivos.push(`${nomeCampo}: diz "${citacao}", que é de vídeos de outras pessoas, não dado dela; use só a dúvida ou a dor, sem número de comentários, data nem de onde veio`);
+      }
+      for (const frase of frasesQueAparecem(valor, opcoes.frasesSemRepetir ?? [])) {
+        motivos.push(`${nomeCampo}: repete a frase "${frase}", que já saiu num roteiro desta semana; escreva sem ela e sem parecido`);
+      }
+    }
+  }
   if (opcoes.fontesDosNumeros !== undefined) {
     // O que a pesquisa entrega além da fala (ganchos alternativos, objeções, atenção) não passa por aqui: `montarEntregaDaPesquisa` tira, por código, o que falha, e o roteiro não cai por
     // um item secundário. Aqui valem os campos do roteiro de verdade.
@@ -682,6 +700,9 @@ export type ParametrosGeracaoVerificada<T> = ParametrosGeracao<T> & {
    * o que não pode cumprir e calão; as R-CONF do roteiro seguem em `verificarExtra`). Ausente (os temas sugeridos pelo sistema, o briefing, as regras do cliente), a proibição filtra como sempre.
    */
   citarProibicaoVale?: boolean;
+  /** R12: ver `verificarLocalmente`. */
+  semCitacaoDeComentarios?: boolean;
+  frasesSemRepetir?: string[];
   /** V4, item 5: o gancho dos últimos 5 roteiros do cliente, para a checagem de primeira palavra (ver `verificarLocalmente`). */
   ganchosUltimos5?: string[];
   /** V4, item 5: o tipo de abertura do roteiro anterior do cliente (ver `verificarLocalmente`). */
@@ -924,6 +945,8 @@ function opcoesVerificacaoLocal<T>(params: ParametrosGeracaoVerificada<T>, dados
     semJargaoDoMotor: params.semJargaoDoMotor,
     aceitaTextoSemAcento: params.variosIdiomas,
     ganchosUltimos5: params.ganchosUltimos5,
+    semCitacaoDeComentarios: params.semCitacaoDeComentarios,
+    frasesSemRepetir: params.frasesSemRepetir,
     tipoAberturaAtual: params.extrairTipoAbertura?.(dados),
     tipoAberturaAnterior: params.tipoAberturaAnterior,
     instrucaoAbertura: params.instrucaoAbertura,
