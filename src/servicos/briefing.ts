@@ -17,6 +17,7 @@ import {
   type TipoMarca,
 } from "@/db/schema";
 import { gerarEstruturado } from "@/ia/cliente";
+import { FRASE_GENERICA_DO_CLIENTE } from "@/ia/erro";
 import * as avaliarRespostaIA from "@/ia/prompts/avaliarResposta";
 import * as compilarPerfilIA from "@/ia/prompts/compilarPerfil";
 import * as organizarFalaBriefingIA from "@/ia/prompts/organizarFalaBriefing";
@@ -51,11 +52,22 @@ export class ErroRespostaGrandeDemais extends ErroBriefing {
   }
 }
 
-/** Primeira coisa que todo caminho de resposta faz, antes de ler o banco, criar a linha ou chamar a IA. */
-function exigirRespostaNoTeto(...textos: (string | undefined)[]): void {
-  for (const texto of textos) {
-    if (texto !== undefined && texto.length > MAXIMO_DE_CARACTERES_DA_RESPOSTA) throw new ErroRespostaGrandeDemais();
+/**
+ * T13b (revisão de segurança da T13): o que chega de uma Server Action não é confiável pelo tipo do TypeScript. A resposta (e a transcrição bruta, quando vem) que não for texto, como um objeto com
+ * `length`, um número ou uma lista, é recusada com a frase genérica de sempre, nunca a do teto: quem manda isso não é a tela.
+ */
+export class ErroRespostaInvalida extends ErroBriefing {
+  constructor() {
+    super(FRASE_GENERICA_DO_CLIENTE);
+    this.name = "ErroRespostaInvalida";
   }
+}
+
+/** Primeira coisa que todo caminho de resposta faz, antes de ler o banco, criar a linha ou chamar a IA: é texto, e cabe no teto. `transcricaoBruta` é opcional (ausente é `undefined`). */
+function exigirRespostaNoTeto(resposta: unknown, transcricaoBruta?: unknown): void {
+  const textos = transcricaoBruta === undefined ? [resposta] : [resposta, transcricaoBruta];
+  if (textos.some((t) => typeof t !== "string")) throw new ErroRespostaInvalida();
+  if ((textos as string[]).some((t) => t.length > MAXIMO_DE_CARACTERES_DA_RESPOSTA)) throw new ErroRespostaGrandeDemais();
 }
 
 /** Cria a linha do briefing na primeira visita; depois so le e atualiza. */
