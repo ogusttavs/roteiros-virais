@@ -1,7 +1,7 @@
 /**
  * As vozes do público no roteiro (E28, parte 2), contra o Postgres real e com o simulador de IA: o que o público do SETOR da marca
  * perguntou nos comentários de vídeos do YouTube esta semana chega à entrada do roteiro (e às fontes dos fatos, para o verificador),
- * numerado, com o número de comentários e a plataforma. Só o que passou do piso de comentários iguais; nada de outro setor; nada
+ * numerado, SEM número de comentários, plataforma nem data (R12). Só o que passou do piso de comentários iguais; nada de outro setor; nada
  * quando a leitura é velha; e a reescrita mantém o bloco.
  */
 import { eq } from "drizzle-orm";
@@ -83,29 +83,31 @@ afterAll(async () => {
 });
 
 describe("as vozes do público no roteiro", () => {
-  it("com a leitura da semana, a entrada traz o bloco numerado, com os comentários e a plataforma, e as fontes dos fatos também", async () => {
+  it("com a leitura da semana, a entrada traz o bloco numerado, sem número, plataforma nem data (R12), e as fontes dos fatos também", async () => {
     const leitura = new Date(Date.now() - 3 * DIA_MS);
     await porVozes(nichoId, vozes([voz("Serve em tecido de camurça?", 14), voz("Quanto tempo tem que esperar?", 9)], [voz("Mostrar o passo a passo no colchão", 6)]), leitura);
     await gerarRoteiro(clienteId, { origem: "livre", textoTema: TEMA, objetivo: "alcance" });
 
     const { entrada, fontes } = ultimaChamada();
     expect(entrada).toContain("<vozes_do_publico>");
-    expect(entrada).toContain("pergunta 1 | 14 comentários | YouTube | Serve em tecido de camurça?");
-    expect(entrada).toContain("pergunta 2 | 9 comentários | YouTube | Quanto tempo tem que esperar?");
-    expect(entrada).toContain("pedido 3 | 6 comentários | YouTube | Mostrar o passo a passo no colchão");
-    expect(entrada).toContain("nunca escreva \"o público pergunta X\" sem dizer onde");
-    // datado: "lidos em <dia>" (o dia da leitura, não o de hoje), nunca como fato do setor
-    expect(entrada).toContain(`Lido nos comentários de vídeos do YouTube do setor em ${diaPorExtenso(leitura)}`);
-    expect(entrada).toContain("nunca um fato do setor");
-    expect(fontes).toContain("Lido nos comentários de vídeos do YouTube do setor");
-    expect(fontes).toContain("pergunta 1 | 14 comentários | YouTube | Serve em tecido de camurça?");
+    expect(entrada).toContain("pergunta 1 | Serve em tecido de camurça?");
+    expect(entrada).toContain("pergunta 2 | Quanto tempo tem que esperar?");
+    expect(entrada).toContain("pedido 3 | Mostrar o passo a passo no colchão");
+    expect(entrada).toContain("nunca diga número de comentários, data");
+    expect(entrada).not.toContain("14 comentários");
+    expect(entrada).not.toContain(diaPorExtenso(leitura));
+    expect(entrada).toContain("não são fatos do setor");
+    expect(fontes).toContain("Dúvidas do público do setor");
+    expect(fontes).toContain("pergunta 1 | Serve em tecido de camurça?");
+    expect(fontes).not.toContain("14 comentários");
+    expect(fontes).not.toContain(diaPorExtenso(leitura));
   });
 
   it("sem leitura nenhuma, a entrada é a de antes", async () => {
     await gerarRoteiro(clienteId, { origem: "livre", textoTema: TEMA, objetivo: "alcance" });
     const { entrada, fontes } = ultimaChamada();
     expect(entrada).not.toContain("vozes_do_publico");
-    expect(fontes).not.toContain("comentários de vídeos do YouTube");
+    expect(fontes).not.toContain("Dúvidas do público do setor");
   });
 
   it("a pergunta que não passou do piso de cinco comentários não entra", async () => {
@@ -151,6 +153,6 @@ describe("as vozes do público no roteiro", () => {
     const primeiro = await gerarRoteiro(clienteId, { origem: "livre", textoTema: TEMA, objetivo: "alcance" });
     vi.mocked(verificador.gerarComVerificacao).mockClear();
     await reprovarERescrever(primeiro.id, primeiro.clienteId, ["gancho_fraco"]);
-    expect(ultimaChamada().entrada).toContain("pergunta 1 | 14 comentários | YouTube | Serve em tecido de camurça?");
+    expect(ultimaChamada().entrada).toContain("pergunta 1 | Serve em tecido de camurça?");
   });
 });

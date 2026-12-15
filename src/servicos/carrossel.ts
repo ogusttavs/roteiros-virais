@@ -43,6 +43,7 @@ import { hojeISO } from "@/lib/config";
 import { estrategiaDaMarca, estrategiaTemOutroIdioma } from "@/lib/estrategia-de-idioma";
 import { logger } from "@/lib/log";
 import { reservarEnvioPorTrava } from "@/lib/reserva-de-envio";
+import { frasesUsadasDaMarca } from "@/servicos/frases-usadas";
 import { textosCarrossel } from "@/textos/carrossel";
 
 import { regrasAtivasDoCliente } from "./aprendizado";
@@ -266,6 +267,9 @@ export async function gerarCarrossel(clienteId: number, pedido: PedidoDeCarrosse
     leituras.filter((l) => l.existeNaRede && l.leitura).map((l) => ({ handle: l.handle, leitura: l.leitura as string })),
   );
 
+  // R12: as frases dela que já saíram nos roteiros desta semana; o que a pessoa escreveu neste pedido não conta.
+  const frasesJaUsadas = await frasesUsadasDaMarca(clienteId, perfil.fatos.frasesDaFala, [origem.temaEscritoPelaPessoa ? origem.tema : undefined, pedido.observacao]);
+
   const casadas = (await noticiasDeHojeDosAssuntos(clienteId, `${origem.tema} ${pedido.observacao ?? ""}`)).map((n) => ({ titulo: n.titulo, veiculo: n.veiculo, dia: n.dia, resumo: n.resumo }));
   const noticiasDoAssunto = comANoticiaPresa(
     origem.noticia?.veiculo ? { titulo: origem.noticia.titulo, veiculo: origem.noticia.veiculo, dia: origem.noticia.dia ?? "", resumo: origem.noticia.resumo } : null,
@@ -338,11 +342,14 @@ export async function gerarCarrossel(clienteId: number, pedido: PedidoDeCarrosse
       quantidadeDeFotos: fotosPrometidas,
       ...(ramoSaude ? { quantidadeDeFotosDePaciente: fotosDePacientePrometidas } : {}),
       carrosseisRecentes: recentes.map((r) => r.tema),
+      frasesJaUsadas,
     }),
     fontesDosFatos,
     // 1.12.0: só o que a pessoa escreveu ou confirmou. Com origem em notícia o tema é o título dela (de terceiros) e fica de fora; o roteiro de origem é texto da IA e também.
     fontesDaMarca: montarFontesDaMarca({ perfilCompilado: perfilDaMarca(perfil), camadaExclusiva: formatarCamadaExclusiva(cliente, []), tema: origem.temaEscritoPelaPessoa ? origem.tema : undefined, observacao: pedido.observacao }),
     conferirNumerosNasFontes: true,
+    semCitacaoDeComentarios: true,
+    frasesSemRepetir: frasesJaUsadas,
     // T80: o que sobra reprovado depois das duas tentativas por fato sem apoio ou promessa em saúde é consertado por um reparo barato, só nos campos apontados.
     repararFato: { aplicarCampos: (d, trocas) => aplicarTrocasNosCampos(d, trocas, ramoSaude), motivoReparavel: motivoReparavelDoCarrossel },
     // E76 PR 3: com outro idioma, o lembrete diz a mistura e a acentuação vale só para o que ficar em português.

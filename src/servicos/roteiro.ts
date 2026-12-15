@@ -78,6 +78,7 @@ import { desempenhoDaConta } from "./desempenho-da-conta";
 import { montarEntregaDaPesquisa, paraEntradaDaPesquisa } from "./entrega-da-pesquisa";
 import { focoConfirmado, focoParaOPrompt } from "./foco-da-conta";
 import { filtroDeFormatosDaMarca } from "./formatos";
+import { frasesUsadasDaMarca } from "./frases-usadas";
 import { noticiaPorId } from "./noticias";
 import { diaPorExtenso } from "./noticias-assuntos";
 import { leiturasDoCliente } from "./perfis-analisados";
@@ -1254,7 +1255,15 @@ async function gerarConteudo(dados: MontarERoteiroDados): Promise<{
   // E28: até 3 dúvidas, 2 reclamações e 2 pedidos, só os que passaram do piso de comentários iguais.
   // Com a pergunta presa (a pessoa quer responder UMA), o bloco geral das vozes não entra: o roteiro é sobre aquela.
   const vozesDoPublico = dados.perguntaPresa ? [] : vozesParaOPrompt(vozesDoSetorAtual?.vozes ?? null);
-  const lidasEm = vozesDoSetorAtual && vozesDoPublico.length > 0 ? diaPorExtenso(vozesDoSetorAtual.em) : undefined;
+  // R12: as frases dela que já saíram nos roteiros desta semana. O que a própria pessoa escreveu neste pedido não conta como repetição.
+  const frasesJaUsadas = await frasesUsadasDaMarca(dados.clienteId, perfil.fatos.frasesDaFala, [
+    dados.temaDaPessoa ? dados.tema : undefined,
+    dados.observacao,
+    dados.objetivoDoVideo ?? dados.momento?.objetivoDoVideo,
+    dados.momento?.onde,
+    dados.momento?.oQueEstaAcontecendo,
+    dados.momento?.oQueDaParaMostrar,
+  ]);
   // E54 (parte 2): os dados da pesquisa que a pessoa marcou, na forma da entrada (a data por extenso).
   const pesquisaNaEntrada = dados.pesquisa ? paraEntradaDaPesquisa(dados.pesquisa) : undefined;
 
@@ -1273,7 +1282,6 @@ async function gerarConteudo(dados: MontarERoteiroDados): Promise<{
     noticiasDoAssunto,
     evidencias: evidencias.map((v) => ({ assunto: v.assunto, gancho: v.gancho, estrutura: v.estrutura, fechamento: v.fechamento, chamadaFinal: v.chamadaFinal })),
     vozesDoPublico,
-    lidasEm,
     perguntaPresa: dados.perguntaPresa
       ? { texto: dados.perguntaPresa.texto, tipo: dados.perguntaPresa.tipo, vezes: dados.perguntaPresa.vezes, plataformas: dados.perguntaPresa.plataformas, lidaEm: diaPorExtenso(new Date(dados.perguntaPresa.lidaEm)) }
       : undefined,
@@ -1328,7 +1336,7 @@ async function gerarConteudo(dados: MontarERoteiroDados): Promise<{
         noticiasDoAssunto,
         temaDoMomento: dados.temaDoMomento,
         vozesDoPublico,
-        lidasEm,
+        frasesJaUsadas,
         perguntaPresa: dados.perguntaPresa
           ? { texto: dados.perguntaPresa.texto, tipo: dados.perguntaPresa.tipo, vezes: dados.perguntaPresa.vezes, plataformas: dados.perguntaPresa.plataformas, lidaEm: diaPorExtenso(new Date(dados.perguntaPresa.lidaEm)) }
           : undefined,
@@ -1421,7 +1429,7 @@ async function gerarConteudo(dados: MontarERoteiroDados): Promise<{
       noticiasDoAssunto,
       temaDoMomento: dados.temaDoMomento,
       vozesDoPublico,
-      lidasEm,
+      frasesJaUsadas,
       perguntaPresa: dados.perguntaPresa
         ? { texto: dados.perguntaPresa.texto, tipo: dados.perguntaPresa.tipo, vezes: dados.perguntaPresa.vezes, plataformas: dados.perguntaPresa.plataformas, lidaEm: diaPorExtenso(new Date(dados.perguntaPresa.lidaEm)) }
         : undefined,
@@ -1431,6 +1439,9 @@ async function gerarConteudo(dados: MontarERoteiroDados): Promise<{
     }),
     fontesDosFatos,
     fontesDaMarca,
+    // R12: nada de contagem de comentários na fala, nem a frase dela que já saiu nesta semana.
+    semCitacaoDeComentarios: true,
+    frasesSemRepetir: frasesJaUsadas,
     // E54 (parte 2): com pesquisa, todo número com cara de dado do roteiro (porcentagem, valor, ano) tem de estar nas fontes acima, com a mesma unidade e escala.
     conferirNumerosNasFontes: Boolean(pesquisaNaEntrada),
     // Achado 11 da revisão do motor (01/10/2026): o lembrete de acentuação vem por aqui, não mais

@@ -7,7 +7,7 @@ import type { EsforcoIA, NivelIA } from "../tipos";
 
 import { blocoDoIdioma, linhaFinalDoIdioma } from "./idioma";
 import { textoRegrasCopyRoteiro } from "./regras-copy-roteiro-uso";
-import { blocoDasNoticiasDoAssunto, LEMBRETE_ACENTUACAO as LEMBRETE_DO_ROTEIRO, type NoticiaDoAssuntoNaEntrada } from "./roteiro";
+import { blocoDasFrasesJaUsadas, blocoDasNoticiasDoAssunto, LEMBRETE_ACENTUACAO as LEMBRETE_DO_ROTEIRO, type NoticiaDoAssuntoNaEntrada } from "./roteiro";
 
 /**
  * O carrossel (E65 PR 1): de um tema, 5, 7 ou 9 slides que ENSINAM (lista, passo a passo, antes e depois), mais a legenda e as hashtags. Usa o mesmo contexto do roteiro (o perfil compilado, o modelo
@@ -22,7 +22,8 @@ import { blocoDasNoticiasDoAssunto, LEMBRETE_ACENTUACAO as LEMBRETE_DO_ROTEIRO, 
  * dizer "em português simples" e troca "Escreva sempre acentuado" por "O que for em português sai acentuado" nesse caso. Sem a estratégia, o
  * sistema é o da 2.3.0, palavra por palavra. O schema não muda.
  */
-export const versao = "2.4.0";
+/** 2.5.0 (R12): não repete as frases dela já usadas nos roteiros da semana. */
+export const versao = "2.5.0";
 
 /** A última linha do sistema estável quando a marca não tem outro idioma (a de sempre). */
 const LINHA_FINAL_DO_SISTEMA =
@@ -185,6 +186,8 @@ export function montarEntrada(dados: {
   quantidadeDeFotosDePaciente?: number;
   /** Os temas dos últimos carrosséis da marca, para não repetir o ângulo. */
   carrosseisRecentes: string[];
+  /** R12: frases dela que já saíram nos roteiros desta semana. */
+  frasesJaUsadas?: string[];
 }): string {
   const blocoEvidencia =
     dados.evidencias.length > 0
@@ -214,6 +217,7 @@ export function montarEntrada(dados: {
     blocoDasFotos(dados.quantidadeDeFotos, dados.quantidadeDeFotosDePaciente),
     blocoEvidencia,
     `Carrosséis recentes deste cliente, para não repetir o ângulo:${QUEBRA}${dados.carrosseisRecentes.length > 0 ? dados.carrosseisRecentes.map((t) => `"${t}"`).join("; ") : "nenhum carrossel anterior"}`,
+    blocoDasFrasesJaUsadas(dados.frasesJaUsadas),
   ].filter((p): p is string => Boolean(p));
   return partes.join(QUEBRA + QUEBRA);
 }

@@ -23,6 +23,7 @@ import { textoRegrasCopyRoteiro } from "./regras-copy-roteiro-uso";
 import { REGRAS_ROTEIRO_LONGO, textoRegras } from "./regras-formato";
 import {
   blocoDaPerguntaPresa,
+  blocoDasFrasesJaUsadas,
   blocoDasNoticiasDoAssunto,
   blocoDasVozesDoPublico,
   BLOCO_DO_TEMA_DO_MOMENTO,
@@ -75,7 +76,8 @@ import {
  * os idiomas recebe a regra de idioma do vídeo longo (`blocoDoIdioma`, peça "video_longo") antes da linha final, e a linha final e o lembrete
  * passam a valer só para o que fica em português. Sem a estratégia, o sistema é o da 1.11.0, palavra por palavra. O schema não muda.
  */
-export const versao = "1.12.0";
+/** 1.13.0 (R12): as dúvidas do público sem número, data nem origem; no máximo uma frase dela, e nenhuma das já usadas na semana. */
+export const versao = "1.13.0";
 
 /** A última linha do sistema estável quando a marca não tem outro idioma (a de sempre). */
 const LINHA_FINAL_DO_SISTEMA = `Escreva em português do Brasil, com acentuação correta. O que o cliente escreveu no perfil ou no
@@ -200,7 +202,7 @@ próximo. Regras duras:
    fica nos pontos, nunca no título nem no nome de um capítulo (esses vão direto para o YouTube).
    Nunca invente cena para dar vida ao texto. Os vídeos de referência abaixo mostram a FORMA (a estrutura, a duração,
    como nomeiam os capítulos); o que eles afirmam sobre o assunto nunca é fato deste roteiro.
-3. Use as frases que o cliente disse de verdade (estão no perfil) e nunca fira uma proibição dele.
+3. Use no máximo uma frase que o cliente disse de verdade (estão no perfil), e nenhuma das que a entrada listar como já usadas; nunca fira uma proibição dele.
 4. ${regraVoz}${regraQuemAparece}${regraPersona}
 5. A entrada diz a duração do vídeo, em segundos: as durações dos capítulos SOMAM essa duração
    (uma folga de uns 15% é aceita, mais que isso é reprovado). Essa duração vem da medida de vídeos
@@ -310,7 +312,8 @@ export function montarEntrada(dados: {
   noticiasDoAssunto?: NoticiaDoAssuntoNaEntrada[];
   temaDoMomento?: boolean;
   vozesDoPublico?: VozNumerada[];
-  lidasEm?: string;
+  /** R12: frases dela que já saíram nos roteiros desta semana. */
+  frasesJaUsadas?: string[];
   perguntaPresa?: PerguntaPresaNaEntrada;
   /** 22/10/2026: as proibições do briefing, QUANDO o tema é da própria pessoa: aviso, não barreira. */
   proibicoesComoAviso?: string[];
@@ -367,7 +370,7 @@ export function montarEntrada(dados: {
     blocoDasNoticiasDoAssunto(dados.noticiasDoAssunto),
     dados.temaDoMomento ? BLOCO_DO_TEMA_DO_MOMENTO : null,
     dados.momento ? null : blocoDaPerguntaPresa(dados.perguntaPresa),
-    dados.momento ? null : blocoDasVozesDoPublico(dados.vozesDoPublico, dados.lidasEm),
+    dados.momento ? null : blocoDasVozesDoPublico(dados.vozesDoPublico),
     `Objetivo: ${NOME_OBJETIVO[dados.objetivo]}`,
     dados.observacao ? `O que o cliente pediu de diferente: ${dados.observacao}` : null,
     dados.anguloParaEvitar
@@ -381,6 +384,7 @@ export function montarEntrada(dados: {
     blocoTitulos,
     blocoReferencias,
     `Roteiros recentes deste cliente, para não repetir ângulo:\n${listaRecentes}`,
+    blocoDasFrasesJaUsadas(dados.frasesJaUsadas),
   ].filter((parte): parte is string => Boolean(parte));
 
   return partes.join("\n\n");
