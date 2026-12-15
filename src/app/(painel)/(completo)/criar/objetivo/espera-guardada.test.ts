@@ -14,6 +14,11 @@ describe("espera guardada (E74 PR 1)", () => {
     expect(ESPERA_MAXIMA_MS).toBe(ESPERA_MAXIMA_MIN * 60_000);
   });
 
+  it("uma escrita de 12 minutos (retorno de 14/12) ainda está guardada: quem volta não vê o formulário e não pede de novo", () => {
+    guardarEspera("a", 1000);
+    expect(lerEspera("a", 1000 + 12 * 60_000)).toBe(1000);
+  });
+
   it("a espera vale até o prazo e é por tema", () => {
     guardarEspera("a", 1000);
     expect(lerEspera("a", 1000 + ESPERA_MAXIMA_MS)).toBe(1000);

@@ -4,8 +4,8 @@
  * da tela), o desfecho: o grupo pronto ou a frase do erro.
  */
 
-/** Quanto tempo a espera guardada vale; passado isso, a tela volta ao formulário. A tela não promete prazo, e este número não garante que a escrita no servidor já acabou. */
-export const ESPERA_MAXIMA_MIN = 4;
+/** Quanto tempo a espera guardada vale; passado isso, a tela volta ao formulário. Folga sobre os mais de 12 minutos do retorno de 14/12, para quem volta não pedir de novo (e pagar duas vezes). A tela não promete prazo, e este número não garante que a escrita no servidor já acabou. */
+export const ESPERA_MAXIMA_MIN = 20;
 export const ESPERA_MAXIMA_MS = ESPERA_MAXIMA_MIN * 60_000;
 
 const CHAVE_ESPERA = "objetivo-escrevendo";
