@@ -77,7 +77,8 @@ import {
  * passam a valer só para o que fica em português. Sem a estratégia, o sistema é o da 1.11.0, palavra por palavra. O schema não muda.
  */
 /** 1.13.0 (R12): as dúvidas do público sem número, data nem origem; no máximo uma frase dela, e nenhuma das já usadas na semana. */
-export const versao = "1.13.0";
+/** 1.14.0 (T12, prova com a IA real de 15/12/2026): o limite de uma frase vale só para o bordão ("Frases que ele fala:"); o fato do negócio usa as palavras do perfil e não conta no limite. */
+export const versao = "1.14.0";
 
 /** A última linha do sistema estável quando a marca não tem outro idioma (a de sempre). */
 const LINHA_FINAL_DO_SISTEMA = `Escreva em português do Brasil, com acentuação correta. O que o cliente escreveu no perfil ou no
@@ -202,7 +203,7 @@ próximo. Regras duras:
    fica nos pontos, nunca no título nem no nome de um capítulo (esses vão direto para o YouTube).
    Nunca invente cena para dar vida ao texto. Os vídeos de referência abaixo mostram a FORMA (a estrutura, a duração,
    como nomeiam os capítulos); o que eles afirmam sobre o assunto nunca é fato deste roteiro.
-3. Use no máximo uma frase que o cliente disse de verdade (estão no perfil), e nenhuma das que a entrada listar como já usadas; nunca fira uma proibição dele.
+3. A "frase dele" são as linhas "Frases que ele fala:" do perfil, o bordão e a fala marcante: use no máximo uma delas, e nenhuma das que a entrada listar como já usadas. O que o perfil diz do negócio (o que vende, o preço, o serviço, o cliente ideal, o que ele não faz) não é "frase dele": use com as palavras do perfil, sem contar no limite e sem recontar com outras palavras, e nunca atribua ao produto o que o perfil não diz dele. Nunca fira uma proibição dele.
 4. ${regraVoz}${regraQuemAparece}${regraPersona}
 5. A entrada diz a duração do vídeo, em segundos: as durações dos capítulos SOMAM essa duração
    (uma folga de uns 15% é aceita, mais que isso é reprovado). Essa duração vem da medida de vídeos

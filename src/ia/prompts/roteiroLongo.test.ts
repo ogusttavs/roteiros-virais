@@ -34,7 +34,7 @@ const entrada = (extra: Partial<Parameters<typeof roteiroLongo.montarEntrada>[0]
 
 describe("o prompt do roteiro longo", () => {
   it("é uma tarefa própria, no modelo forte, com versão", () => {
-    expect(roteiroLongo.versao).toBe("1.13.0");
+    expect(roteiroLongo.versao).toBe("1.14.0");
     expect(roteiroLongo.nivel).toBe("forte");
   });
 
@@ -45,6 +45,14 @@ describe("o prompt do roteiro longo", () => {
     // as de como desligar os capítulos automáticos e de acesso à opção não mudam o que se escreve
     for (const numero of ["R-YT-VIDEO-09", "R-YT-VIDEO-10", "R-YT-VIDEO-11", "R-YT-VIDEO-12", "R-YT-VIDEO-14", "R-YT-VIDEO-15"]) expect(texto).not.toContain(numero);
     expect(REGRAS_YT_CAPITULOS).toHaveLength(11);
+  });
+
+  it("T12: o limite de uma frase vale só para \"Frases que ele fala:\"; o fato do negócio usa as palavras do perfil e não conta", () => {
+    const texto = sistema();
+    expect(texto).toContain('são as linhas "Frases que ele fala:" do perfil');
+    expect(texto).toContain("use no máximo uma delas, e nenhuma das que a entrada listar como já usadas");
+    expect(texto).toContain('não é "frase dele": use com as palavras do perfil, sem contar no limite e sem recontar com outras palavras');
+    expect(texto).not.toContain("Use no máximo uma frase que o cliente disse de verdade");
   });
 
   it("diz o formato do capítulo: o gancho vem inteiro e o resto em pontos curtos, o último sem gancho", () => {

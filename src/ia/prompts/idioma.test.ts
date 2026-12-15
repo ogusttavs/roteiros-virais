@@ -92,8 +92,8 @@ describe("a regra nos prompts do roteiro curto, do longo e do carrossel", () => 
   const baseCarrossel = { perfilCompilado: "p", modeloNicho: "m", camadaExclusiva: "c", regrasCliente: [], tipo: "negocio" as const, ramoSaude: false };
 
   it("as versões dos três prompts subiram", () => {
-    expect(roteiro.versao).toBe("2.31.0");
-    expect(roteiroLongo.versao).toBe("1.13.0");
+    expect(roteiro.versao).toBe("2.32.0");
+    expect(roteiroLongo.versao).toBe("1.14.0");
     expect(carrossel.versao).toBe("2.5.0");
   });
 

@@ -121,8 +121,12 @@ import type { EsforcoIA, NivelIA } from "../tipos";
  * 1.13.0 (E76 PR 3, a estratégia de idioma): a marca que fala com mais de um país e escolheu escrever também em outro idioma recebe `CRITERIO_VARIOS_IDIOMAS`
  * (o idioma, sozinho, nunca reprova). Sem `variosIdiomas`, o sistema é o da 1.12.0, palavra por palavra. Com `variosIdiomas`, o desfazer da reprovação por
  * paráfrase (`fatoApoiadoPelasFontes`, chamado em `verificador.ts`) não roda: as travas dele são do português e não veem prazo nem promessa em inglês ou espanhol.
+ *
+ * 1.14.0 (T12, prova com a IA real de 15/12/2026, caso 8): o texto do prompt não mudou; `fatoApoiadoPelasFontes` deixa de contar como elemento novo a moldura do fato ("produto", "marca", "específico") e o nome próprio que as fontes DA MARCA já
+ * trazem ("Dr.Wash" em "kit multiuso da Dr.Wash como produto específico da marca"). Continua exigindo a frase citada dentro das fontes da marca, `soPorFato` e as travas de número, prazo e promessa; o que o fato tem de específico
+ * (produto, ingrediente, passo) segue tendo de estar na frase.
  */
-export const versao = "1.13.0";
+export const versao = "1.14.0";
 export const nivel: NivelIA = "barato";
 export const esforco: EsforcoIA | undefined = undefined;
 
@@ -387,6 +391,24 @@ function acrescentaPrazoOuResultado(fatoNormalizado: string, baseNormalizada: st
   return false;
 }
 
+/** As palavras de moldura que o verificador usa para descrever "o produto da marca" (T12): elas não são elemento novo do fato. */
+const RAIZES_DE_MOLDURA = new Set(["produ", "servi", "marca", "espec", "propr"]);
+
+/**
+ * T12 (prova com a IA real de 15/12/2026, caso 8): o nome próprio que o fato traz e que está nas fontes DA MARCA ("Dr.Wash" em "kit multiuso da Dr.Wash") não é elemento novo. Só conta o que vem depois
+ * da primeira palavra e começa em maiúscula; um nome que as fontes não têm continua sendo elemento novo.
+ */
+function raizesDeNomesPropriosNasFontes(fato: string, baseNormalizada: string): string[] {
+  const palavrasDaBase = new Set(baseNormalizada.split(" "));
+  return fato
+    .split(/[^\p{L}\p{N}]+/u)
+    .slice(1)
+    .filter((p) => p.length >= 4 && /^\p{Lu}/u.test(p))
+    .map(normalizarParaComparar)
+    .filter((p) => palavrasDaBase.has(p))
+    .map((p) => p.slice(0, 5));
+}
+
 /**
  * 1.11.0: o verificador reprovou por fato, mas o caso pode ser a paráfrase de algo que as fontes trazem. Só é apoiado quando: a frase que ele mesmo cita como fonte mais próxima existe de fato nas fontes
  * (nada de "nenhuma" nem de frase inventada); o fato repete pelo menos 60% do peso dessa frase (raízes das palavras) e traz no máximo UMA raiz de peso que a frase não tem (o acréscimo de um elemento novo
@@ -401,7 +423,9 @@ export function fatoApoiadoPelasFontes(fatoEspecifico: string | null, fonteMaisP
   const numeros = fatoEspecifico.match(/[0-9]+/g) ?? [];
   if (numeros.some((n) => !base.includes(n))) return false;
   if (acrescentaPrazoOuResultado(normalizarParaComparar(fatoEspecifico), base)) return false;
-  const raizesDoFato = [...new Set(raizesDeConteudo(fatoEspecifico))];
+  // T12: a moldura ("produto", "marca", "específico") e o nome próprio que as fontes da marca já trazem não contam como elemento novo; sobra o que o fato diz de específico.
+  const isentas = new Set([...RAIZES_DE_MOLDURA, ...raizesDeNomesPropriosNasFontes(fatoEspecifico, base)]);
+  const raizesDoFato = [...new Set(raizesDeConteudo(fatoEspecifico))].filter((r) => !isentas.has(r));
   if (raizesDoFato.length === 0) return false;
   const raizesDaFrase = new Set(raizesDeConteudo(fonteMaisProxima));
   const cobertas = raizesDoFato.filter((r) => raizesDaFrase.has(r)).length;

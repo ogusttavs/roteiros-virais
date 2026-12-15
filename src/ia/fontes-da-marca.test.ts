@@ -68,3 +68,70 @@ describe("montarFontesDaMarca", () => {
     expect(fatoApoiadoPelasFontes(FATO, GANCHO_DE_OUTRO.toLowerCase(), daMarca)).toBe(false);
   });
 });
+
+/**
+ * T12 (prova com a IA real de 15/12/2026, casos 5 e 8 do PR #345): o verificador citou como "fonte mais próxima" a linha do perfil que traz o produto, e o fato veio em linguagem de descrição
+ * ("kit multiuso da Dr.Wash como produto específico da marca"), que a conferência de raízes reprovava. As strings abaixo são as do log da prova.
+ */
+describe("o produto nomeado nas fontes DA MARCA, citado como produto da marca", () => {
+  const DR_WASH = {
+    fatos: { oQueVende: "o kit multiuso", preco: "R$ 65", clienteIdeal: "mora em apartamento pequeno", medos: ["comprar em quantidade e o produto perder a validade"], frasesDaFala: [], proibicoes: [], cenasFilmaveis: [], concorrentes: [], perfisAdmirados: [] },
+    resumo: "Marca própria de produtos de limpeza (Dr.Wash).",
+    referencias: [],
+  } as unknown as PerfilCompilado;
+  const MOFO = {
+    fatos: { oQueVende: "o removedor de mofo", preco: "R$ 45", clienteIdeal: "mora em apartamento com pouca ventilação no banheiro", medos: [], frasesDaFala: ["o problema não é o produto, é não selar depois"], proibicoes: [], cenasFilmaveis: [], concorrentes: [], perfisAdmirados: [] },
+    resumo: "Marca própria de produtos de limpeza (Dr.Wash).",
+    referencias: [],
+  } as unknown as PerfilCompilado;
+  const FATO_8 = "kit multiuso da Dr.Wash como produto específico da marca";
+  const FRASE_8 = "Vende o kit multiuso por R$ 65";
+  const marca = (perfil: PerfilCompilado) => montarFontesDaMarca({ perfilCompilado: perfilDaMarca(perfil), camadaExclusiva: "", tema: "o jeito certo de guardar produto de limpeza" });
+
+  it("caso 8: o kit está nas fontes da marca (a frase citada é a do perfil, escrita de outro jeito) e o texto o cita como da marca: aprova", () => {
+    const fontes = marca(DR_WASH);
+    expect(fontes).toContain("O que vende: o kit multiuso");
+    expect(fatoApoiadoPelasFontes(FATO_8, "O que vende: o kit multiuso", fontes)).toBe(true);
+    // A mesma frase como o verificador a escreveu no log, "recontada": só vale se estiver nas fontes; fora delas, nada é desfeito.
+    expect(fatoApoiadoPelasFontes(FATO_8, FRASE_8, fontes)).toBe(false);
+    expect(fatoApoiadoPelasFontes(FATO_8, FRASE_8, `${fontes}\n${FRASE_8}.`)).toBe(true);
+  });
+
+  it("o mesmo fato com o produto só na evidência de outro criador continua reprovado", () => {
+    const semOKit = { ...DR_WASH, fatos: { ...DR_WASH.fatos, oQueVende: "produtos de limpeza", preco: "" } } as PerfilCompilado;
+    const daMarca = marca(semOKit);
+    const completa = montarFontesDosFatos({
+      perfilCompilado: perfilDaMarca(semOKit),
+      camadaExclusiva: "",
+      tema: "o jeito certo de guardar produto de limpeza",
+      evidencias: [{ assunto: "produto", gancho: "O que vende: o kit multiuso, de outro criador", estrutura: "b", fechamento: "", chamadaFinal: "" }],
+    });
+    expect(completa).toContain("kit multiuso");
+    expect(daMarca).not.toContain("kit multiuso");
+    expect(fatoApoiadoPelasFontes(FATO_8, "O que vende: o kit multiuso, de outro criador", daMarca)).toBe(false);
+    expect(fatoApoiadoPelasFontes(FATO_8, "O que vende: o kit multiuso, de outro criador", completa)).toBe(true);
+  });
+
+  it("um nome próprio que NÃO está nas fontes continua contando como elemento novo", () => {
+    const fontes = marca(DR_WASH);
+    expect(fatoApoiadoPelasFontes("kit multiuso da Super Brilho como produto específico da marca", "O que vende: o kit multiuso", fontes)).toBe(false);
+  });
+
+  it("caso 5: o bordão do perfil virado em característica do produto (\"vem com o passo que falta\") continua reprovado", () => {
+    const fontes = marca(MOFO);
+    const fato = "removedor de mofo da Dr.Wash vem com o passo que falta, que é limpar e selar depois";
+    expect(fatoApoiadoPelasFontes(fato, "Frases que ele fala: o problema não é o produto, é não selar depois", fontes)).toBe(false);
+    expect(fatoApoiadoPelasFontes(fato, "O que vende: o removedor de mofo", fontes)).toBe(false);
+  });
+
+  it("um fato que só tem moldura e o nome da marca (nada específico para apoiar) não é desfeito", () => {
+    const fontes = marca(DR_WASH);
+    expect(fatoApoiadoPelasFontes("produto específico da marca Dr.Wash", "O que vende: o kit multiuso", fontes)).toBe(false);
+  });
+
+  it("nada some quando o fato acrescenta número, prazo ou resultado ao produto nomeado", () => {
+    const fontes = marca(DR_WASH);
+    expect(fatoApoiadoPelasFontes("kit multiuso da Dr.Wash custa R$ 99", "O que vende: o kit multiuso", fontes)).toBe(false);
+    expect(fatoApoiadoPelasFontes("kit multiuso da Dr.Wash seca em duas horas", "O que vende: o kit multiuso", fontes)).toBe(false);
+  });
+});

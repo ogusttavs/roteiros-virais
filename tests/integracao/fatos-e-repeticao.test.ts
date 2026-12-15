@@ -109,6 +109,12 @@ describe("frasesUsadasDaMarca", () => {
     expect(await frasesUsadasDaMarca(marcaA, [comNome, chamada, FRASE_A])).toEqual([FRASE_A]);
   });
 
+  it("T12: o fato do negócio (produto, preço) dito em outro roteiro não é \"frase dela\": só as frases do perfil entram na lista", async () => {
+    await guardarRoteiro(marcaA, `Vende o kit multiuso por R$ 65. ${FRASE_A}`);
+    expect(await frasesUsadasDaMarca(marcaA, [FRASE_A])).toEqual([FRASE_A]);
+    expect(await frasesUsadasDaMarca(marcaA, [])).toEqual([]);
+  });
+
   it("a frase que a própria pessoa escreveu no pedido não é repetição", async () => {
     await guardarRoteiro(marcaA, `${FRASE_A}. ${FRASE_B}`);
     expect(await frasesUsadasDaMarca(marcaA, [FRASE_A, FRASE_B], [`fale sobre: ${FRASE_A}`, null])).toEqual([FRASE_B]);

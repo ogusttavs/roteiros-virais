@@ -342,7 +342,8 @@ import { regrasDoReels, textoRegras, textoRegrasStory } from "./regras-formato";
  * `lembreteDoIdioma`). Sem a estratégia (marca de um país só, ou "só português"), o sistema é o da 2.29.0, palavra por palavra. O schema não muda.
  */
 /** 2.31.0 (R12, retorno de 14/12/2026): as dúvidas do público chegam sem número, data nem origem (o roteiro dizia "21 comentários no YouTube" como se fosse dado da marca); no máximo uma frase dela, e nenhuma das já usadas na semana. */
-export const versao = "2.31.0";
+/** 2.32.0 (T12, prova com a IA real de 15/12/2026): o limite de uma frase vale só para o bordão ("Frases que ele fala:"); o fato do negócio usa as palavras do perfil e não conta no limite. */
+export const versao = "2.32.0";
 
 /** A última linha do sistema estável quando a marca não tem outro idioma (a de sempre). */
 const LINHA_FINAL_DO_SISTEMA = `Escreva em português do Brasil, com acentuação correta. O que o cliente escreveu no perfil ou
@@ -665,8 +666,11 @@ gravar com a própria cara no celular. Regras duras:
    nem sugira gravar o procedimento em andamento num paciente (R-CONF-07).
 2. O roteiro cita a evidência (ids de vídeo do banco) que sustenta o tema e a estrutura. Sem
    evidência, diga isso e não invente.
-3. O roteiro usa no máximo uma frase que o cliente disse de verdade (estão no perfil), e
-   nenhuma das que a entrada listar como já usadas; nunca fere uma proibição dele.
+3. A "frase dele" são as linhas "Frases que ele fala:" do perfil, o bordão e a fala marcante: o
+   roteiro usa no máximo uma delas, e nenhuma das que a entrada listar como já usadas. O que o
+   perfil diz do negócio (o que vende, o preço, o serviço, o cliente ideal, o que ele não faz) não
+   é "frase dele": use com as palavras do perfil, sem contar no limite e sem recontar com outras
+   palavras, e nunca atribua ao produto o que o perfil não diz dele. Nunca fere uma proibição dele.
 4. Sem travessão, sem emoji, sem jargão em nenhum campo de texto.
 ${regra5}
 6. Não repita o ângulo de um roteiro recente do mesmo cliente (lista abaixo, com o gancho de

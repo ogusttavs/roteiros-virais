@@ -442,11 +442,29 @@ describe("montarSistemaEstavel, regras de plataforma no Reels falado (R1, item 2
   });
 });
 
+describe("a frase dele e o fato do negócio (T12, 15/12/2026)", () => {
+  const SISTEMA = montarSistemaEstavel({ perfilCompilado: "perfil", modeloNicho: "modelo", camadaExclusiva: "camada", regrasCliente: [], tipo: "negocio", formato: "reels", estilo: "falado" });
+
+  it("o limite de uma frase vale só para as linhas \"Frases que ele fala:\"; produto, preço e serviço do perfil usam as palavras do perfil e não contam", () => {
+    expect(SISTEMA).toContain('são as linhas "Frases que ele fala:" do perfil');
+    expect(SISTEMA).toContain("usa no máximo uma delas, e nenhuma das que a entrada listar como já usadas");
+    expect(SISTEMA).toMatch(/\(o que vende, o preço, o serviço, o cliente ideal, o que ele não faz\) não\s+é "frase dele": use com as palavras do perfil, sem contar no limite e sem recontar com outras\s+palavras/);
+    expect(SISTEMA).toContain("nunca atribua ao produto o que o perfil não diz dele");
+    expect(SISTEMA).not.toContain("O roteiro usa no máximo uma frase que o cliente disse de verdade");
+  });
+
+  it("o rótulo que a regra cita é o que o perfil compilado escreve", async () => {
+    const { formatarPerfilCompilado } = await import("@/servicos/briefing");
+    const perfil = { fatos: { oQueVende: "kit", preco: "R$ 65", clienteIdeal: "x", medos: [], frasesDaFala: ["o problema não é o produto, é não selar depois"], proibicoes: [], cenasFilmaveis: [], concorrentes: [], perfisAdmirados: [] }, resumo: "r", referencias: [] } as unknown as Parameters<typeof formatarPerfilCompilado>[0];
+    expect(formatarPerfilCompilado(perfil)).toContain("Frases que ele fala: o problema não é o produto, é não selar depois");
+  });
+});
+
 describe("o roteiro não inventa fato (04/10/2026)", () => {
   const SISTEMA = montarSistemaEstavel({ perfilCompilado: "perfil", modeloNicho: "modelo", camadaExclusiva: "camada", regrasCliente: [], tipo: "negocio", formato: "reels", estilo: "falado" });
 
   it("a versão do prompt subiu e a regra dura está no sistema, com o espaço marcado entre colchetes", () => {
-    expect(versao).toBe("2.31.0");
+    expect(versao).toBe("2.32.0");
     expect(SISTEMA).toContain("Nenhum fato que ninguém contou");
     expect(SISTEMA).toContain("[diga aqui onde você está]");
     expect(SISTEMA).toContain("Nunca invente cena para dar vida ao texto");
@@ -545,7 +563,7 @@ describe("a pergunta do público presa ao roteiro (E28, parte 3)", () => {
   });
 
   it("a versão do prompt subiu", () => {
-    expect(versao).toBe("2.31.0");
+    expect(versao).toBe("2.32.0");
   });
 });
 
