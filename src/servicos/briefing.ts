@@ -305,7 +305,7 @@ export async function avaliarResposta(
 
   if (avaliacaoGuardada && respostaGuardada === resposta) {
     // Uma avaliação gravada antes da conferência por código também passa por ela (sem IA), e é gravada assim.
-    avaliacao = semPedidoDeComplemento(comSugestaoConferida(avaliacaoGuardada, fontes.texto));
+    avaliacao = comSugestaoConferida(avaliacaoGuardada, fontes.texto);
     reusada = true;
   } else {
     ({ dados: avaliacao } = await gerarComVerificacao({
