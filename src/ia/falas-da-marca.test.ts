@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { acharCitacaoDeComentarios, frasesQueAparecem } from "./falas-da-marca";
+import { acharCitacaoDeComentarios, fraseContaComoAssinatura, frasesQueAparecem } from "./falas-da-marca";
 
 describe("acharCitacaoDeComentarios", () => {
   it("pega a frase real do retorno de 14/12 e as variações dela", () => {
@@ -56,7 +56,28 @@ describe("frasesQueAparecem", () => {
     expect(frasesQueAparecem("o deserto não é um lugar de morada", [FRASE])).toEqual([]);
   });
 
-  it("frase de uma ou duas palavras é jeito de falar, não assinatura: não conta", () => {
-    expect(frasesQueAparecem("olha só, bora lá", ["olha só", "bora"])).toEqual([]);
+  it("com menos de cinco palavras é jeito de falar, não assinatura: não conta", () => {
+    expect(frasesQueAparecem("olha só, bora lá, sem dó nenhum", ["olha só", "bora", "sem dó nenhum"])).toEqual([]);
+    expect(fraseContaComoAssinatura("uma frase de quatro")).toBe(false);
+    expect(fraseContaComoAssinatura("agora são cinco palavras aqui")).toBe(true);
+  });
+
+  it("chamada para agir não é assinatura, nem frase com o nome da marca", () => {
+    for (const chamada of [
+      "me chama no whatsapp agora mesmo",
+      "o link está na minha bio",
+      "comenta aqui embaixo o que você acha",
+      "salva esse vídeo para ver depois",
+      "segue a gente para ver mais",
+      "compartilha com quem precisa ouvir isso",
+      "manda uma mensagem para a gente",
+    ]) {
+      expect(fraseContaComoAssinatura(chamada), chamada).toBe(false);
+    }
+    expect(fraseContaComoAssinatura("Na Casa Limpa a mancha não volta", "Casa Limpa")).toBe(false);
+    expect(fraseContaComoAssinatura("na casa limpinha a mancha não volta", "Casa Limpa")).toBe(true);
+    // Palavras parecidas com chamada, numa assinatura de verdade, continuam contando.
+    expect(fraseContaComoAssinatura("quem segue em frente não volta atrás")).toBe(true);
+    expect(fraseContaComoAssinatura("quem salva uma vida salva o mundo")).toBe(true);
   });
 });

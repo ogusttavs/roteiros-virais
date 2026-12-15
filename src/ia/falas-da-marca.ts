@@ -30,10 +30,33 @@ export function acharCitacaoDeComentarios(texto: string): string | null {
 }
 
 /** Uma frase dela com menos palavras que isto é jeito de falar ("olha só"), não assinatura: não entra na memória nem reprova. */
-export const MINIMO_DE_PALAVRAS_DA_FRASE = 3;
+export const MINIMO_DE_PALAVRAS_DA_FRASE = 5;
 
-export function fraseContaComoAssinatura(frase: string): boolean {
-  return normalizarFala(frase).split(" ").filter(Boolean).length >= MINIMO_DE_PALAVRAS_DA_FRASE;
+/** Chamada para agir (já normalizada): é para repetir de um vídeo para o outro, então nunca conta como frase marcante. */
+const CHAMADA = new RegExp(
+  String.raw`\b(?:${[
+    "me chama",
+    "me manda",
+    "(?:chama|chame) (?:no|na|a gente)",
+    "(?:manda|mande) (?:uma )?mensagem",
+    "(?:na|da) (?:minha |nossa )?bio",
+    "whatsapp|whats|zap|direct|inbox",
+    "(?:comenta|comente) (?:aqui|abaixo|embaixo|nos comentarios)",
+    "(?:compartilha|compartilhe) (?:com quem|esse|este|o video)",
+    "(?:segue|siga) (?:a gente|o perfil|a pagina|para mais|pra mais)",
+    "(?:salva|salve|curte|curta) (?:esse|este|o) (?:video|post)",
+    "(?:marca|marque) (?:um amigo|alguem)",
+    "clica|clique|agende",
+    "se inscreve|inscreva se",
+  ].join("|")})\b`,
+);
+
+/** Cinco palavras ou mais, sem ser chamada para agir e sem o nome da marca (os dois se repetem de propósito). */
+export function fraseContaComoAssinatura(frase: string, nomeDaMarca?: string | null): boolean {
+  const normal = normalizarFala(frase);
+  if (normal.split(" ").filter(Boolean).length < MINIMO_DE_PALAVRAS_DA_FRASE || CHAMADA.test(normal)) return false;
+  const marca = normalizarFala(nomeDaMarca ?? "");
+  return marca === "" || !` ${normal} `.includes(` ${marca} `);
 }
 
 /** As frases (como foram escritas) que aparecem no texto, comparadas por palavras inteiras. */

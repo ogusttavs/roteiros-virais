@@ -853,7 +853,8 @@ export async function gerarComVerificacao<T>(
   const reparado = segunda.reparavel ? await repararOQueSobrou(params, segunda) : null;
   if (reparado) return reparado;
 
-  throw new ErroReprovadoDuasVezes(`tarefa "${params.tarefa}" reprovada duas vezes: ${segunda.motivos.join("; ")}`, segunda.dados);
+  const motivos = [...motivosSemAsFrases(segunda.motivos, params.frasesSemRepetir ?? []), ...segunda.frasesRepetidas];
+  throw new ErroReprovadoDuasVezes(`tarefa "${params.tarefa}" reprovada duas vezes: ${motivos.join("; ")}`, segunda.dados);
 }
 
 /** O que a segunda tentativa lê a mais quando a primeira reprovou por fato sem apoio (T80): tirar a frase, não reescrever o slide e não inventar outro costume. */
@@ -920,7 +921,7 @@ async function repararOQueSobrou<T>(
         saida: conferencia.dados as Record<string, unknown>,
         uso: { tokensEntrada: 0, tokensSaida: 0, tokensCacheLeitura: 0, tokensCacheEscrita: 0 },
       });
-      return { dados: conferencia.dados, geracaoId, avisos: params.avisarExtra?.(conferencia.dados, 2) ?? [] };
+      return { dados: conferencia.dados, geracaoId, avisos: [...avisosDasFrases(conferencia.frasesRepetidas), ...(params.avisarExtra?.(conferencia.dados, 2) ?? [])] };
     }
     if (!conferencia.reparavel) return null;
     atual = { dados: conferencia.dados, motivos: conferencia.motivos };
@@ -969,7 +970,7 @@ function opcoesVerificacaoLocal<T>(params: ParametrosGeracaoVerificada<T>, dados
   };
 }
 
-type ConferenciaDaSaida<T> = { aprovado: boolean; dados: T; motivos: string[]; evidencias: number[]; reparavel: boolean };
+type ConferenciaDaSaida<T> = { aprovado: boolean; dados: T; motivos: string[]; evidencias: number[]; reparavel: boolean; frasesRepetidas: string[] };
 
 /**
  * A conferência de uma saída (locais, correção mecânica, `verificarExtra` e o verificador de texto), sem gerar nada: serve à saída de uma tentativa e à saída consertada pelo reparo. `reparavel`
@@ -981,13 +982,17 @@ export async function conferirSaida<T>(params: ParametrosGeracaoVerificada<T>, d
   let evidencias = params.extrairEvidencias?.(dados) ?? [];
   // As conferências locais de sempre mais as da tarefa (`verificarExtra`); a correção mecânica abaixo é conferida pelas duas, nunca só pelas de sempre.
   const conferirLocalmente = (camposDaTentativa: Record<string, string>, dadosDaTentativa: T) => {
-    const base = verificarLocalmente(camposDaTentativa, opcoesVerificacaoLocal(params, dadosDaTentativa));
+    const conferidos = verificarLocalmente(camposDaTentativa, opcoesVerificacaoLocal(params, dadosDaTentativa));
+    // R12 (achado da segurança): a frase dela repetida pede a reescrita uma vez, mas na segunda tentativa não reprova mais; ninguém fica sem roteiro por isso.
+    const repetidas = tentativa === 2 ? conferidos.motivos.flatMap((m) => avisoDaFraseRepetida(m, params.frasesSemRepetir ?? [])) : [];
+    const motivosDaBase = tentativa === 2 ? conferidos.motivos.filter((m) => !MOTIVO_DE_FRASE_REPETIDA.test(m)) : conferidos.motivos;
+    const base = { aprovado: motivosDaBase.length === 0, motivos: motivosDaBase, repetidas };
     const extras = params.verificarExtra?.(dadosDaTentativa, tentativa) ?? [];
     if (extras.length === 0) return base;
     // E50 parte 2 (PR 2): as de conformidade (R-CONF) vêm antes de todas as outras no que a tentativa seguinte lê.
     const todos = [...base.motivos, ...extras];
     const conformidade = todos.filter((m) => m.startsWith("R-CONF-"));
-    return { aprovado: false, motivos: [...conformidade, ...todos.filter((m) => !m.startsWith("R-CONF-"))] };
+    return { aprovado: false, motivos: [...conformidade, ...todos.filter((m) => !m.startsWith("R-CONF-"))], repetidas };
   };
   let local = conferirLocalmente(campos, dados);
 
@@ -1080,18 +1085,39 @@ export async function conferirSaida<T>(params: ParametrosGeracaoVerificada<T>, d
     });
   }
 
-  return { aprovado, dados, motivos, evidencias, reparavel };
+  const frasesRepetidas = local.repetidas;
+  if (aprovado && frasesRepetidas.length > 0) logger.warn({ clienteId: params.clienteId, tarefa: params.tarefa, avisos: frasesRepetidas }, "verificador: frase dela repetida, aceita na segunda tentativa");
+
+  return { aprovado, dados, motivos, evidencias, reparavel, frasesRepetidas };
 }
+
+const MOTIVO_DE_FRASE_REPETIDA = /^(.+?): repete a frase "(.+)", que já saiu/;
+
+/** O motivo de frase repetida sem a frase: o campo e a posição dela na lista (é o que pode ir para o log e para o erro). */
+function avisoDaFraseRepetida(motivo: string, frases: readonly string[]): string[] {
+  const achado = MOTIVO_DE_FRASE_REPETIDA.exec(motivo);
+  return achado ? [`${achado[1]}: repete a frase ${frases.indexOf(achado[2]) + 1} da lista das já usadas`] : [];
+}
+
+/** Os motivos como podem sair no erro (log e Sentry): o que citar uma frase dela é trocado pela posição da frase na lista. */
+function motivosSemAsFrases(motivos: readonly string[], frases: readonly string[]): string[] {
+  return motivos.map((motivo) => {
+    const indice = frases.findIndex((frase) => frasesQueAparecem(motivo, [frase]).length > 0);
+    return indice < 0 ? motivo : `motivo omitido por citar a frase ${indice + 1} da lista`;
+  });
+}
+
+const avisosDasFrases = (repetidas: readonly string[]) => repetidas.map((aviso) => `${aviso}; aceito na segunda tentativa`);
 
 async function tentarGerarEVerificar<T>(
   params: ParametrosGeracaoVerificada<T>,
   tentativa: 1 | 2 = 1,
-): Promise<{ aprovado: boolean; dados: T; motivos: string[]; geracaoId: number; avisos: string[]; reparavel: boolean }> {
+): Promise<{ aprovado: boolean; dados: T; motivos: string[]; geracaoId: number; avisos: string[]; reparavel: boolean; frasesRepetidas: string[] }> {
   const inicio = Date.now();
   const resultado = await gerarEstruturado(params);
   const duracaoMs = Date.now() - inicio;
 
-  const { aprovado, dados, motivos, evidencias, reparavel } = await conferirSaida(params, resultado.dados, tentativa);
+  const { aprovado, dados, motivos, evidencias, reparavel, frasesRepetidas } = await conferirSaida(params, resultado.dados, tentativa);
 
   const geracaoId = await registrarGeracao({
     tarefa: params.tarefa,
@@ -1112,7 +1138,7 @@ async function tentarGerarEVerificar<T>(
     duracaoMs,
   });
 
-  return { aprovado, dados, motivos, geracaoId, avisos: params.avisarExtra?.(dados, tentativa) ?? [], reparavel };
+  return { aprovado, dados, motivos, geracaoId, avisos: [...avisosDasFrases(frasesRepetidas), ...(params.avisarExtra?.(dados, tentativa) ?? [])], reparavel, frasesRepetidas };
 }
 
 /**

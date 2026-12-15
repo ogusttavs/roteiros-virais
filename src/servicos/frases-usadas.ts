@@ -5,8 +5,8 @@
 import { and, eq, gte } from "drizzle-orm";
 
 import { db } from "@/db";
-import { roteiros } from "@/db/schema";
-import { frasesQueAparecem } from "@/ia/falas-da-marca";
+import { clientes, roteiros } from "@/db/schema";
+import { fraseContaComoAssinatura, frasesQueAparecem } from "@/ia/falas-da-marca";
 
 export const DIAS_DA_MEMORIA_DE_FRASES = 7;
 
@@ -24,7 +24,11 @@ function textosDoConteudo(valor: unknown): string[] {
  */
 export async function frasesUsadasDaMarca(clienteId: number, frasesDaFala: readonly string[], pedido: readonly (string | null | undefined)[] = [], agora: Date = new Date()): Promise<string[]> {
   const pedidas = new Set(frasesQueAparecem(pedido.filter(Boolean).join(" . "), frasesDaFala));
-  const candidatas = [...new Set(frasesDaFala)].filter((frase) => !pedidas.has(frase));
+  const ouvidas = [...new Set(frasesDaFala)].filter((frase) => !pedidas.has(frase));
+  if (ouvidas.length === 0) return [];
+  // O nome da marca e as chamadas para agir se repetem de propósito: frase assim não entra na lista.
+  const [marca] = await db().select({ nome: clientes.nome }).from(clientes).where(eq(clientes.id, clienteId));
+  const candidatas = ouvidas.filter((frase) => fraseContaComoAssinatura(frase, marca?.nome));
   if (candidatas.length === 0) return [];
   const desde = new Date(agora.getTime() - DIAS_DA_MEMORIA_DE_FRASES * 24 * 60 * 60 * 1000);
   const linhas = await db()

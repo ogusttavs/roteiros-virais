@@ -102,6 +102,13 @@ describe("frasesUsadasDaMarca", () => {
     expect(await frasesUsadasDaMarca(marcaA, [FRASE_A, FRASE_B])).toEqual([]);
   });
 
+  it("frase com o nome da marca e chamada não entram, mesmo já ditas", async () => {
+    const comNome = "no [teste] Frases a a gente cuida de você";
+    const chamada = "me chama no whatsapp agora mesmo";
+    await guardarRoteiro(marcaA, `${comNome}. ${chamada}. ${FRASE_A}`);
+    expect(await frasesUsadasDaMarca(marcaA, [comNome, chamada, FRASE_A])).toEqual([FRASE_A]);
+  });
+
   it("a frase que a própria pessoa escreveu no pedido não é repetição", async () => {
     await guardarRoteiro(marcaA, `${FRASE_A}. ${FRASE_B}`);
     expect(await frasesUsadasDaMarca(marcaA, [FRASE_A, FRASE_B], [`fale sobre: ${FRASE_A}`, null])).toEqual([FRASE_B]);
