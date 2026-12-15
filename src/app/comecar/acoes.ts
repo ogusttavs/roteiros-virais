@@ -37,11 +37,18 @@ export async function salvarDadosFixosAction(dadosBrutos: unknown): Promise<Resu
   }
 }
 
-export async function salvarRascunhoAction(perguntaId: string, resposta: string, transcricaoBruta?: string) {
+export async function salvarRascunhoAction(perguntaId: string, resposta: string, transcricaoBruta?: string): Promise<ResultadoAcao<void>> {
   await exigirForaDoVerComo();
   await exigirAssinaturaValida({ soDepoisDoBriefing: true });
   const cliente = await clienteDaSessaoAtual();
-  await salvarRascunho(cliente.id, perguntaId, resposta, cliente.tipo, transcricaoBruta);
+  // T14: a resposta acima do teto volta como frase de tela (a exceção viraria o texto genérico do Next em produção e acenderia o aviso de rede); nada foi gravado.
+  try {
+    await salvarRascunho(cliente.id, perguntaId, resposta, cliente.tipo, transcricaoBruta);
+    return { ok: true, dado: undefined };
+  } catch (erro) {
+    if (erro instanceof ErroRespostaGrandeDemais) return { ok: false, erro: erro.message };
+    throw erro;
+  }
 }
 
 export async function avaliarRespostaAction(perguntaId: string, resposta: string) {

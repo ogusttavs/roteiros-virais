@@ -147,8 +147,9 @@ export function ComecarWizard({
    * PROXIMO.md). So depois de o servidor confirmar, para nunca mostrar como salvo o que nao foi.
    */
   const salvarRascunho = useCallback(async (perguntaId: string, texto: string, transcricaoBruta?: string) => {
-    await salvarRascunhoAction(perguntaId, texto, transcricaoBruta);
-    setRespostas((atual) => (atual[perguntaId] === texto ? atual : { ...atual, [perguntaId]: texto }));
+    const resultado = await salvarRascunhoAction(perguntaId, texto, transcricaoBruta);
+    if (resultado.ok) setRespostas((atual) => (atual[perguntaId] === texto ? atual : { ...atual, [perguntaId]: texto }));
+    return resultado;
   }, []);
 
   /**

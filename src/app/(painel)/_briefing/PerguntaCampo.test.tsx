@@ -6,9 +6,11 @@
  * `onTranscrito` que o gancho chama).
  */
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
 
 import type { PerguntaBriefing } from "@/config/briefing";
+import { ErroDeAcao } from "@/lib/resultado-acao";
+import { textosBriefing } from "@/textos/briefing";
 
 let onTranscritoCapturado: ((texto: string, duracaoS: number) => void | Promise<void>) | null = null;
 
@@ -24,9 +26,13 @@ vi.mock("./acoes", () => ({
   organizarFalaBriefingAction: vi.fn(async (_pergunta: string, textoFalado: string) => `organizado: ${textoFalado}`),
 }));
 
+const conexaoEstavel = { semConexao: false, avisarRedeOk: () => undefined };
+// Identidade estável, como o `useCallback` do real: uma função nova a cada render refaria o efeito que salva ao desmontar.
+const tratarFalhaEstavel = (erro: unknown, padrao: string) => (erro instanceof ErroDeAcao ? erro.message : padrao);
+
 vi.mock("@/ui/ConexaoContext", () => ({
-  useConexao: () => ({ semConexao: false, avisarRedeOk: vi.fn() }),
-  useTratarFalha: () => (_erro: unknown, padrao: string) => padrao,
+  useConexao: () => conexaoEstavel,
+  useTratarFalha: () => tratarFalhaEstavel,
 }));
 
 vi.mock("../_casca/TrocaMarcaContext", () => ({
@@ -55,7 +61,7 @@ afterEach(() => {
 
 describe("PerguntaCampo, Responder falando", () => {
   it("campo vazio: a fala organizada substitui (comportamento de sempre)", async () => {
-    const onSalvarRascunho = vi.fn().mockResolvedValue(undefined);
+    const onSalvarRascunho = vi.fn().mockResolvedValue({ ok: true, dado: undefined });
     render(
       <PerguntaCampo
         pergunta={PERGUNTA}
@@ -79,7 +85,7 @@ describe("PerguntaCampo, Responder falando", () => {
   });
 
   it("campo com texto: a fala organizada entra numa linha nova, sem apagar o que já estava", async () => {
-    const onSalvarRascunho = vi.fn().mockResolvedValue(undefined);
+    const onSalvarRascunho = vi.fn().mockResolvedValue({ ok: true, dado: undefined });
     render(
       <PerguntaCampo
         pergunta={PERGUNTA}
@@ -105,7 +111,7 @@ describe("PerguntaCampo, Responder falando", () => {
   });
 
   it("desfazer depois de somar volta exatamente ao texto de antes da segunda gravação", async () => {
-    const onSalvarRascunho = vi.fn().mockResolvedValue(undefined);
+    const onSalvarRascunho = vi.fn().mockResolvedValue({ ok: true, dado: undefined });
     render(
       <PerguntaCampo
         pergunta={PERGUNTA}
@@ -147,7 +153,7 @@ describe("PerguntaCampo, sugestão de resposta (E37a, item 2)", () => {
         pergunta={PERGUNTA}
         resposta="O que o negócio faz."
         avaliacao={AVALIACAO}
-        onSalvarRascunho={vi.fn()}
+        onSalvarRascunho={vi.fn().mockResolvedValue({ ok: true, dado: undefined })}
         onAvaliar={vi.fn()}
         onAtualizado={vi.fn()}
         meta={9}
@@ -170,7 +176,7 @@ describe("PerguntaCampo, sugestão de resposta (E37a, item 2)", () => {
         pergunta={PERGUNTA}
         resposta="O que o negócio faz."
         avaliacao={AVALIACAO}
-        onSalvarRascunho={vi.fn().mockResolvedValue(undefined)}
+        onSalvarRascunho={vi.fn().mockResolvedValue({ ok: true, dado: undefined })}
         onAvaliar={vi.fn()}
         onAtualizado={vi.fn()}
         meta={9}
@@ -208,7 +214,7 @@ describe("PerguntaCampo, sugestão com dado para completar (E76 PR 1)", () => {
         pergunta={PERGUNTA}
         resposta="O que o negócio faz."
         avaliacao={AVALIACAO_COM_COLCHETE}
-        onSalvarRascunho={vi.fn().mockResolvedValue(undefined)}
+        onSalvarRascunho={vi.fn().mockResolvedValue({ ok: true, dado: undefined })}
         onAvaliar={onAvaliar}
         onAtualizado={vi.fn()}
         meta={9}
@@ -255,7 +261,7 @@ describe("PerguntaCampo, resposta na meta (retorno de 14/12, item 4)", () => {
         pergunta={PERGUNTA}
         resposta="O que o negócio faz."
         avaliacao={avaliacao}
-        onSalvarRascunho={vi.fn().mockResolvedValue(undefined)}
+        onSalvarRascunho={vi.fn().mockResolvedValue({ ok: true, dado: undefined })}
         onAvaliar={vi.fn()}
         onAtualizado={vi.fn()}
         meta={8}
@@ -277,5 +283,95 @@ describe("PerguntaCampo, resposta na meta (retorno de 14/12, item 4)", () => {
     expect(screen.getByText("Se quiser, dá para responder assim")).toBeTruthy();
     expect(screen.queryByText("Sugestão de resposta")).toBeNull();
     expect(screen.getByRole("button", { name: "Usar esta sugestão" })).toBeTruthy();
+  });
+});
+
+describe("PerguntaCampo, o teto de caracteres da resposta (T14)", () => {
+  const OK = { ok: true, dado: undefined };
+  const GRANDE_DEMAIS = textosBriefing.pergunta.respostaGrandeDemais;
+
+  function montar(onSalvarRascunho: Mock, variante: "wizard" | "vivo" = "wizard") {
+    render(
+      <PerguntaCampo
+        pergunta={PERGUNTA}
+        resposta=""
+        avaliacao={null}
+        onSalvarRascunho={onSalvarRascunho}
+        onAvaliar={vi.fn()}
+        onAtualizado={vi.fn()}
+        meta={8}
+        variante={variante}
+      />,
+    );
+    return screen.getByLabelText(PERGUNTA.enunciado) as HTMLTextAreaElement;
+  }
+
+  async function digitarESalvar(campo: HTMLTextAreaElement, tamanho: number) {
+    vi.useFakeTimers();
+    try {
+      fireEvent.change(campo, { target: { value: "a".repeat(tamanho) } });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(900);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
+  it("20.001 caracteres ao salvar: mostra a frase do servidor, em alerta", async () => {
+    const salvar = vi.fn().mockResolvedValue({ ok: false, erro: GRANDE_DEMAIS });
+    const campo = montar(salvar);
+    await digitarESalvar(campo, 20_001);
+    expect(salvar).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("alert").textContent).toContain(GRANDE_DEMAIS);
+  });
+
+  it("a recusa do teto não mostra o aviso de rascunho só nesta tela (e não passa pelo caminho que acende 'Sem conexão')", async () => {
+    const salvar = vi.fn().mockResolvedValue({ ok: false, erro: GRANDE_DEMAIS });
+    const campo = montar(salvar);
+    await digitarESalvar(campo, 20_001);
+    expect(screen.queryByText(textosBriefing.pergunta.rascunhoComErro)).toBeNull();
+    // O indicador segue como "ainda não salvo", sem a cor nem a frase de erro de rascunho.
+    expect(screen.getByText(textosBriefing.pergunta.rascunhoAindaNao)).toBeTruthy();
+  });
+
+  it("erro de outro tipo ao salvar: só a mensagem genérica de hoje, sem alerta", async () => {
+    const salvar = vi.fn().mockRejectedValue(new Error("falhou"));
+    const campo = montar(salvar);
+    await digitarESalvar(campo, 100);
+    expect(screen.getByText(textosBriefing.pergunta.rascunhoComErro)).toBeTruthy();
+    expect(screen.queryByText(GRANDE_DEMAIS)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("a frase do servidor some quando a pessoa encurta e o salvamento volta a dar certo", async () => {
+    const salvar = vi.fn().mockResolvedValueOnce({ ok: false, erro: GRANDE_DEMAIS }).mockResolvedValue(OK);
+    const campo = montar(salvar);
+    await digitarESalvar(campo, 20_001);
+    expect(screen.queryByText(GRANDE_DEMAIS)).not.toBeNull();
+    await digitarESalvar(campo, 500);
+    expect(screen.queryByText(GRANDE_DEMAIS)).toBeNull();
+  });
+
+  it.each(["wizard", "vivo"] as const)("%s: o aviso de tamanho não aparece antes de 18 mil", (variante) => {
+    const campo = montar(vi.fn().mockResolvedValue(OK), variante);
+    fireEvent.change(campo, { target: { value: "a".repeat(17_999) } });
+    expect(screen.queryByTestId("aviso-de-tamanho")).toBeNull();
+  });
+
+  it.each(["wizard", "vivo"] as const)("%s: aparece a partir de 18 mil, perto do teto", (variante) => {
+    const campo = montar(vi.fn().mockResolvedValue(OK), variante);
+    fireEvent.change(campo, { target: { value: "a".repeat(18_000) } });
+    const aviso = screen.getByTestId("aviso-de-tamanho");
+    expect(aviso.textContent).toContain(textosBriefing.pergunta.pertoDoTeto(20_000));
+    expect(aviso.getAttribute("role")).toBe("status");
+  });
+
+  it("passou de 20 mil: o aviso diz que passou, com texto (não só cor)", () => {
+    const campo = montar(vi.fn().mockResolvedValue(OK));
+    fireEvent.change(campo, { target: { value: "a".repeat(20_001) } });
+    const aviso = screen.getByTestId("aviso-de-tamanho");
+    expect(aviso.textContent).toContain(textosBriefing.pergunta.passouDoTeto(20_000));
+    expect(aviso.getAttribute("role")).toBe("status");
   });
 });

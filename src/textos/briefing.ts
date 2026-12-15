@@ -118,6 +118,9 @@ export const textosBriefing = {
     contador: (n: number) => `${n} caracteres`,
     botaoAvaliar: "Avaliar esta resposta",
     /** T13: a resposta passou do teto de caracteres (`MAXIMO_DE_CARACTERES_DA_RESPOSTA`); o servidor recusa e esta é a frase que a tela mostra. */
+    /** T14: o aviso de tamanho, a partir de 18 mil caracteres. Texto fixo (sem o número que muda a cada letra), para a leitura de tela não repetir a cada tecla. */
+    pertoDoTeto: (maximo: number): string => `Você está perto do limite de ${maximo.toLocaleString("pt-BR")} caracteres por resposta.`,
+    passouDoTeto: (maximo: number): string => `Passou do limite de ${maximo.toLocaleString("pt-BR")} caracteres por resposta. Encurte um pouco para salvar e avaliar.`,
     respostaGrandeDemais: "Sua resposta passou do tamanho que dá para avaliar. Encurte um pouco e tente de novo.",
     avaliando: "Lendo a sua resposta. Costuma levar menos de 10 segundos.",
     botaoAjustarResposta: "ajustar resposta",

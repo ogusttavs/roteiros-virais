@@ -139,9 +139,10 @@ describe("as ações que a tela chama (/briefing e /comecar)", () => {
     ["/comecar", salvarComecarAction],
   ])("%s: salvar o rascunho com 20.001 é recusado e não grava; com 20.000 grava", async (_nome, salvar) => {
     const clienteId = await comSessao();
-    await expect(salvar("p1", fora)).rejects.toBeInstanceOf(ErroRespostaGrandeDemais);
+    // T14: volta como frase de tela (`ResultadoAcao`), não como exceção: em produção o Next troca a mensagem de uma exceção.
+    expect(await salvar("p1", fora)).toEqual({ ok: false, erro: textosBriefing.pergunta.respostaGrandeDemais });
     expect(await linhasDoBriefing(clienteId)).toEqual([]);
-    await salvar("p1", dentro);
+    expect(await salvar("p1", dentro)).toEqual({ ok: true, dado: undefined });
     expect((await linhasDoBriefing(clienteId))[0].respostas.p1).toHaveLength(TETO);
   });
 });
