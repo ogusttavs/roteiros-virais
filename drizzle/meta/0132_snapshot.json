@@ -3961,6 +3961,21 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
+        },
+        "edicao_arquivos_edicao_marca_fk": {
+          "name": "edicao_arquivos_edicao_marca_fk",
+          "tableFrom": "edicao_arquivos",
+          "tableTo": "edicoes",
+          "columnsFrom": [
+            "edicao_id",
+            "cliente_id"
+          ],
+          "columnsTo": [
+            "id",
+            "cliente_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -4295,6 +4310,27 @@
           "columns": [
             {
               "expression": "id_publico",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "edicoes_id_cliente": {
+          "name": "edicoes_id_cliente",
+          "columns": [
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "cliente_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
