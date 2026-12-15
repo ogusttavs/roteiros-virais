@@ -35,7 +35,7 @@ import { FolhaDetalhesVideo } from "../../referencias/FolhaDetalhesVideo";
 
 import { exemplosDaFichaAction, gerarVersoesAction, sugerirEstiloAction, type ExemploDaFicha } from "./acoes";
 import { chaveDaEscolha, gravarEscolha, lerEscolha } from "./escolha-guardada";
-import { ESPERA_MAXIMA_MS, guardarDesfecho, guardarEspera, lerEspera, tomarDesfecho } from "./espera-guardada";
+import { ESPERA_MAXIMA_MS, guardarDesfecho, guardarEspera, lerEspera, tomarDesfecho, type DonoDaEspera } from "./espera-guardada";
 import styles from "./ObjetivoTela.module.css";
 
 /** A capa do exemplo: a miniatura da plataforma quando existe e carrega; senão o retângulo neutro com o ícone, como no cartão de Referências. */
@@ -78,6 +78,8 @@ type Props = {
   perguntaChave?: string;
   /** E54 (parte 3): a pesquisa que a pessoa aprovou para este vídeo (`?pesquisa=`), com quantos dados ela marcou; o id vai ao servidor junto, que confere de novo que é desta marca. */
   pesquisa?: { id: number; dados: number };
+  /** A pessoa e a marca da sessão: a espera guardada no navegador é só delas. */
+  donoDaEspera: DonoDaEspera;
 };
 
 /** `/criar/objetivo` (etapa 11, brief-frontend.md 6.3; `ObjetivoFluxo.dc.html`). */
@@ -95,6 +97,7 @@ export function ObjetivoTela({
   assuntoEmAlta,
   perguntaChave,
   pesquisa,
+  donoDaEspera,
 }: Props) {
   // V12c, item 3: pessoa tem "quem aparece" fixo (config/briefing.ts); o controle nem aparece.
   const opcoesQuemAparece = dadosFixosDoBriefing(tipo).quemGrava;
@@ -193,7 +196,7 @@ export function ObjetivoTela({
 
   useEffect(() => {
     // Saiu no meio e voltou: a escrita pode já ter acabado (o grupo pronto, ou o erro de sempre) com a pessoa fora da tela.
-    const desfecho = tomarDesfecho(chaveDaEscolhaDoTema);
+    const desfecho = tomarDesfecho(donoDaEspera, chaveDaEscolhaDoTema);
     if (desfecho && "grupo" in desfecho) {
       navegandoRef.current = true;
       setAbrindo(true);
@@ -201,7 +204,7 @@ export function ObjetivoTela({
     } else if (desfecho) {
       setErro(desfecho.erro);
     } else {
-      const espera = lerEspera(chaveDaEscolhaDoTema);
+      const espera = lerEspera(donoDaEspera, chaveDaEscolhaDoTema);
       if (espera !== null) setRetomadaDesde(espera);
     }
     const guardada = lerEscolha(chaveDaEscolhaDoTema, hojeISO());
@@ -259,13 +262,13 @@ export function ObjetivoTela({
     if (retomadaDesde === null) return;
     let parou = false;
     function abrir(grupo: string) {
-      guardarEspera(chaveDaEscolhaDoTema, null);
+      guardarEspera(donoDaEspera, chaveDaEscolhaDoTema, null);
       navegandoRef.current = true;
       setAbrindo(true);
       router.push(`/criar/versoes/${grupo}`);
     }
     async function conferir() {
-      const desfecho = tomarDesfecho(chaveDaEscolhaDoTema);
+      const desfecho = tomarDesfecho(donoDaEspera, chaveDaEscolhaDoTema);
       if (desfecho) {
         if ("grupo" in desfecho) abrir(desfecho.grupo);
         else if (!parou) {
@@ -275,7 +278,7 @@ export function ObjetivoTela({
         return;
       }
       if (Date.now() - retomadaDesde! > ESPERA_MAXIMA_MS) {
-        guardarEspera(chaveDaEscolhaDoTema, null);
+        guardarEspera(donoDaEspera, chaveDaEscolhaDoTema, null);
         if (!parou) setRetomadaDesde(null);
         return;
       }
@@ -303,7 +306,7 @@ export function ObjetivoTela({
     const objetivo: Objetivo = formato === "story" ? OBJETIVO_DO_STORY : !pergunta || !ficha ? OBJETIVO_DO_SEM_FALA : objetivoDaFicha(ficha);
     setErro(null);
     const desdeMs = Date.now();
-    guardarEspera(chaveDaEscolhaDoTema, desdeMs);
+    guardarEspera(donoDaEspera, chaveDaEscolhaDoTema, desdeMs);
     setEscrevendo(true);
     try {
       const resultado = await gerarVersoesAction(
@@ -325,10 +328,10 @@ export function ObjetivoTela({
       );
       // Com a pessoa fora da tela, o desfecho fica guardado para quando ela voltar a este tema (o grupo pronto, ou o erro de sempre); na tela, é só o que se vê agora.
       if (saiuRef.current) {
-        guardarDesfecho(chaveDaEscolhaDoTema, resultado.ok ? { grupo: resultado.dado.grupo } : { erro: resultado.erro });
+        guardarDesfecho(donoDaEspera, chaveDaEscolhaDoTema, resultado.ok ? { grupo: resultado.dado.grupo } : { erro: resultado.erro });
         return;
       }
-      guardarEspera(chaveDaEscolhaDoTema, null);
+      guardarEspera(donoDaEspera, chaveDaEscolhaDoTema, null);
       if (!resultado.ok) {
         setErro(resultado.erro);
         return;
@@ -340,7 +343,7 @@ export function ObjetivoTela({
     } catch (falha) {
       if (saiuRef.current) {
         // Sem a resposta e com a pessoa fora: quem voltar confere no servidor (as versões ficam gravadas assim que prontas).
-        if (!ehFalhaDeRede(falha)) guardarDesfecho(chaveDaEscolhaDoTema, { erro: textosObjetivo.erro });
+        if (!ehFalhaDeRede(falha)) guardarDesfecho(donoDaEspera, chaveDaEscolhaDoTema, { erro: textosObjetivo.erro });
         return;
       }
       /**
@@ -356,7 +359,7 @@ export function ObjetivoTela({
           if (saiuRef.current) return;
           if (recuperado) {
             avisarRedeOk();
-            guardarEspera(chaveDaEscolhaDoTema, null);
+            guardarEspera(donoDaEspera, chaveDaEscolhaDoTema, null);
             navegandoRef.current = true;
             router.push(`/criar/versoes/${recuperado.grupo}`);
             return;
@@ -368,7 +371,7 @@ export function ObjetivoTela({
       if (saiuRef.current) return;
       // Gerar demora e o servidor pode ter terminado antes de a conexão cair: repetir escreve outras versões,
       // então a frase de rede manda olhar o Hoje primeiro (V7, item 4 do PROXIMO.md; E26 4b: as versões prontas aparecem lá).
-      guardarEspera(chaveDaEscolhaDoTema, null);
+      guardarEspera(donoDaEspera, chaveDaEscolhaDoTema, null);
       setErro(tratarFalha(falha, textosObjetivo.erro, textosObjetivo.conexaoCaiuNoMeio));
     } finally {
       if (!saiuRef.current && !navegandoRef.current) setEscrevendo(false);
