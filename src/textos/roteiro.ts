@@ -272,6 +272,9 @@ export const textosRoteiro = {
     rotuloMotivos: "Motivos",
     rotuloTextoLivre: "Se quiser, diga com as suas palavras",
     textoLivrePlaceholder: "Opcional",
+    /** Retorno de 14/12, item 6: antes de pedir outro, dizer que o de agora não se perde. A antiga só se abre e copia; não volta a ser a atual. */
+    versaoFicaGuardada: "A versão de agora fica guardada, marcada como reprovada. Para abrir ou copiar depois, toque em Versões no roteiro novo.",
+    verVersaoAnterior: "Ver a versão anterior",
     objetivoContinua: (paraQue: string) => `Continua sendo para que: ${paraQue}`,
     storyContinua: "Continua sendo um Story, para quem já te segue",
     reescrever: "Reescrever o roteiro",

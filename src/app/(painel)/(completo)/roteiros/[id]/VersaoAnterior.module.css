@@ -1,0 +1,11 @@
+.link {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  align-self: flex-start;
+  min-height: var(--altura-toque);
+  font-size: var(--tamanho-secundario);
+  color: var(--cor-titulo);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 
 import type { EstadoDasVersoes } from "@/app/api/versoes/estado/route";
 
-import { haEsperaGuardada, limparEsperasGuardadas } from "../criar/objetivo/espera-guardada";
+import { haEsperaGuardada, limparEsperasGuardadas, type DonoDaEspera } from "../criar/objetivo/espera-guardada";
 
 const INTERVALO_MS = 5000;
 
@@ -15,19 +15,19 @@ export type VersoesProntasAoVivo = Extract<EstadoDasVersoes, { estado: "prontas"
  * ficam prontas, o cartão muda sozinho. A conferência é um GET numa rota comum, de 5 em 5 segundos, e NÃO `router.refresh()`: com a escrita ainda pendente no roteador, um `router.refresh()`
  * fez o navegador pedir a escrita de novo (versões duplicadas, gasto da IA em dobro). Devolve `escrevendo` e, quando ficam prontas, os dados do cartão (`prontasAoVivo`).
  */
-export function useVersoesEscrevendo(escrevendoNoServidor: boolean, prontas: boolean): { escrevendo: boolean; prontasAoVivo: VersoesProntasAoVivo | null } {
+export function useVersoesEscrevendo({ pessoaId, marcaId }: DonoDaEspera, escrevendoNoServidor: boolean, prontas: boolean): { escrevendo: boolean; prontasAoVivo: VersoesProntasAoVivo | null } {
   const [naAba, setNaAba] = useState(false);
   const [prontasAoVivo, setProntasAoVivo] = useState<VersoesProntasAoVivo | null>(null);
 
   useEffect(() => {
     if (prontas) {
-      limparEsperasGuardadas();
+      limparEsperasGuardadas({ pessoaId, marcaId });
       setNaAba(false);
       setProntasAoVivo(null);
       return;
     }
-    setNaAba(haEsperaGuardada());
-  }, [prontas, escrevendoNoServidor]);
+    setNaAba(haEsperaGuardada({ pessoaId, marcaId }));
+  }, [prontas, escrevendoNoServidor, pessoaId, marcaId]);
 
   const escrevendo = !prontas && prontasAoVivo === null && (escrevendoNoServidor || naAba);
 
@@ -41,10 +41,10 @@ export function useVersoesEscrevendo(escrevendoNoServidor: boolean, prontas: boo
         const estado = (await resposta.json()) as EstadoDasVersoes;
         if (parou) return;
         if (estado.estado === "prontas") {
-          limparEsperasGuardadas();
+          limparEsperasGuardadas({ pessoaId, marcaId });
           setProntasAoVivo(estado);
         } else {
-          setNaAba(haEsperaGuardada());
+          setNaAba(haEsperaGuardada({ pessoaId, marcaId }));
         }
       } catch {
         // Sem rede agora: tenta de novo na próxima batida.
@@ -54,7 +54,7 @@ export function useVersoesEscrevendo(escrevendoNoServidor: boolean, prontas: boo
       parou = true;
       clearInterval(id);
     };
-  }, [escrevendo]);
+  }, [escrevendo, pessoaId, marcaId]);
 
   return { escrevendo, prontasAoVivo };
 }

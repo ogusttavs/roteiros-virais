@@ -363,14 +363,14 @@ So o banco e a limpeza aprendem os arquivos novos; nada do app usa a tabela nem 
 - **O que e**: `edicoes.id_publico` (UUID gerado pelo banco, unico), o id que o navegador vai ver no lugar do numero sequencial. Nenhuma rota usa ainda; a busca e `src/servicos/edicao-id-publico.ts`, sempre junto da marca da sessao.
 - **Migracao 0132** (`drizzle/0132_id-publico-da-edicao.sql`): `ADD COLUMN` com padrao `gen_random_uuid()` e `CREATE UNIQUE INDEX`. Como o padrao muda a cada linha, o Postgres **reescreve a tabela `edicoes` inteira** e a deixa travada (nem leitura) ate a migracao terminar, junto com o indice. O tempo cresce com o tamanho da tabela: conferir `select count(*), pg_size_pretty(pg_total_relation_size('edicoes')) from edicoes` antes de subir.
 - **Cuidado com a regra do deploy sem pedir**: o `CREATE UNIQUE INDEX` numa tabela que ja existe nao e `ADD COLUMN` nem `CREATE TABLE`, entao esta migracao pede o ok antes de subir.
-- **Volta**: **primeiro suba a imagem anterior**, depois `deploy/volta/0132_id-publico-da-edicao.sql` (antes do da 0131). Aplicar de novo gera ids novos.
+- **Volta**: **primeiro suba a imagem anterior**, depois `deploy/volta/0132_id-publico-da-edicao.sql` (antes do da 0131; se a 0133 estiver aplicada, o dela sai antes). Aplicar de novo gera ids novos.
 
 ## As migracoes e o journal do Drizzle
 
 - **Quem manda e o `when`, nao o `idx`.** O migrador aplica, em ordem, as entradas de `drizzle/meta/_journal.json` cuja data (`when`) e maior que a da ultima migracao ja aplicada naquele banco. Entao o `when` de cada entrada nova precisa ser maior que o da anterior; o `drizzle-kit generate` ja faz isso, e quem escrever uma entrada a mao tem de conferir.
 - **O journal pula de `0089` para `0091`, e esta certo.** A `0090` foi gerada numa branch de 22/10/2026 e descartada antes de entrar na `main`; nunca existiu em nenhuma versao em producao. Nao renumerar: a `0091` e as seguintes ja foram aplicadas na VPS, e renumerar trocaria o nome de migracao ja registrada. O `drizzle-kit generate` usa o ultimo `idx` mais um, entao a numeracao segue de onde parou.
 - Regra do deploy sem pedir (`CLAUDE.md` do projeto, regra 14): so migracao de `ADD COLUMN` ou `CREATE TABLE`.
-- **Plano de volta por escrito**: a migracao que cria tabela ou coluna ganha um arquivo em `deploy/volta/<nome da migracao>.sql` (desfaz so aquela migracao, numa transacao, e diz o que conferir antes). O jeito normal de voltar continua sendo subir de novo a imagem anterior, que ignora o que e novo. Hoje existem o da `0131` e o da `0132`. Voltar sempre da mais nova para a mais antiga: cada arquivo recusa rodar se houver migracao mais nova aplicada.
+- **Plano de volta por escrito**: a migracao que cria tabela ou coluna ganha um arquivo em `deploy/volta/<nome da migracao>.sql` (desfaz so aquela migracao, numa transacao, e diz o que conferir antes). O jeito normal de voltar continua sendo subir de novo a imagem anterior, que ignora o que e novo. Hoje existem o da `0131`, o da `0132` e o da `0133` (`avaliacoes-anteriores`, a coluna da nota de reserva do briefing, so `ADD COLUMN`; volta primeiro, antes da `0132`). Voltar sempre da mais nova para a mais antiga: cada arquivo recusa rodar se houver migracao mais nova aplicada.
 
 ## O freio de gasto da IA (achado A4, 26/11/2026)
 

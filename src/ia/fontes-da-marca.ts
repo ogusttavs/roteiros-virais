@@ -27,3 +27,8 @@ export function montarFontesDaMarca(dados: {
   ];
   return partes.filter((p): p is string => Boolean(p)).join("\n\n");
 }
+
+/** T12b: as palavras próprias que o fato pode repetir sem ser elemento novo: o nome da marca e o que ela vende, nada mais (nem concorrente, nem cidade, nem mês). */
+export function nomesDaMarca(nomeDaMarca: string | null | undefined, oQueVende: string | null | undefined): string[] {
+  return [nomeDaMarca, oQueVende].filter((n): n is string => Boolean(n && n.trim()));
+}
