@@ -12,6 +12,7 @@ vi.mock("@/ia/verificador", async (importOriginal) => {
 
 import { db, getPool } from "@/db";
 import { briefings, carrosseis, clientes, nichos, roteiros, user, type ConteudoRoteiro, type PerfilCompilado } from "@/db/schema";
+import { acharCitacaoDeComentarios } from "@/ia/falas-da-marca";
 import * as verificador from "@/ia/verificador";
 import { gerarCarrossel } from "@/servicos/carrossel";
 import { frasesUsadasDaMarca } from "@/servicos/frases-usadas";
@@ -62,7 +63,7 @@ function ultima(tarefa: string) {
   const chamadas = vi.mocked(verificador.gerarComVerificacao).mock.calls.filter(([p]) => p.tarefa === tarefa);
   expect(chamadas.length, tarefa).toBeGreaterThan(0);
   const p = chamadas[chamadas.length - 1][0];
-  return { entrada: String(p.entrada), semCitacao: p.semCitacaoDeComentarios, frases: p.frasesSemRepetir };
+  return { entrada: String(p.entrada), semCitacao: p.semCitacaoDeComentarios, frases: p.frasesSemRepetir, pedido: p.pedidoDaPessoa };
 }
 
 beforeAll(async () => {
@@ -154,5 +155,45 @@ describe("o roteiro, o carrossel e os ganchos recebem o que não repetir", () =>
     const g = ultima("ganchosAlternativos");
     expect(g).toMatchObject({ semCitacao: true, frases: [FRASE_A] });
     expect(g.entrada).toContain(`- ${FRASE_A}`);
+  });
+});
+
+/**
+ * Achado 2 da revisão de 23/12/2026: a contagem de comentários que a PRÓPRIA pessoa escreveu no pedido não reprova (o número que ela não escreveu continua reprovando). O verificador só poupa o que
+ * os quatro chamadores lhe passam em `pedidoDaPessoa`: se algum deixar de passar, a regra volta a reprovar o dado dela, e estes testes avisam.
+ */
+describe("o pedido da pessoa chega ao verificador, nos quatro chamadores", () => {
+  const OBS = "recebi 10 comentários dos meus pacientes perguntando se dói";
+  const poupaOdela = (pedido: unknown) => {
+    expect(pedido).toBeDefined();
+    expect(acharCitacaoDeComentarios("Recebi 10 comentários dos meus pacientes", pedido as string[])).toBeNull();
+    expect(acharCitacaoDeComentarios("Recebi 12 comentários dos meus pacientes", pedido as string[])).toBe("12 comentarios");
+  };
+
+  it("roteiro: a observação dela, e o tema só quando foi ela quem o escreveu", async () => {
+    await gerarRoteiro(marcaA, { origem: "livre", textoTema: TEMA, objetivo: "alcance", observacao: OBS });
+    const r = ultima("roteiro");
+    poupaOdela(r.pedido);
+    expect(r.pedido).toContain(TEMA);
+  });
+
+  it("carrossel: a observação dela", async () => {
+    await gerarCarrossel(marcaA, { quantidade: 5, de: { origem: "tema", texto: TEMA }, observacao: OBS });
+    poupaOdela(ultima("carrossel").pedido);
+  });
+
+  it("ganchos alternativos: o tema do roteiro quando foi ela quem o escreveu (a observação do pedido original não fica guardada no roteiro)", async () => {
+    const [r] = await db()
+      .insert(roteiros)
+      .values({ clienteId: marcaA, data: "2026-12-14", tema: OBS, origem: "livre", objetivo: "alcance", conteudo: conteudo("corpo") })
+      .returning({ id: roteiros.id });
+    await pedirGanchosAlternativos(marcaA, r.id);
+    poupaOdela(ultima("ganchosAlternativos").pedido);
+  });
+
+  it("sem o que a pessoa escreveu (tema do dia, sugerido pelo sistema), o pedido não poupa nada", async () => {
+    const id = await guardarRoteiro(marcaA, "corpo");
+    await pedirGanchosAlternativos(marcaA, id);
+    expect(acharCitacaoDeComentarios("Recebi 10 comentários dos meus pacientes", ultima("ganchosAlternativos").pedido)).toBe("10 comentarios");
   });
 });

@@ -743,7 +743,7 @@ export type ParametrosGeracaoVerificada<T> = ParametrosGeracao<T> & {
    * público, e o fato de outro criador não pode passar por fato da marca. Ausente, a reprovação nunca é desfeita (o padrão seguro).
    */
   fontesDaMarca?: string;
-  /** T12b: o nome da marca (`clientes.nome`) e o que ela vende (`oQueVende`), as únicas palavras próprias que `fatoApoiadoPelasFontes` não conta como elemento novo (`nomesDaMarca` em `ia/fontes-da-marca.ts`). */
+  /** T12b: o nome da marca (`clientes.nome`) e o que ela vende (`oQueVende`), as únicas palavras próprias que `fatoApoiadoPelasFontes` não conta como elemento novo (`nomesDaMarca` em `ia/fontes-da-marca.ts`). A POSIÇÃO importa (achado 1 de 23/12/2026): o item 0 é o nome da marca (isento sempre), os demais o que ela vende (isento só se a frase citada também o traz); use o helper, que mantém o lugar. */
   nomesDaMarca?: string[];
   /** V9c, item 3: o formato do roteiro, e como extrair os cartões e o "por que assim" da saída, quando houver. */
   formato?: FormatoRoteiro;
