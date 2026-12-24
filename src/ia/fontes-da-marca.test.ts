@@ -4,7 +4,7 @@ import type { PerfilCompilado } from "@/db/schema";
 import { formatarPerfilCompilado, perfilDaMarca } from "@/servicos/briefing";
 import { formatarCamadaExclusiva } from "@/servicos/roteiro";
 
-import { montarFontesDaMarca } from "./fontes-da-marca";
+import { montarFontesDaMarca, nomesDaMarca } from "./fontes-da-marca";
 import { montarFontesDosFatos } from "./prompts/roteiro";
 import { fatoApoiadoPelasFontes } from "./prompts/verificarTexto";
 
@@ -154,5 +154,54 @@ describe("o produto nomeado nas fontes DA MARCA, citado como produto da marca", 
     expect(comConcorrente).toContain("Alfa Limpeza");
     expect(fatoApoiadoPelasFontes("kit multiuso da Alfa", "O que vende: o kit multiuso", comConcorrente, NOMES)).toBe(false);
     expect(fatoApoiadoPelasFontes("kit multiuso da Dr.Wash", "O que vende: o kit multiuso", comConcorrente, NOMES)).toBe(true);
+  });
+});
+
+/**
+ * Achado 1 da revisão adversária de 23/12/2026 (#345): o `oQueVende` é texto livre e lista vários produtos. Toda palavra dele que o fato trazia, mesmo ausente da frase citada, deixava de contar como
+ * elemento novo, e o modelo podia trocar o produto da frase por dois ou três da lista. Agora a palavra do `oQueVende` só é isenta quando TAMBÉM está na frase citada; o nome da marca (`clientes.nome`, o
+ * primeiro de `nomesDaMarca`) segue isento sempre, porque é um nome só e é o que o caso 8 da T12 pede ("Dr.Wash" não está na linha "O que vende: o kit multiuso").
+ */
+describe("achado 1 (23/12): o que a marca vende só é isento quando a frase citada também o traz", () => {
+  const FONTES =
+    "Perfil do cliente:\nClínica odontológica (Clinica Sorriso).\nO que vende: Clareamento, Implante, Lente de Contato, Ortodontia Invisivel\nO que o consultório faz: o clareamento a laser e feito em uma sessao no consultorio.";
+  const FRASE = "o clareamento a laser e feito em uma sessao no consultorio";
+  const NOMES = ["Clinica Sorriso", "Clareamento, Implante, Lente de Contato, Ortodontia Invisivel"];
+  const apoiado = (fato: string, nomes: readonly string[] = NOMES) => fatoApoiadoPelasFontes(fato, FRASE, FONTES, nomes);
+
+  it("a tabela do veredito, com os nomes: uma troca ainda passa, duas ou três reprovam, minúscula e marca de terceiro reprovam", () => {
+    expect(apoiado("o Implante e feito a laser em uma sessao no consultorio")).toBe(true);
+    expect(apoiado("o Implante e a Lente sao feitos a laser em uma sessao no consultorio")).toBe(false);
+    expect(apoiado("o Implante, a Lente e a Ortodontia Invisivel sao feitos a laser em uma sessao no consultorio")).toBe(false);
+    expect(apoiado("o implante e a lente sao feitos a laser em uma sessao no consultorio")).toBe(false);
+    expect(apoiado("a Colgate garante que o clareamento a laser e feito em uma sessao no consultorio")).toBe(false);
+  });
+
+  it("a mesma tabela sem os nomes dá o mesmo resultado: a mudança não depende de passar a lista", () => {
+    expect(apoiado("o Implante e feito a laser em uma sessao no consultorio", [])).toBe(true);
+    expect(apoiado("o Implante e a Lente sao feitos a laser em uma sessao no consultorio", [])).toBe(false);
+    expect(apoiado("o Implante, a Lente e a Ortodontia Invisivel sao feitos a laser em uma sessao no consultorio", [])).toBe(false);
+  });
+
+  it("o nome da marca continua isento sem estar na frase, e o que a frase já traz continua apoiado", () => {
+    expect(apoiado("a Clinica Sorriso faz o clareamento a laser em uma sessao no consultorio")).toBe(true);
+    expect(apoiado("o Clareamento e feito a laser em uma sessao no consultorio")).toBe(true);
+  });
+
+  it("o nome da marca isento não leva junto o produto: nome mais dois produtos da lista continua reprovado", () => {
+    expect(apoiado("a Clinica Sorriso faz o Implante e a Lente a laser em uma sessao no consultorio")).toBe(false);
+  });
+
+  it("um produto da lista que a frase citada TAMBÉM traz fica isento: a frase do implante apoia o fato do implante com o nome da marca", () => {
+    const fontes = `${FONTES}\nO implante e feito em duas etapas no consultorio.`;
+    expect(fatoApoiadoPelasFontes("o Implante da Clinica Sorriso e feito no consultorio", "O implante e feito em duas etapas no consultorio", fontes, NOMES)).toBe(true);
+  });
+
+  it("a lista de nomes sem o nome da marca (blank) não faz o primeiro item do que ela vende virar nome da marca", () => {
+    // `nomesDaMarca` mantém o lugar do nome mesmo vazio: a posição 0 é sempre `clientes.nome`.
+    expect(nomesDaMarca("", "Clareamento, Implante, Lente de Contato")[0]).toBe("");
+    expect(nomesDaMarca("Clinica Sorriso", "Implante")).toEqual(["Clinica Sorriso", "Implante"]);
+    const semNome = nomesDaMarca("", "Clareamento, Implante, Lente de Contato, Ortodontia Invisivel");
+    expect(apoiado("o Implante e a Lente sao feitos a laser em uma sessao no consultorio", semNome)).toBe(false);
   });
 });
