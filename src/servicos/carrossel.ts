@@ -268,7 +268,8 @@ export async function gerarCarrossel(clienteId: number, pedido: PedidoDeCarrosse
   );
 
   // R12: as frases dela que já saíram nos roteiros desta semana; o que a pessoa escreveu neste pedido não conta.
-  const frasesJaUsadas = await frasesUsadasDaMarca(clienteId, perfil.fatos.frasesDaFala, [origem.temaEscritoPelaPessoa ? origem.tema : undefined, pedido.observacao]);
+  const pedidoDaPessoa = [origem.temaEscritoPelaPessoa ? origem.tema : undefined, pedido.observacao];
+  const frasesJaUsadas = await frasesUsadasDaMarca(clienteId, perfil.fatos.frasesDaFala, pedidoDaPessoa);
 
   const casadas = (await noticiasDeHojeDosAssuntos(clienteId, `${origem.tema} ${pedido.observacao ?? ""}`)).map((n) => ({ titulo: n.titulo, veiculo: n.veiculo, dia: n.dia, resumo: n.resumo }));
   const noticiasDoAssunto = comANoticiaPresa(
@@ -350,6 +351,7 @@ export async function gerarCarrossel(clienteId: number, pedido: PedidoDeCarrosse
     nomesDaMarca: nomesDaMarca(cliente.nome, perfil.fatos.oQueVende),
     conferirNumerosNasFontes: true,
     semCitacaoDeComentarios: true,
+    pedidoDaPessoa,
     frasesSemRepetir: frasesJaUsadas,
     // T80: o que sobra reprovado depois das duas tentativas por fato sem apoio ou promessa em saúde é consertado por um reparo barato, só nos campos apontados.
     repararFato: { aplicarCampos: (d, trocas) => aplicarTrocasNosCampos(d, trocas, ramoSaude), motivoReparavel: motivoReparavelDoCarrossel },

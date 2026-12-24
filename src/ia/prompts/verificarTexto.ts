@@ -129,8 +129,19 @@ import type { EsforcoIA, NivelIA } from "../tipos";
  * 1.15.0 (T12b, revisão de segurança da T12): o texto do prompt não mudou. A moldura isenta é só de palavra inteira (produto, produtos, servico, servicos, marca, especifico, especifica, proprio, propria), nunca por prefixo
  * ("especialista" e "proprietário" voltam a contar como afirmação nova), e o nome próprio isento é só o que o chamador passa em `nomesDaMarca` (o nome da marca e o que ela vende), não qualquer palavra com maiúscula que
  * apareça nas fontes (um concorrente citado, uma cidade, um mês).
+ *
+ * 1.16.0 (achado 1 da revisão adversária de 23/12/2026 sobre a T12b): o texto do prompt não mudou. O `oQueVende` é texto livre e lista vários produtos; toda palavra dele que o fato trazia deixava de contar como
+ * elemento novo, e o modelo podia trocar o produto da frase citada por dois ou três da lista e sair "apoiado". Agora o primeiro item de `nomesDaMarca` (o nome da marca) segue isento sempre, e o que ela vende só é isento
+ * quando a própria frase citada também o traz; o que a frase não traz conta como elemento novo, e o fato só pode ter uma raiz nova.
+ *
+ * 1.17.0 (segunda revisão adversária de 23/12/2026): o texto do prompt não mudou. O nome da marca deixa de ser isento palavra por palavra: sai do fato só o trecho que é o nome inteiro, em sequência, e as
+ * mesmas palavras em outro lugar da frase contam (uma marca com produto no nome, "Implante Total", não deixa mais trocar dois produtos). E o que a marca vende deixa de ser isento por inteiro: o produto que a
+ * frase traz já está coberto pela própria frase, e escrevê-lo em maiúscula não faz mais o fato de paráfrase legítima reprovar.
+ *
+ * 1.18.0 (terceira revisão adversária de 24/12/2026): o texto do prompt não mudou. O nome da marca nunca soma com a folga de uma raiz nova: o fato passa pela conta de sempre, com o nome contando como qualquer palavra; só se
+ * não passar, e se trouxer o nome inteiro, tenta sem o nome e sem a folga. E o nome não é isento quando é também um produto do `oQueVende` que a frase citada não traz ("Implante Total" não deixa trocar dois produtos).
  */
-export const versao = "1.15.0";
+export const versao = "1.18.0";
 export const nivel: NivelIA = "barato";
 export const esforco: EsforcoIA | undefined = undefined;
 
@@ -405,18 +416,15 @@ function acrescentaPrazoOuResultado(fatoNormalizado: string, baseNormalizada: st
 const PALAVRAS_DE_MOLDURA = new Set(["produto", "produtos", "servico", "servicos", "marca", "especifico", "especifica", "proprio", "propria"]);
 
 /**
- * T12 (prova com a IA real de 15/12/2026, caso 8) e T12b (revisão de segurança): o nome da marca e o que ela vende, passados pelo chamador (`nomesDaMarca`: `clientes.nome` e `oQueVende` do perfil), não são
- * elemento novo do fato ("Dr.Wash" em "kit multiuso da Dr.Wash"). Palavra inteira que começa em maiúscula no fato, depois da primeira, e que é uma das palavras desses nomes. Um concorrente citado no perfil,
- * uma cidade ou um mês, mesmo presentes nas fontes, continuam sendo elemento novo.
+ * T12 (prova com a IA real de 15/12/2026, caso 8) e T12b: o nome da marca, passado pelo chamador (`nomesDaMarca[0]`, que é `clientes.nome`), não é elemento novo do fato ("Dr.Wash" em "kit multiuso da Dr.Wash"). Um
+ * concorrente citado no perfil, uma cidade ou um mês, mesmo presentes nas fontes, continuam sendo elemento novo. Sai do fato só o trecho que é o nome INTEIRO, em sequência (1.17.0); quem decide se vale tirá-lo é
+ * `fatoApoiadoPelasFontes`. Pura.
  */
-function palavrasDosNomesDaMarca(fato: string, nomesDaMarca: readonly string[]): string[] {
-  const palavrasDosNomes = new Set(nomesDaMarca.flatMap((n) => normalizarParaComparar(n).split(" ")));
-  return fato
-    .split(/[^\p{L}\p{N}]+/u)
-    .slice(1)
-    .filter((p) => p.length >= 4 && /^\p{Lu}/u.test(p))
-    .map(normalizarParaComparar)
-    .filter((p) => palavrasDosNomes.has(p));
+function semONomeDaMarca(fato: string, nomesDaMarca: readonly string[]): string {
+  const nome = normalizarParaComparar(nomesDaMarca[0] ?? "");
+  const normal = normalizarParaComparar(fato);
+  if (!nome) return normal;
+  return ` ${normal} `.split(` ${nome} `).join(" ").trim();
 }
 
 /**
@@ -433,12 +441,19 @@ export function fatoApoiadoPelasFontes(fatoEspecifico: string | null, fonteMaisP
   const numeros = fatoEspecifico.match(/[0-9]+/g) ?? [];
   if (numeros.some((n) => !base.includes(n))) return false;
   if (acrescentaPrazoOuResultado(normalizarParaComparar(fatoEspecifico), base)) return false;
-  // T12 e T12b: a moldura ("produto", "marca", "específico", palavra inteira) e o nome da marca (passado pelo chamador) não contam como elemento novo; sobra o que o fato diz de específico.
-  const isentas = new Set([...PALAVRAS_DE_MOLDURA, ...palavrasDosNomesDaMarca(fatoEspecifico, nomesDaMarca)]);
-  const raizesDoFato = [...new Set(raizesDeConteudo(fatoEspecifico, isentas))];
-  if (raizesDoFato.length === 0) return false;
   const raizesDaFrase = new Set(raizesDeConteudo(fonteMaisProxima));
-  const cobertas = raizesDoFato.filter((r) => raizesDaFrase.has(r)).length;
-  if (raizesDoFato.length - cobertas > 1) return false;
-  return cobertas / raizesDoFato.length >= 0.6;
+  // T12: a moldura ("produto", "marca", "específico", palavra inteira) não conta como elemento novo. `novasAceitas` é a folga de raízes que a frase não tem.
+  const passa = (fato: string, novasAceitas: number): boolean => {
+    const raizes = [...new Set(raizesDeConteudo(fato, PALAVRAS_DE_MOLDURA))];
+    const cobertas = raizes.filter((r) => raizesDaFrase.has(r)).length;
+    return raizes.length > 0 && raizes.length - cobertas <= novasAceitas && cobertas / raizes.length >= 0.6;
+  };
+  // 1.18.0: primeiro a conta de sempre, com o nome contando como qualquer palavra. O nome só é tirado se ela falhar e o fato trouxer o nome inteiro, e então sem a folga de uma raiz nova: o nome nunca soma com a folga.
+  if (passa(fatoEspecifico, 1)) return true;
+  const semNome = semONomeDaMarca(fatoEspecifico, nomesDaMarca);
+  if (semNome === normalizarParaComparar(fatoEspecifico)) return false;
+  // Um nome que é também produto do `oQueVende` e que a frase não traz não é isento ("Implante Total" não deixa trocar dois produtos); comparado por raiz, não por palavra.
+  const raizesDoQueVende = new Set(raizesDeConteudo(nomesDaMarca.slice(1).join(" ")));
+  const produtosNoNome = raizesDeConteudo(nomesDaMarca[0] ?? "").filter((r) => raizesDoQueVende.has(r) && !raizesDaFrase.has(r)).length;
+  return produtosNoNome === 0 && passa(semNome, 0);
 }

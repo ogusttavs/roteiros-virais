@@ -224,6 +224,8 @@ export function verificarLocalmente(
     numerosRegrasPlataforma?: Set<string>;
     /** R12: reprova a fala que cita número de comentários ou "nos comentários de vídeos" (dado de outras pessoas como se fosse dela). Só roteiro, longo, carrossel e ganchos: o tema do dia diz de onde a dúvida veio. */
     semCitacaoDeComentarios?: boolean;
+    /** Achado 2 de 23/12/2026: o que a pessoa escreveu neste pedido; a contagem de comentários que já está nele é dado dela e não reprova (o número que ela não escreveu continua reprovando). */
+    pedidoDaPessoa?: readonly (string | null | undefined)[];
     /** R12: frases marcantes dela que já saíram nos roteiros desta semana (`servicos/frases-usadas.ts`): não podem voltar. */
     frasesSemRepetir?: string[];
     /**
@@ -404,7 +406,7 @@ export function verificarLocalmente(
     for (const [nomeCampo, valor] of Object.entries(campos)) {
       // O "por que assim" é explicação para a pessoa, não fala.
       if (nomeCampo.startsWith("porQueAssim")) continue;
-      const citacao = opcoes.semCitacaoDeComentarios ? acharCitacaoDeComentarios(valor) : null;
+      const citacao = opcoes.semCitacaoDeComentarios ? acharCitacaoDeComentarios(valor, opcoes.pedidoDaPessoa) : null;
       if (citacao) {
         motivos.push(`${nomeCampo}: diz "${citacao}", que é de vídeos de outras pessoas, não dado dela; use só a dúvida ou a dor, sem número de comentários, data nem de onde veio`);
       }
@@ -702,6 +704,8 @@ export type ParametrosGeracaoVerificada<T> = ParametrosGeracao<T> & {
   citarProibicaoVale?: boolean;
   /** R12: ver `verificarLocalmente`. */
   semCitacaoDeComentarios?: boolean;
+  /** Achado 2 de 23/12/2026: ver `verificarLocalmente`. */
+  pedidoDaPessoa?: readonly (string | null | undefined)[];
   frasesSemRepetir?: string[];
   /** V4, item 5: o gancho dos últimos 5 roteiros do cliente, para a checagem de primeira palavra (ver `verificarLocalmente`). */
   ganchosUltimos5?: string[];
@@ -739,7 +743,7 @@ export type ParametrosGeracaoVerificada<T> = ParametrosGeracao<T> & {
    * público, e o fato de outro criador não pode passar por fato da marca. Ausente, a reprovação nunca é desfeita (o padrão seguro).
    */
   fontesDaMarca?: string;
-  /** T12b: o nome da marca (`clientes.nome`) e o que ela vende (`oQueVende`), as únicas palavras próprias que `fatoApoiadoPelasFontes` não conta como elemento novo (`nomesDaMarca` em `ia/fontes-da-marca.ts`). */
+  /** T12b: o nome da marca (`clientes.nome`) e o que ela vende (`oQueVende`), as únicas palavras próprias que `fatoApoiadoPelasFontes` não conta como elemento novo (`nomesDaMarca` em `ia/fontes-da-marca.ts`). A POSIÇÃO importa (achado 1 de 23/12/2026): o item 0 é o nome da marca (isento sempre), os demais o que ela vende (isento só se a frase citada também o traz); use o helper, que mantém o lugar. */
   nomesDaMarca?: string[];
   /** V9c, item 3: o formato do roteiro, e como extrair os cartões e o "por que assim" da saída, quando houver. */
   formato?: FormatoRoteiro;
@@ -949,6 +953,7 @@ function opcoesVerificacaoLocal<T>(params: ParametrosGeracaoVerificada<T>, dados
     aceitaTextoSemAcento: params.variosIdiomas,
     ganchosUltimos5: params.ganchosUltimos5,
     semCitacaoDeComentarios: params.semCitacaoDeComentarios,
+    pedidoDaPessoa: params.pedidoDaPessoa,
     frasesSemRepetir: params.frasesSemRepetir,
     tipoAberturaAtual: params.extrairTipoAbertura?.(dados),
     tipoAberturaAnterior: params.tipoAberturaAnterior,

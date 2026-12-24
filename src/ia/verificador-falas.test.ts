@@ -19,6 +19,42 @@ describe("contagem de comentários na fala", () => {
   });
 });
 
+describe("contagem de comentários que já está no pedido da pessoa (achado 2 de 23/12)", () => {
+  const PEDIDO = ["Recebi 10 comentários dos meus pacientes perguntando se dói"];
+  const comPedido = { semCitacaoDeComentarios: true, pedidoDaPessoa: PEDIDO };
+
+  it("o número que ela mesma escreveu no pedido passa em qualquer campo", () => {
+    expect(verificarLocalmente({ corpo: "Recebi 10 comentários dos meus pacientes sobre isso" }, comPedido).aprovado).toBe(true);
+    expect(verificarLocalmente({ gancho: "10 comentarios de paciente", corpo: "texto sem número" }, comPedido).aprovado).toBe(true);
+  });
+
+  it("o número inventado, mesmo com pedido, reprova dizendo o campo", () => {
+    const r = verificarLocalmente({ corpo: "Recebi 12 comentários dos meus pacientes" }, comPedido);
+    expect(r.aprovado).toBe(false);
+    expect(r.motivos.join(" ")).toContain('corpo: diz "12 comentarios"');
+  });
+
+  it("sem o pedido a mesma fala reprova, e o pedido não liga a regra onde a tarefa não a ligou", () => {
+    expect(verificarLocalmente({ corpo: "Recebi 10 comentários dos meus pacientes" }, { semCitacaoDeComentarios: true }).aprovado).toBe(false);
+    expect(verificarLocalmente({ corpo: "Recebi 12 comentários dos meus pacientes" }, { pedidoDaPessoa: PEDIDO }).aprovado).toBe(true);
+  });
+
+  it("o pedido chega do parâmetro da tarefa até a conferência: só o número que ela não escreveu é apontado, e na segunda tentativa continua reprovando", async () => {
+    const p = (extra: Partial<ParametrosGeracaoVerificada<{ corpo: string }>>) =>
+      ({ tarefa: "roteiro", extrairCampos: (d: { corpo: string }) => ({ corpo: d.corpo }), ...extra }) as ParametrosGeracaoVerificada<{ corpo: string }>;
+    // Reprova antes de qualquer chamada de IA (o banco desta suíte não tem a tabela de gerações), então só os caminhos reprovados cabem aqui.
+    const corpo = { corpo: "Recebi 10 comentários dos meus pacientes e mais 12 comentários no YouTube" };
+    for (const tentativa of [1, 2] as const) {
+      const r = await conferirSaida(p({ ...comPedido }), corpo, tentativa);
+      expect(r.aprovado).toBe(false);
+      expect(r.motivos.join(" ")).toContain('diz "12 comentarios"');
+      expect(r.motivos.join(" ")).not.toContain("10 comentarios");
+    }
+    const semPedido = await conferirSaida(p({ semCitacaoDeComentarios: true }), corpo, 1);
+    expect(semPedido.motivos.join(" ")).toContain('diz "10 comentarios"');
+  });
+});
+
 describe("a frase dela já usada", () => {
   it("reprova quando volta, mesmo com outra caixa e sem acento", () => {
     const r = verificarLocalmente({ fechamento: "Porque O DESERTO nao é lugar de morada." }, { frasesSemRepetir: [FRASE] });
