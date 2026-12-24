@@ -160,7 +160,7 @@ describe("o produto nomeado nas fontes DA MARCA, citado como produto da marca", 
 /**
  * Achado 1 da revisão adversária de 23/12/2026 (#345): o `oQueVende` é texto livre e lista vários produtos. Toda palavra dele que o fato trazia, mesmo ausente da frase citada, deixava de contar como
  * elemento novo, e o modelo podia trocar o produto da frase por dois ou três da lista. Agora a palavra do `oQueVende` só é isenta quando TAMBÉM está na frase citada; o nome da marca (`clientes.nome`, o
- * primeiro de `nomesDaMarca`) segue isento sempre, porque é um nome só e é o que o caso 8 da T12 pede ("Dr.Wash" não está na linha "O que vende: o kit multiuso").
+ * primeiro de `nomesDaMarca`) segue isento (com a ressalva da terceira revisão, mais abaixo), porque é um nome só e é o que o caso 8 da T12 pede ("Dr.Wash" não está na linha "O que vende: o kit multiuso").
  */
 describe("achado 1 (23/12): o que a marca vende só é isento quando a frase citada também o traz", () => {
   const FONTES =
@@ -230,13 +230,14 @@ describe("achados 1 e 2 (23/12, segunda revisão): o nome da marca isento é só
     expect(apoiado("Clinica Sorriso", "o Implante e a Lente são feitos a laser em uma sessão no consultório")).toBe(false);
   });
 
-  it("o nome inteiro da marca, em sequência, continua isento: a marca é só o nome, e a paráfrase legítima passa", () => {
-    expect(apoiado("Implante Total", "a Implante Total faz o clareamento a laser em uma sessão no consultório")).toBe(true);
+  it("o nome inteiro da marca, em sequência, é isento quando não é também um produto: a paráfrase legítima passa", () => {
+    // Terceira revisão (24/12): a marca "Implante Total" é também um produto da lista; o nome não é isento e o fato reprova, como na main.
+    expect(apoiado("Implante Total", "a Implante Total faz o clareamento a laser em uma sessão no consultório")).toBe(false);
     expect(apoiado("Clinica Sorriso", "a Clinica Sorriso faz o clareamento a laser em uma sessão no consultório")).toBe(true);
   });
 
-  it("marca de uma palavra só que é igual a um produto: a palavra solta fora do nome inteiro ainda é isenta só como nome, e o produto trocado não ganha dois", () => {
-    // Nome "Implante": o fato "o Implante e a Lente..." é o nome inteiro (isento) mais a Lente (uma raiz nova): passa como a main passaria o nome. Dois produtos além do nome reprovam.
+  it("marca de uma palavra só que é igual a um produto: não é isenta, e o produto trocado não ganha dois", () => {
+    // Nome "Implante": é também um produto da lista, então não é isento (24/12, terceira revisão); dois produtos além do nome reprovam.
     expect(apoiado("Implante", "o Implante e a Lente e a Ortodontia são feitos a laser em uma sessão no consultório")).toBe(false);
     expect(apoiado("Implante", "o Implante e a Lente e a Faceta são feitos a laser em uma sessão no consultório")).toBe(false);
   });
@@ -252,5 +253,53 @@ describe("achados 1 e 2 (23/12, segunda revisão): o nome da marca isento é só
   it("a paráfrase do clareamento passa com maiúscula ou sem: \"o Clareamento a laser é rápido\"", () => {
     expect(apoiado("Clinica Sorriso", "o Clareamento a laser é rápido")).toBe(true);
     expect(apoiado("Clinica Sorriso", "o clareamento a laser é rápido")).toBe(true);
+  });
+});
+
+/**
+ * Terceira revisão adversária de 24/12/2026 (#345): a marca que traz um produto no nome ("Implante", "Implante Total") não pode isentar o produto e ainda ganhar a folga de uma raiz nova. O fato passa pela conta
+ * de sempre, com o nome contando como qualquer palavra; só se não passar, e se trouxer o nome inteiro, tenta sem o nome e sem a folga. Aqui cada linha da tabela do veredito (N, X e R) e os que continuam apoiados (L e N17).
+ */
+describe("achados 1 e 2 (24/12, terceira revisão): o nome da marca nunca soma com a folga de uma raiz nova", () => {
+  const FR = "o clareamento a laser é feito em uma sessão no consultório";
+  const VENDE = "Clareamento, Implante, Lente de Contato, Ortodontia Invisível";
+  const fontesDe = (nome: string, vende: string) => `Perfil do cliente:\nClínica odontológica (${nome}).\nO que vende: ${vende}\nO que o consultório faz: ${FR}.`;
+  const apoiado = (nome: string, fato: string, vende: string = VENDE) => fatoApoiadoPelasFontes(fato, FR, fontesDe(nome, vende), [nome, vende]);
+  const NO_CONSULTORIO = "são feitos a laser em uma sessão no consultório";
+
+  it("N1 a N6 e X1: o nome é também um produto, e o fato troca dois produtos: reprova, como na main", () => {
+    expect(apoiado("Implante", `o Implante e a Lente ${NO_CONSULTORIO}`)).toBe(false);
+    expect(apoiado("Implante", `Implante e Lente ${NO_CONSULTORIO}`)).toBe(false);
+    expect(apoiado("Implante e Lente", `o Implante e Lente ${NO_CONSULTORIO}`)).toBe(false);
+    expect(apoiado("Implante e Lente", "Implante e Lente a laser em uma sessão no consultório")).toBe(false);
+    expect(apoiado("Implante Total", `o implante total e a Lente ${NO_CONSULTORIO}`)).toBe(false);
+    expect(apoiado("Ortodontia Invisível", `a ortodontia invisível e o Implante ${NO_CONSULTORIO}`)).toBe(false);
+    expect(apoiado("Implante Total", `o Implante Total e a Lente ${NO_CONSULTORIO}`)).toBe(false);
+  });
+
+  it("R1: o nome no plural com a lista no singular também reprova (a conta é por raiz, não por palavra)", () => {
+    expect(apoiado("Implantes e Lentes", "Implantes e Lentes a laser em uma sessão no consultório")).toBe(false);
+  });
+
+  it("R2 e R3: o produto do nome fora da lista, ou a lista vazia, reprova", () => {
+    expect(apoiado("Implante", `o Implante e a Lente ${NO_CONSULTORIO}`, "Clareamento")).toBe(false);
+    expect(apoiado("Implante", `o Implante e a Lente ${NO_CONSULTORIO}`, "")).toBe(false);
+  });
+
+  it("o nome que também é produto, com o produto no singular na frase: \"o Implante Total é feito...\" reprova, como na main", () => {
+    expect(apoiado("Implante Total", "o Implante Total é feito a laser em uma sessão no consultório")).toBe(false);
+  });
+
+  it("X3: o nome repete palavras da frase citada e a paráfrase legítima continua apoiada", () => {
+    expect(apoiado("Clareamento a Laser", "o clareamento a laser é rápido")).toBe(true);
+  });
+
+  it("L1, L2, L5 e N17 continuam apoiados: o nome usado como nome, o produto da frase em maiúscula", () => {
+    const fontes = "Marca própria de produtos de limpeza (Dr.Wash). Vende o kit multiuso por R$ 65. Vende o removedor de mofo por R$ 45.";
+    const nomes = ["Dr.Wash", "kit multiuso, removedor de mofo"];
+    expect(fatoApoiadoPelasFontes("kit multiuso da Dr.Wash", "Vende o kit multiuso por R$ 65", fontes, nomes)).toBe(true);
+    expect(fatoApoiadoPelasFontes("o Kit Multiuso da Dr.Wash", "Vende o kit multiuso por R$ 65", fontes, nomes)).toBe(true);
+    expect(apoiado("Clinica Sorriso", "o Clareamento a laser é rápido")).toBe(true);
+    expect(apoiado("Clinica Sorriso", "a Clinica Sorriso faz o clareamento a laser em uma sessão")).toBe(true);
   });
 });
