@@ -317,6 +317,8 @@ export type DadosDoRoteiroLongo = {
   vozesDoPublico?: VozNumerada[];
   /** R12: frases dela que já saíram nos roteiros desta semana. */
   frasesJaUsadas?: string[];
+  /** Achado 2 de 23/12/2026: o que a pessoa escreveu neste pedido; a contagem de comentários que já está nele não reprova. */
+  pedidoDaPessoa?: readonly (string | null | undefined)[];
   perguntaPresa?: PerguntaPresaNaEntrada;
   agora?: Date;
 };
@@ -397,6 +399,7 @@ export async function gerarConteudoLongo(dados: DadosDoRoteiroLongo): Promise<Co
     fontesDaMarca: dados.fontesDaMarca,
     nomesDaMarca: dados.nomesDaMarca,
     semCitacaoDeComentarios: true,
+    pedidoDaPessoa: dados.pedidoDaPessoa,
     frasesSemRepetir: dados.frasesJaUsadas,
     // E76 PR 3: com outro idioma, o lembrete diz a mistura e a acentuação vale só para o que ficar em português.
     lembreteFinal: lembreteDoIdioma(dados.estrategiaIdioma, roteiroLongoIA.LEMBRETE_ACENTUACAO),

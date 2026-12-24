@@ -43,6 +43,31 @@ describe("acharCitacaoDeComentarios", () => {
   });
 });
 
+describe("acharCitacaoDeComentarios, com o que a própria pessoa escreveu no pedido (achado 2 de 23/12)", () => {
+  const PEDIDO = ["Recebi 10 comentários dos meus pacientes perguntando se dói", "duas pessoas comentaram no meu último post"];
+
+  it("a citação que já está no pedido dela não é reprovada, com outra caixa e sem acento", () => {
+    expect(acharCitacaoDeComentarios("Recebi 10 comentarios dos meus pacientes", PEDIDO)).toBeNull();
+    expect(acharCitacaoDeComentarios("DUAS pessoas comentaram no último post", PEDIDO)).toBeNull();
+  });
+
+  it("sem o pedido, ou com o pedido vazio, a mesma fala continua reprovada", () => {
+    expect(acharCitacaoDeComentarios("Recebi 10 comentários dos meus pacientes")).toBe("10 comentarios");
+    expect(acharCitacaoDeComentarios("Recebi 10 comentários dos meus pacientes", [])).toBe("10 comentarios");
+    expect(acharCitacaoDeComentarios("Recebi 10 comentários dos meus pacientes", ["", "sem número nenhum"])).toBe("10 comentarios");
+  });
+
+  it("número inventado continua reprovado: só vale o mesmo trecho que ela escreveu", () => {
+    expect(acharCitacaoDeComentarios("Recebi 12 comentários dos meus pacientes", PEDIDO)).toBe("12 comentarios");
+    expect(acharCitacaoDeComentarios("Recebi 100 comentários dos meus pacientes", PEDIDO)).toBe("100 comentarios");
+    expect(acharCitacaoDeComentarios("Três pessoas comentaram no último post", PEDIDO)).toBe("tres pessoas comentaram");
+  });
+
+  it("uma citação nova ao lado da que ela escreveu é achada: a da pessoa é poupada, a outra não", () => {
+    expect(acharCitacaoDeComentarios("Recebi 10 comentários e outros 21 comentários no YouTube", PEDIDO)).toBe("21 comentarios");
+  });
+});
+
 describe("frasesQueAparecem", () => {
   const FRASE = "o deserto não é lugar de morada";
 

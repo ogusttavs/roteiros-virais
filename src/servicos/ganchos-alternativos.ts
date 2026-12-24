@@ -336,13 +336,14 @@ async function pedirSemTrava(clienteId: number, roteiroId: number, agora: Date):
   const fontes = `${montarFontesDosFatos({ perfilCompilado, camadaExclusiva, tema: roteiro.tema, objetivoDoVideo: roteiro.objetivoDoVideo })}\nO roteiro (o que o vídeo diz): ${corpo.gancho} ${corpo.corpo} ${corpo.fechamento} ${corpo.chamadaFinal}`;
   const detalhes = [perfilCompilado, camadaExclusiva, corpo.corpo, corpo.fechamento, corpo.chamadaFinal].join("\n");
   // R12: as frases dela que já saíram nesta semana (a deste roteiro inclusive); o que a pessoa escreveu não conta.
-  const frasesJaUsadas = await frasesUsadasDaMarca(clienteId, perfil.fatos.frasesDaFala, [
+  const pedidoDaPessoa = [
     roteiro.origem === "livre" ? roteiro.tema : undefined,
     roteiro.objetivoDoVideo,
     roteiro.momento?.onde,
     roteiro.momento?.oQueEstaAcontecendo,
     roteiro.momento?.oQueDaParaMostrar,
-  ]);
+  ];
+  const frasesJaUsadas = await frasesUsadasDaMarca(clienteId, perfil.fatos.frasesDaFala, pedidoDaPessoa);
   const contexto: Contexto = { ganchoAtual: corpo.gancho, tipoAtual: roteiro.tipoAbertura ?? null, fontes, ramoSaude, detalhes, jaDito: `${roteiro.tema}\n${corpo.gancho}` };
 
   const parametros: ParametrosGeracaoVerificada<ganchosIA.SaidaGanchosAlternativos> = {
@@ -375,6 +376,7 @@ async function pedirSemTrava(clienteId: number, roteiroId: number, agora: Date):
     evidenciasFornecidas: [],
     generoTexto: "roteiro",
     semCitacaoDeComentarios: true,
+    pedidoDaPessoa,
     frasesSemRepetir: frasesJaUsadas,
     maxTokens: 1500,
     extrairEvidencias: () => [],

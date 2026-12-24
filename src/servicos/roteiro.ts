@@ -1282,14 +1282,16 @@ async function gerarConteudo(dados: MontarERoteiroDados): Promise<{
   // Com a pergunta presa (a pessoa quer responder UMA), o bloco geral das vozes não entra: o roteiro é sobre aquela.
   const vozesDoPublico = dados.perguntaPresa ? [] : vozesParaOPrompt(vozesDoSetorAtual?.vozes ?? null);
   // R12: as frases dela que já saíram nos roteiros desta semana. O que a própria pessoa escreveu neste pedido não conta como repetição.
-  const frasesJaUsadas = await frasesUsadasDaMarca(dados.clienteId, perfil.fatos.frasesDaFala, [
+  // Achado 2 de 23/12/2026: o mesmo pedido vale para a contagem de comentários (o número que ela mesma escreveu é dado dela).
+  const pedidoDaPessoa = [
     dados.temaDaPessoa ? dados.tema : undefined,
     dados.observacao,
     dados.objetivoDoVideo ?? dados.momento?.objetivoDoVideo,
     dados.momento?.onde,
     dados.momento?.oQueEstaAcontecendo,
     dados.momento?.oQueDaParaMostrar,
-  ]);
+  ];
+  const frasesJaUsadas = await frasesUsadasDaMarca(dados.clienteId, perfil.fatos.frasesDaFala, pedidoDaPessoa);
   // E54 (parte 2): os dados da pesquisa que a pessoa marcou, na forma da entrada (a data por extenso).
   const pesquisaNaEntrada = dados.pesquisa ? paraEntradaDaPesquisa(dados.pesquisa) : undefined;
 
@@ -1365,6 +1367,7 @@ async function gerarConteudo(dados: MontarERoteiroDados): Promise<{
         temaDoMomento: dados.temaDoMomento,
         vozesDoPublico,
         frasesJaUsadas,
+        pedidoDaPessoa,
         perguntaPresa: dados.perguntaPresa
           ? { texto: dados.perguntaPresa.texto, tipo: dados.perguntaPresa.tipo, vezes: dados.perguntaPresa.vezes, plataformas: dados.perguntaPresa.plataformas, lidaEm: diaPorExtenso(new Date(dados.perguntaPresa.lidaEm)) }
           : undefined,
@@ -1471,6 +1474,7 @@ async function gerarConteudo(dados: MontarERoteiroDados): Promise<{
     nomesDaMarca: nomesDaMarca(dados.cliente.nome, perfil.fatos.oQueVende),
     // R12: nada de contagem de comentários na fala, nem a frase dela que já saiu nesta semana.
     semCitacaoDeComentarios: true,
+    pedidoDaPessoa,
     frasesSemRepetir: frasesJaUsadas,
     // E54 (parte 2): com pesquisa, todo número com cara de dado do roteiro (porcentagem, valor, ano) tem de estar nas fontes acima, com a mesma unidade e escala.
     conferirNumerosNasFontes: Boolean(pesquisaNaEntrada),

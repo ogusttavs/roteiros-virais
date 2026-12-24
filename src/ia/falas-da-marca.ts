@@ -24,9 +24,18 @@ const POR_EXTENSO = "dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|do
 const QUANTOS = String.raw`(?:(?:\d+|${POR_EXTENSO})(?: mil)?)`;
 const CITACAO_DE_COMENTARIOS = new RegExp(String.raw`\b${QUANTOS} comentarios\b|\b(?:${QUANTOS}|mil) pessoas comentaram\b|\bnos comentarios (?:de videos?|dos videos)\b`);
 
-/** O trecho achado (já normalizado), ou nulo. */
-export function acharCitacaoDeComentarios(texto: string): string | null {
-  return CITACAO_DE_COMENTARIOS.exec(normalizarFala(texto))?.[0] ?? null;
+/** Os trechos achados (já normalizados), na ordem em que aparecem. */
+function citacoesDeComentarios(texto: string): string[] {
+  return [...normalizarFala(texto).matchAll(new RegExp(CITACAO_DE_COMENTARIOS, "g"))].map((m) => m[0]);
+}
+
+/**
+ * O primeiro trecho achado (já normalizado), ou nulo. `pedidoDaPessoa` é o que ELA escreveu neste pedido (tema, observação, momento, objetivo): o trecho que já está lá é dado dela ("recebi 10 comentários
+ * dos meus pacientes"), então não reprova, como a frase repetida que ela mesma pediu (`servicos/frases-usadas.ts`). Só vale o mesmo trecho, com o mesmo número: um número que ela não escreveu continua reprovando.
+ */
+export function acharCitacaoDeComentarios(texto: string, pedidoDaPessoa: readonly (string | null | undefined)[] = []): string | null {
+  const dela = new Set(citacoesDeComentarios(pedidoDaPessoa.filter(Boolean).join(" . ")));
+  return citacoesDeComentarios(texto).find((c) => !dela.has(c)) ?? null;
 }
 
 /** Uma frase dela com menos palavras que isto é jeito de falar ("olha só"), não assinatura: não entra na memória nem reprova. */
