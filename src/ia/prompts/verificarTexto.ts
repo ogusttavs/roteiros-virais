@@ -133,8 +133,12 @@ import type { EsforcoIA, NivelIA } from "../tipos";
  * 1.16.0 (achado 1 da revisão adversária de 23/12/2026 sobre a T12b): o texto do prompt não mudou. O `oQueVende` é texto livre e lista vários produtos; toda palavra dele que o fato trazia deixava de contar como
  * elemento novo, e o modelo podia trocar o produto da frase citada por dois ou três da lista e sair "apoiado". Agora o primeiro item de `nomesDaMarca` (o nome da marca) segue isento sempre, e o que ela vende só é isento
  * quando a própria frase citada também o traz; o que a frase não traz conta como elemento novo, e o fato só pode ter uma raiz nova.
+ *
+ * 1.17.0 (segunda revisão adversária de 23/12/2026): o texto do prompt não mudou. O nome da marca deixa de ser isento palavra por palavra: sai do fato só o trecho que é o nome inteiro, em sequência, e as
+ * mesmas palavras em outro lugar da frase contam (uma marca com produto no nome, "Implante Total", não deixa mais trocar dois produtos). E o que a marca vende deixa de ser isento por inteiro: o produto que a
+ * frase traz já está coberto pela própria frase, e escrevê-lo em maiúscula não faz mais o fato de paráfrase legítima reprovar.
  */
-export const versao = "1.16.0";
+export const versao = "1.17.0";
 export const nivel: NivelIA = "barato";
 export const esforco: EsforcoIA | undefined = undefined;
 
@@ -409,24 +413,18 @@ function acrescentaPrazoOuResultado(fatoNormalizado: string, baseNormalizada: st
 const PALAVRAS_DE_MOLDURA = new Set(["produto", "produtos", "servico", "servicos", "marca", "especifico", "especifica", "proprio", "propria"]);
 
 /**
- * T12 (prova com a IA real de 15/12/2026, caso 8) e T12b (revisão de segurança): o nome da marca e o que ela vende, passados pelo chamador (`nomesDaMarca`), não são elemento novo do fato ("Dr.Wash" em
- * "kit multiuso da Dr.Wash"). Palavra inteira que começa em maiúscula no fato, depois da primeira. Um concorrente citado no perfil, uma cidade ou um mês, mesmo presentes nas fontes, continuam sendo
- * elemento novo.
+ * T12 (prova com a IA real de 15/12/2026, caso 8) e T12b (revisão de segurança): o nome da marca, passado pelo chamador (`nomesDaMarca[0]`, que é `clientes.nome`), não é elemento novo do fato ("Dr.Wash" em
+ * "kit multiuso da Dr.Wash"). Um concorrente citado no perfil, uma cidade ou um mês, mesmo presentes nas fontes, continuam sendo elemento novo.
  *
- * Achado 1 da revisão de 23/12/2026: o `oQueVende` é texto livre e lista vários produtos; isentar toda palavra dele deixava o modelo trocar o produto da frase por dois ou três da lista e ainda sair
- * "apoiado". Por isso a posição 0 de `nomesDaMarca` é sempre o nome da marca (`clientes.nome`, um nome só, isento sempre: a frase citada quase nunca o traz) e as demais (o que ela vende) só são isentas
- * quando a própria frase citada (`palavrasDaFrase`) também as traz. O que a frase não traz continua contando como elemento novo, e o fato só pode ter uma raiz nova.
+ * Segunda revisão adversária de 23/12/2026 (1.17.0): o que sai do fato é só o trecho que é o nome INTEIRO da marca, em sequência (palavra por palavra deixava a marca "Implante Total" isentar o Implante em qualquer
+ * lugar da frase e o fato trocava dois produtos e saía apoiado). As outras ocorrências das mesmas palavras continuam contando. E o `oQueVende` (as demais posições de `nomesDaMarca`) não isenta nada: o produto que a
+ * frase citada traz já conta como coberto, o que ela não traz é elemento novo. Pura.
  */
-function palavrasDosNomesDaMarca(fato: string, nomesDaMarca: readonly string[], palavrasDaFrase: ReadonlySet<string>): string[] {
-  const [nomeDaMarca = "", ...oQueVende] = nomesDaMarca;
-  const palavrasDoNome = new Set(normalizarParaComparar(nomeDaMarca).split(" "));
-  const palavrasDoQueVende = new Set(oQueVende.flatMap((n) => normalizarParaComparar(n).split(" ")));
-  return fato
-    .split(/[^\p{L}\p{N}]+/u)
-    .slice(1)
-    .filter((p) => p.length >= 4 && /^\p{Lu}/u.test(p))
-    .map(normalizarParaComparar)
-    .filter((p) => palavrasDoNome.has(p) || (palavrasDoQueVende.has(p) && palavrasDaFrase.has(p)));
+function semONomeDaMarca(fato: string, nomesDaMarca: readonly string[]): string {
+  const nome = normalizarParaComparar(nomesDaMarca[0] ?? "");
+  const normal = normalizarParaComparar(fato);
+  if (!nome) return normal;
+  return ` ${normal} `.split(` ${nome} `).join(" ").trim();
 }
 
 /**
@@ -443,9 +441,8 @@ export function fatoApoiadoPelasFontes(fatoEspecifico: string | null, fonteMaisP
   const numeros = fatoEspecifico.match(/[0-9]+/g) ?? [];
   if (numeros.some((n) => !base.includes(n))) return false;
   if (acrescentaPrazoOuResultado(normalizarParaComparar(fatoEspecifico), base)) return false;
-  // T12 e T12b: a moldura ("produto", "marca", "específico", palavra inteira) e o nome da marca (passado pelo chamador) não contam como elemento novo; sobra o que o fato diz de específico.
-  const isentas = new Set([...PALAVRAS_DE_MOLDURA, ...palavrasDosNomesDaMarca(fatoEspecifico, nomesDaMarca, new Set(frase.split(" ")))]);
-  const raizesDoFato = [...new Set(raizesDeConteudo(fatoEspecifico, isentas))];
+  // T12 e T12b: a moldura ("produto", "marca", "específico", palavra inteira) e o nome inteiro da marca (passado pelo chamador) não contam como elemento novo; sobra o que o fato diz de específico.
+  const raizesDoFato = [...new Set(raizesDeConteudo(semONomeDaMarca(fatoEspecifico, nomesDaMarca), PALAVRAS_DE_MOLDURA))];
   if (raizesDoFato.length === 0) return false;
   const raizesDaFrase = new Set(raizesDeConteudo(fonteMaisProxima));
   const cobertas = raizesDoFato.filter((r) => raizesDaFrase.has(r)).length;

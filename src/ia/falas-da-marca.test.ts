@@ -68,6 +68,16 @@ describe("acharCitacaoDeComentarios, com o que a própria pessoa escreveu no ped
   });
 });
 
+describe("acharCitacaoDeComentarios, cada campo do pedido sozinho (achado 3 da segunda revisão de 23/12)", () => {
+  it("dois campos que só juntos formariam a citação não a formam: \"10\" no fim de um e \"comentários\" no começo do outro continuam reprovados", () => {
+    expect(acharCitacaoDeComentarios("Recebi 10 comentários", ["quero falar dos 10", "comentários que recebi"])).toBe("10 comentarios");
+  });
+
+  it("a citação inteira dentro de um só campo continua poupada, e o campo vazio ou nulo não atrapalha", () => {
+    expect(acharCitacaoDeComentarios("Recebi 10 comentários", ["", null, undefined, "recebi 10 comentários dos pacientes"])).toBeNull();
+  });
+});
+
 describe("frasesQueAparecem", () => {
   const FRASE = "o deserto não é lugar de morada";
 

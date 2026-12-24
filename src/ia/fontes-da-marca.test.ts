@@ -205,3 +205,52 @@ describe("achado 1 (23/12): o que a marca vende só é isento quando a frase cit
     expect(apoiado("o Implante e a Lente sao feitos a laser em uma sessao no consultorio", semNome)).toBe(false);
   });
 });
+
+/**
+ * Achados 1 e 2 da segunda revisão de 23/12/2026 (#345): o nome da marca só é isento quando aparece INTEIRO e em sequência no fato (não palavra por palavra), e o que a marca vende não é mais isento
+ * de jeito nenhum. Uma marca com produto no nome ("Implante Total") não pode deixar o produto passar de graça em outro lugar da frase.
+ */
+describe("achados 1 e 2 (23/12, segunda revisão): o nome da marca isento é só o nome inteiro, em sequência", () => {
+  const FR = "o clareamento a laser é feito em uma sessão no consultório";
+  const VENDE = "Clareamento, Implante, Lente de Contato";
+  const fontesDe = (nome: string) => `Perfil do cliente:\nClínica odontológica (${nome}).\nO que vende: ${VENDE}\nO que o consultório faz: ${FR}.`;
+  const apoiado = (nome: string, fato: string) => fatoApoiadoPelasFontes(fato, FR, fontesDe(nome), [nome, VENDE]);
+
+  it("a tabela do veredito: com um produto no nome da marca, trocar dois produtos fora do nome reprova", () => {
+    expect(apoiado("Implante Total", "o Implante e a Lente são feitos a laser em uma sessão no consultório")).toBe(false);
+    expect(apoiado("Odonto Implantes", "os Implantes e as Lentes são feitos a laser em uma sessão no consultório")).toBe(false);
+    expect(apoiado("Sorriso Implante e Lente", "o Implante e a Lente são feitos a laser em uma sessão no consultório")).toBe(false);
+  });
+
+  it("A8: o nome inteiro da marca é isento, mas as mesmas palavras soltas, depois dele, continuam contando", () => {
+    expect(apoiado("Sorriso Implante e Lente", "a Sorriso Implante e Lente faz Implante e Lente a laser em uma sessão no consultório")).toBe(false);
+  });
+
+  it("controle: marca sem produto no nome, com o mesmo fato, também reprova (como na main)", () => {
+    expect(apoiado("Clinica Sorriso", "o Implante e a Lente são feitos a laser em uma sessão no consultório")).toBe(false);
+  });
+
+  it("o nome inteiro da marca, em sequência, continua isento: a marca é só o nome, e a paráfrase legítima passa", () => {
+    expect(apoiado("Implante Total", "a Implante Total faz o clareamento a laser em uma sessão no consultório")).toBe(true);
+    expect(apoiado("Clinica Sorriso", "a Clinica Sorriso faz o clareamento a laser em uma sessão no consultório")).toBe(true);
+  });
+
+  it("marca de uma palavra só que é igual a um produto: a palavra solta fora do nome inteiro ainda é isenta só como nome, e o produto trocado não ganha dois", () => {
+    // Nome "Implante": o fato "o Implante e a Lente..." é o nome inteiro (isento) mais a Lente (uma raiz nova): passa como a main passaria o nome. Dois produtos além do nome reprovam.
+    expect(apoiado("Implante", "o Implante e a Lente e a Ortodontia são feitos a laser em uma sessão no consultório")).toBe(false);
+    expect(apoiado("Implante", "o Implante e a Lente e a Faceta são feitos a laser em uma sessão no consultório")).toBe(false);
+  });
+
+  it("L1 e L2, o caso 8: o produto que a frase traz passa mesmo em maiúscula, porque não há isenção do que a marca vende", () => {
+    const fontes = "Marca própria de produtos de limpeza (Dr.Wash). Vende o kit multiuso por R$ 65. Vende o removedor de mofo por R$ 45.";
+    const nomes = ["Dr.Wash", "kit multiuso, removedor de mofo"];
+    expect(fatoApoiadoPelasFontes("kit multiuso da Dr.Wash", "Vende o kit multiuso por R$ 65", fontes, nomes)).toBe(true);
+    expect(fatoApoiadoPelasFontes("o Kit Multiuso da Dr.Wash", "Vende o kit multiuso por R$ 65", fontes, nomes)).toBe(true);
+    expect(fatoApoiadoPelasFontes("o removedor de mofo da Dr.Wash vem com o passo que falta", "Vende o removedor de mofo por R$ 45", fontes, nomes)).toBe(false);
+  });
+
+  it("a paráfrase do clareamento passa com maiúscula ou sem: \"o Clareamento a laser é rápido\"", () => {
+    expect(apoiado("Clinica Sorriso", "o Clareamento a laser é rápido")).toBe(true);
+    expect(apoiado("Clinica Sorriso", "o clareamento a laser é rápido")).toBe(true);
+  });
+});

@@ -29,9 +29,8 @@ export function montarFontesDaMarca(dados: {
 }
 
 /**
- * T12b: as palavras próprias que o fato pode repetir sem ser elemento novo: o nome da marca e o que ela vende, nada mais (nem concorrente, nem cidade, nem mês). A POSIÇÃO importa (achado 1 de 23/12/2026):
- * o primeiro item é sempre o nome da marca, vazio quando não há (o lugar se mantém, para o que ela vende nunca virar "nome"), e o segundo é o `oQueVende`, que só é isento quando a frase citada o traz
- * (`fatoApoiadoPelasFontes`).
+ * T12b: o que o chamador diz sobre a marca ao `fatoApoiadoPelasFontes`. A POSIÇÃO importa: o primeiro item é sempre o nome da marca, vazio quando não há (o lugar se mantém, para o que ela vende nunca virar
+ * "nome"), e só ele é isento, e só o nome INTEIRO em sequência (segunda revisão de 23/12/2026, 1.17.0). O segundo é o `oQueVende`, que não isenta nada: fica na lista só para o chamador não mudar de forma.
  */
 export function nomesDaMarca(nomeDaMarca: string | null | undefined, oQueVende: string | null | undefined): string[] {
   return [(nomeDaMarca ?? "").trim(), (oQueVende ?? "").trim()];

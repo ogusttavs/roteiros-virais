@@ -34,7 +34,8 @@ function citacoesDeComentarios(texto: string): string[] {
  * dos meus pacientes"), então não reprova, como a frase repetida que ela mesma pediu (`servicos/frases-usadas.ts`). Só vale o mesmo trecho, com o mesmo número: um número que ela não escreveu continua reprovando.
  */
 export function acharCitacaoDeComentarios(texto: string, pedidoDaPessoa: readonly (string | null | undefined)[] = []): string | null {
-  const dela = new Set(citacoesDeComentarios(pedidoDaPessoa.filter(Boolean).join(" . ")));
+  // Campo por campo: juntar os campos criaria um trecho ("10" no fim de um, "comentários" no começo de outro) que ela não escreveu junto, porque a normalização apaga o ponto entre eles.
+  const dela = new Set(pedidoDaPessoa.flatMap((campo) => (campo ? citacoesDeComentarios(campo) : [])));
   return citacoesDeComentarios(texto).find((c) => !dela.has(c)) ?? null;
 }
 
