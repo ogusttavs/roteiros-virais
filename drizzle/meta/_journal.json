@@ -869,6 +869,13 @@
       "when": 1797283639858,
       "tag": "0131_arquivos-da-edicao",
       "breakpoints": true
+    },
+    {
+      "idx": 132,
+      "version": "7",
+      "when": 1797290644512,
+      "tag": "0132_id-publico-da-edicao",
+      "breakpoints": true
     }
   ]
 }

@@ -5,6 +5,7 @@
  *    lista abaixo e o revisor vê qual arquivo passou a tocar na tabela.
  *  - R1 (marca da sessão): todo acesso a `edicao_arquivos` que atende uma pessoa passa por `servicos/edicao-arquivos.ts`, que filtra por marca; só a limpeza do sistema olha a tabela inteira, e
  *    nenhum outro arquivo importa o serviço sem o revisor ver.
+ *  - O id público (`edicoes.id_publico`, migração 0132): nenhuma rota usa ainda; só o schema e a busca que filtra por marca.
  * Lê o código (sem os comentários), não o banco.
  */
 import { readdirSync, readFileSync } from "node:fs";
@@ -72,6 +73,11 @@ describe("a cerca do que pode citar a tabela edicao_arquivos e as colunas novas 
     expect(usos).toHaveLength(4);
     // Cada uso é "timeline: null", e nunca uma leitura nem outro valor: o app não lê nem grava a coluna.
     expect(limpeza.match(/timeline: null/g) ?? []).toHaveLength(4);
+  });
+
+  it("o id público da edição só aparece no schema e na busca que filtra por marca, e ninguém importa a busca ainda", () => {
+    expect(quemCita(/\bidPublico\b|\bid_publico\b/)).toEqual(["src/db/schema.ts", "src/servicos/edicao-id-publico.ts"]);
+    expect(quemCita(/\/edicao-id-publico["']/)).toEqual([]);
   });
 
   it("nenhum arquivo do app importa o serviço de arquivos da edição, nem por caminho relativo (a PR 4 em diante é quem passa a importar)", () => {
