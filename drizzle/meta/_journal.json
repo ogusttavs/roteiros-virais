@@ -862,6 +862,13 @@
       "when": 1795723165294,
       "tag": "0130_estrategia-de-idioma",
       "breakpoints": true
+    },
+    {
+      "idx": 131,
+      "version": "7",
+      "when": 1797283639858,
+      "tag": "0131_arquivos-da-edicao",
+      "breakpoints": true
     }
   ]
 }
