@@ -17,7 +17,7 @@ import { resetarSchema } from "../../scripts/resetar-schema";
 
 import { copiarMigracoesAte, journalDasMigracoes } from "./pasta-de-migracoes";
 
-const TAG = "0131_avaliacoes-anteriores";
+const TAG = "0133_avaliacoes-anteriores";
 const anterior = process.env.MIGRATIONS_DIR;
 let sem: string;
 let ate: string;

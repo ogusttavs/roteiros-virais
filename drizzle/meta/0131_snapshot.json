@@ -1,5 +1,5 @@
 {
-  "id": "3ffeb246-10ff-41fe-83d4-f802d157bc64",
+  "id": "4f74cd92-eec0-47da-8da8-dd3cf7118162",
   "prevId": "c2d41e92-66f1-4b59-a135-74ecd12c78f5",
   "version": "7",
   "dialect": "postgresql",
@@ -1033,13 +1033,6 @@
         },
         "avaliacoes": {
           "name": "avaliacoes",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        },
-        "avaliacoes_anteriores": {
-          "name": "avaliacoes_anteriores",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true,
@@ -3780,6 +3773,219 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.edicao_arquivos": {
+      "name": "edicao_arquivos",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "edicao_id": {
+          "name": "edicao_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cliente_id": {
+          "name": "cliente_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tipo": {
+          "name": "tipo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "caminho": {
+          "name": "caminho",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "tamanho_bytes": {
+          "name": "tamanho_bytes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "duracao_s": {
+          "name": "duracao_s",
+          "type": "numeric(8, 3)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "estado": {
+          "name": "estado",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'subindo'"
+        },
+        "ordem": {
+          "name": "ordem",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expira_em": {
+          "name": "expira_em",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "apagado_em": {
+          "name": "apagado_em",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "criado_em": {
+          "name": "criado_em",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "atualizado_em": {
+          "name": "atualizado_em",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "edicao_arquivos_edicao": {
+          "name": "edicao_arquivos_edicao",
+          "columns": [
+            {
+              "expression": "edicao_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "edicao_arquivos_marca": {
+          "name": "edicao_arquivos_marca",
+          "columns": [
+            {
+              "expression": "cliente_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "edicao_arquivos_ordem": {
+          "name": "edicao_arquivos_ordem",
+          "columns": [
+            {
+              "expression": "edicao_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "tipo",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "ordem",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "edicao_arquivos_vencendo": {
+          "name": "edicao_arquivos_vencendo",
+          "columns": [
+            {
+              "expression": "expira_em",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"edicao_arquivos\".\"apagado_em\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "edicao_arquivos_edicao_id_edicoes_id_fk": {
+          "name": "edicao_arquivos_edicao_id_edicoes_id_fk",
+          "tableFrom": "edicao_arquivos",
+          "tableTo": "edicoes",
+          "columnsFrom": [
+            "edicao_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "edicao_arquivos_cliente_id_clientes_id_fk": {
+          "name": "edicao_arquivos_cliente_id_clientes_id_fk",
+          "tableFrom": "edicao_arquivos",
+          "tableTo": "clientes",
+          "columnsFrom": [
+            "cliente_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "edicao_arquivos_tipo_valido": {
+          "name": "edicao_arquivos_tipo_valido",
+          "value": "\"edicao_arquivos\".\"tipo\" in ('take', 'referencia')"
+        },
+        "edicao_arquivos_tamanho_positivo": {
+          "name": "edicao_arquivos_tamanho_positivo",
+          "value": "\"edicao_arquivos\".\"tamanho_bytes\" > 0"
+        },
+        "edicao_arquivos_ordem_positiva": {
+          "name": "edicao_arquivos_ordem_positiva",
+          "value": "\"edicao_arquivos\".\"ordem\" > 0"
+        },
+        "edicao_arquivos_caminho_do_servidor": {
+          "name": "edicao_arquivos_caminho_do_servidor",
+          "value": "\"edicao_arquivos\".\"caminho\" is null or \"edicao_arquivos\".\"caminho\" = \"edicao_arquivos\".\"tipo\" || '/m' || \"edicao_arquivos\".\"cliente_id\"::text || '/' || \"edicao_arquivos\".\"id\"::text || '.video'"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.edicoes": {
       "name": "edicoes",
       "schema": "",
@@ -4019,6 +4225,19 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
+        },
+        "timeline": {
+          "name": "timeline",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "versao_resultado": {
+          "name": "versao_resultado",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
         }
       },
       "indexes": {
