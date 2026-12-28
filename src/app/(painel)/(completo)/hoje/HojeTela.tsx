@@ -23,6 +23,7 @@ import { useJaEstavaEmDia } from "@/ui/useJaEstavaEmDia";
 
 import { SeletorMarcaCelular, type MarcaResumo } from "../../_casca/SeletorMarcaCelular";
 import { useTrocaMarca } from "../../_casca/TrocaMarcaContext";
+import type { DonoDaEspera } from "../criar/objetivo/espera-guardada";
 
 import {
   arquivarAtrasadoAction,
@@ -73,6 +74,8 @@ type Props = {
   marcaAtiva: MarcaResumo;
   marcas: MarcaResumo[];
   nomePessoa: string;
+  /** A pessoa e a marca da sessão: a espera das versões guardada no navegador é só delas. */
+  donoDaEspera: DonoDaEspera;
 };
 
 /** Mesma palavra em `Criar` (dúvida 12): "o que a pessoa conta completa o rótulo", mas o rótulo em
@@ -396,9 +399,10 @@ export function HojeTela({
   marcaAtiva,
   marcas,
   nomePessoa,
+  donoDaEspera,
 }: Props) {
   const router = useRouter();
-  const { escrevendo: versoesEscrevendo, prontasAoVivo } = useVersoesEscrevendo(versoesEscrevendoNoServidor, Boolean(versoesProntasDoServidor));
+  const { escrevendo: versoesEscrevendo, prontasAoVivo } = useVersoesEscrevendo(donoDaEspera, versoesEscrevendoNoServidor, Boolean(versoesProntasDoServidor));
   const versoesProntas: VersoesProntasHoje | null = versoesProntasDoServidor ?? prontasAoVivo;
   const { trocando, marcaAlvo } = useTrocaMarca();
   const { avisarFalhaDeRede } = useConexao();

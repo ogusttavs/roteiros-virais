@@ -27,3 +27,11 @@ export function montarFontesDaMarca(dados: {
   ];
   return partes.filter((p): p is string => Boolean(p)).join("\n\n");
 }
+
+/**
+ * T12b: o que o chamador diz sobre a marca ao `fatoApoiadoPelasFontes`. A POSIÇÃO importa: o primeiro item é sempre o nome da marca, vazio quando não há (o lugar se mantém, para o que ela vende nunca virar
+ * "nome"), e só ele pode ser isento, e só o nome INTEIRO em sequência (1.17.0). O segundo é o `oQueVende`, que não isenta nada: só serve para negar a isenção do nome que é também um produto dele (1.18.0).
+ */
+export function nomesDaMarca(nomeDaMarca: string | null | undefined, oQueVende: string | null | undefined): string[] {
+  return [(nomeDaMarca ?? "").trim(), (oQueVende ?? "").trim()];
+}

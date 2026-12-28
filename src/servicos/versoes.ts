@@ -31,6 +31,7 @@ import {
   blocosParaLeitura,
   ErroRoteiro,
   montarRoteiro,
+  prepararGrupoDeVersoes,
   resolverTemaDoPedido,
   type ParametrosGerarRoteiro,
   type RoteiroLinha,
@@ -270,40 +271,30 @@ function ehViolacaoDeUnico(erro: unknown): boolean {
 }
 
 /**
- * Grava a versão. Sem `ordemFixa` (o "Gerar outra"), a ordem é a seguinte à maior do grupo NA HORA de gravar, não na de começar a gerar: dois "Gerar outra" ao mesmo tempo escrevem as
- * duas, em ordens seguidas, em vez de uma delas bater no índice único depois de gastar a geração.
+ * Grava a versão com a ordem seguinte à maior do grupo NA HORA de gravar, não na de começar a gerar: dois "Gerar outra" ao mesmo tempo escrevem as duas, em ordens seguidas, em vez de uma
+ * delas bater no índice único depois de gastar a geração.
  */
-async function inserirVersao(clienteId: number, grupo: string, parametros: ParametrosDaVersao, valores: ValoresDoRoteiro, ordemFixa?: number): Promise<VersaoDoRoteiro> {
+async function inserirVersao(clienteId: number, grupo: string, parametros: ParametrosDaVersao, valores: ValoresDoRoteiro): Promise<VersaoDoRoteiro> {
   for (let tentativa = 0; ; tentativa += 1) {
-    let ordem = ordemFixa;
-    if (ordem === undefined) {
-      const [{ maior }] = await db()
-        .select({ maior: sql<number>`coalesce(max(${versoesDoRoteiro.ordem}), 0)::int` })
-        .from(versoesDoRoteiro)
-        .where(and(eq(versoesDoRoteiro.clienteId, clienteId), eq(versoesDoRoteiro.grupo, grupo)));
-      ordem = maior + 1;
-    }
+    const [{ maior }] = await db()
+      .select({ maior: sql<number>`coalesce(max(${versoesDoRoteiro.ordem}), 0)::int` })
+      .from(versoesDoRoteiro)
+      .where(and(eq(versoesDoRoteiro.clienteId, clienteId), eq(versoesDoRoteiro.grupo, grupo)));
     try {
       const [linha] = await db()
         .insert(versoesDoRoteiro)
-        .values({ clienteId, grupo, ordem, parametros: parametros as unknown as Record<string, unknown>, valores: valores as unknown as Record<string, unknown> })
+        .values({ clienteId, grupo, ordem: maior + 1, parametros: parametros as unknown as Record<string, unknown>, valores: valores as unknown as Record<string, unknown> })
         .returning();
       return linha;
     } catch (erro) {
-      if (ordemFixa !== undefined || !ehViolacaoDeUnico(erro) || tentativa >= 4) throw erro;
+      if (!ehViolacaoDeUnico(erro) || tentativa >= 4) throw erro;
     }
   }
 }
 
-async function escreverUmaVersao(
-  clienteId: number,
-  grupo: string,
-  parametros: ParametrosDaVersao,
-  jaEscritas: VersaoJaEscrita[],
-  ordemFixa?: number,
-): Promise<VersaoDoRoteiro> {
+async function escreverUmaVersao(clienteId: number, grupo: string, parametros: ParametrosDaVersao, jaEscritas: VersaoJaEscrita[]): Promise<VersaoDoRoteiro> {
   const valores = await montarRoteiro(clienteId, parametros.pedido, { versoesDoMesmoTema: jaEscritas, temaResolvido: parametros.tema });
-  return inserirVersao(clienteId, grupo, parametros, valores, ordemFixa);
+  return inserirVersao(clienteId, grupo, parametros, valores);
 }
 
 /** Grava as notas. Nunca rejeita: a nota é um enfeite da comparação, e a geração (já paga) não cai por causa dela. */
@@ -317,32 +308,81 @@ async function gravarNotas(versaoId: number, notas: NotasDaVersao | null): Promi
 }
 
 /**
- * Escreve as versões de um tema (três, a primeira vez). Uma depois da outra, cada uma sabendo o gancho e a abertura das anteriores; cada versão é gravada assim que fica pronta (quem sai
- * da tela na espera as encontra depois) e as notas correm em paralelo com a escrita da seguinte. Se a primeira falha, o erro sobe (nada foi gravado); se uma das seguintes falha, o grupo
- * fica com as que deram certo.
+ * R3: a segunda e a terceira versões só saem quando a primeira começa a responder, para aproveitarem o cache do prompt que ela escreveu (uma escrita e duas leituras, no lugar de três
+ * escritas). Se ela demorar mais que o teto, ou falhar antes de começar, as outras saem do mesmo jeito. O teto é um objeto para o teste poder encurtar.
  */
-export async function gerarVersoes(clienteId: number, params: ParametrosGerarRoteiro, quantidade = VERSOES_POR_GERACAO): Promise<{ grupo: string; versoes: VersaoDoGrupo[] }> {
+export const ESPERA_PELA_PRIMEIRA_VERSAO = { tetoMs: 20_000 };
+
+/** Os pedidos de versões em andamento neste processo (o painel é um processo só): o mesmo pedido da mesma marca, feito em dobro, recebe o mesmo grupo em vez de pagar outro. */
+const gruposEmAndamento = new Map<string, Promise<{ grupo: string; versoes: VersaoDoGrupo[] }>>();
+
+/**
+ * Escreve as versões de um tema (três, a primeira vez), todas ao mesmo tempo (R3, retorno de 14/12/2026). Um clique em dobro ou duas abas com o mesmo pedido esperam a mesma escrita e
+ * recebem o mesmo grupo. Não usa a trava do banco (`reservarEnvioPorTrava`): ela tem poucas vagas para o processo todo e uma geração de minutos as tomaria.
+ */
+export function gerarVersoes(clienteId: number, params: ParametrosGerarRoteiro, quantidade = VERSOES_POR_GERACAO): Promise<{ grupo: string; versoes: VersaoDoGrupo[] }> {
+  const chave = JSON.stringify([clienteId, quantidade, params]);
+  const emAndamento = gruposEmAndamento.get(chave);
+  if (emAndamento) return emAndamento;
+  const escrita = escreverGrupo(clienteId, params, quantidade).finally(() => gruposEmAndamento.delete(chave));
+  gruposEmAndamento.set(chave, escrita);
+  return escrita;
+}
+
+/**
+ * Cada versão é gravada assim que fica pronta (quem sai da tela na espera as encontra depois) e julgada em seguida. A que falha não para as outras; o erro só sobe quando nenhuma ficou
+ * pronta. A ordem é dada na hora de gravar, uma por vez, para o grupo não ficar com buraco. As durações de cada etapa vão para o log (as de cada chamada de IA ficam em `geracoes_ia`).
+ */
+async function escreverGrupo(clienteId: number, params: ParametrosGerarRoteiro, quantidade: number): Promise<{ grupo: string; versoes: VersaoDoGrupo[] }> {
   await exigirFolgaDoDia(clienteId, quantidade);
+  const inicio = Date.now();
 
   // O tema se resolve uma vez: as três versões (e as de "Gerar outra" depois) são do mesmo tema, mesmo que a lista do dia mude no meio.
   const parametros: ParametrosDaVersao = { pedido: params, tema: await resolverTemaDoPedido(clienteId, params) };
+  const contextos = await prepararGrupoDeVersoes(clienteId, params, parametros.tema, quantidade);
+  const preparoMs = Date.now() - inicio;
   const grupo = randomUUID();
-  const jaEscritas: VersaoJaEscrita[] = [];
-  const notasEmAndamento: Promise<void>[] = [];
 
-  for (let ordem = 1; ordem <= quantidade; ordem += 1) {
-    try {
-      const linha = await escreverUmaVersao(clienteId, grupo, parametros, jaEscritas, ordem);
-      const valores = linha.valores as unknown as ValoresDoRoteiro;
-      jaEscritas.push(jaEscrita(valores));
-      notasEmAndamento.push(julgarVersao(clienteId, valores).then((notas) => gravarNotas(linha.id, notas)));
-    } catch (erro) {
-      if (ordem === 1) throw erro;
-      logger.warn({ err: erro, clienteId, grupo, ordem }, "uma das versoes do roteiro nao ficou pronta; o grupo segue com as outras");
-      break;
-    }
+  let fila: Promise<unknown> = Promise.resolve();
+  const gravarEmFila = (valores: ValoresDoRoteiro) => {
+    const gravacao = fila.then(() => inserirVersao(clienteId, grupo, parametros, valores));
+    fila = gravacao.catch(() => undefined);
+    return gravacao;
+  };
+
+  let soltarAsOutras = () => {};
+  const primeiraComecou = new Promise<void>((resolver) => {
+    soltarAsOutras = () => resolver();
+  });
+  let prazo: ReturnType<typeof setTimeout> | undefined;
+
+  const resultados = await Promise.allSettled(
+    contextos.map(async (contextoDoGrupo, indice) => {
+      if (indice > 0) await primeiraComecou;
+      else prazo = setTimeout(soltarAsOutras, ESPERA_PELA_PRIMEIRA_VERSAO.tetoMs);
+      const comeco = Date.now();
+      const escrita = montarRoteiro(clienteId, parametros.pedido, {
+        temaResolvido: parametros.tema,
+        contextoDoGrupo,
+        aoComecarAResponder: indice === 0 ? soltarAsOutras : undefined,
+      });
+      // A primeira terminou (ou falhou antes de começar a responder): as outras não esperam mais.
+      if (indice === 0) void escrita.then(soltarAsOutras, soltarAsOutras);
+      const linha = await gravarEmFila(await escrita);
+      const escritaMs = Date.now() - comeco;
+      await gravarNotas(linha.id, await julgarVersao(clienteId, linha.valores as unknown as ValoresDoRoteiro));
+      return { ordem: linha.ordem, escritaMs, notaMs: Date.now() - comeco - escritaMs };
+    }),
+  );
+
+  clearTimeout(prazo);
+  const falhas = resultados.filter((r) => r.status === "rejected");
+  if (falhas.length === resultados.length) throw falhas[0].reason;
+  for (const falha of falhas) {
+    logger.warn({ err: falha.reason, clienteId, grupo }, "uma das versoes do roteiro nao ficou pronta; o grupo segue com as outras");
   }
-  await Promise.all(notasEmAndamento);
+  logger.info({ clienteId, grupo, preparoMs, versoes: resultados.flatMap((r) => (r.status === "fulfilled" ? [r.value] : [])), totalMs: Date.now() - inicio }, "versoes do roteiro: duracao das etapas");
+
   return { grupo, versoes: await versoesDoGrupo(clienteId, grupo) };
 }
 
