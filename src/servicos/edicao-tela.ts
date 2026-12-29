@@ -77,6 +77,16 @@ async function aFrenteNaFila(linha: Pick<Edicao, "id" | "atualizadaEm">): Promis
   return r?.total ?? 0;
 }
 
+/** Quanto do render em curso já foi feito (0 a 100), só enquanto a edição está sendo montada. A aba Edição usa a mesma conta. */
+export function progressoDaMontagem(linha: Pick<Edicao, "estado" | "progressoDoRender">): number | null {
+  return ESTADOS_MONTANDO.includes(linha.estado) ? (linha.progressoDoRender ?? 0) : null;
+}
+
+/** A duração do vídeo pronto, em segundos com uma casa, quando o plano existe. A aba Edição usa a mesma conta. */
+export function duracaoDoPlanoS(resultado: Edicao["resultado"]): number | null {
+  return resultado ? Math.round((resultado.edl.duracao + resultado.edl.respiroFinal) * 10) / 10 : null;
+}
+
 async function vistaCompleta(linha: Edicao): Promise<VistaCompletaDaEdicao> {
   const esperando = ESTADOS_DE_FILA.includes(linha.estado);
   const aFrente = esperando ? await aFrenteNaFila(linha) : null;
@@ -88,11 +98,11 @@ async function vistaCompleta(linha: Edicao): Promise<VistaCompletaDaEdicao> {
     roteiroId: linha.roteiroId,
     estado: linha.estado,
     motivo: linha.motivo,
-    progresso: ESTADOS_MONTANDO.includes(linha.estado) ? (linha.progressoDoRender ?? 0) : null,
+    progresso: progressoDaMontagem(linha),
     aFrente,
     esperaMin: aFrente === null ? null : Math.max(1, Math.ceil(((aFrente + 1) * porVideo) / 60)),
     avisos: resultado ? resultado.avisos.slice(0, 3) : [],
-    duracaoDoVideoS: resultado ? Math.round((resultado.edl.duracao + resultado.edl.respiroFinal) * 10) / 10 : null,
+    duracaoDoVideoS: duracaoDoPlanoS(resultado),
     temPrevia: linha.caminhoPrevia !== null,
     temVideoPronto: linha.caminhoEditado !== null,
     refazeresRestantes: Math.max(0, REFAZERES_POR_EDICAO - linha.refeitas),
