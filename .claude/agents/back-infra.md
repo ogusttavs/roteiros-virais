@@ -76,4 +76,4 @@ A pergunta.
 Uma pergunta por número, a mais importante primeiro. Nada de explicação longa: se ele quiser detalhe, ele pede.
 
 ## Produção
-Nunca use a chave `~/.ssh/producao_klaki` nem o alias `getorbita-vps`, nem para ler. Subida e conferência em produção são só do Arquiteto.
+Nenhum acesso à VPS ou à produção, com qualquer chave, apelido ou endereço, nem para ler. Subida e conferência em produção são só do Arquiteto.
