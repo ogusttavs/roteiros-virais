@@ -1,13 +1,11 @@
 import { NextResponse } from "next/server";
 
+import { receberEnvioDaEdicao } from "@/lib/envio-da-edicao";
 import { idDoBancoOuNulo } from "@/lib/id-rota";
-import { logger } from "@/lib/log";
 import { recusaDaCobranca } from "@/lib/portao-cobranca";
 import { sessaoAtual } from "@/lib/sessao";
 import { MENSAGEM_VER_COMO_DESLIGADO, modoVerComoLigado } from "@/lib/ver-como";
 import { clienteAtivoDoUsuario } from "@/servicos/clientes";
-import { recusaPorDiscoCritico } from "@/servicos/disco";
-import { receberVideoDaEdicao } from "@/servicos/edicao";
 import { fraseDaEdicao } from "@/textos/edicao";
 
 export const dynamic = "force-dynamic";
@@ -32,19 +30,5 @@ export async function PUT(request: Request, contexto: { params: Promise<{ id: st
   const edicaoId = idDoBancoOuNulo(id);
   if (edicaoId === null) return NextResponse.json({ erro: fraseDaEdicao("nao-achou"), codigo: "nao-achou" }, { status: 404 });
 
-  // Alarme do disco (29/10/2026): com o disco crítico o envio para editar fica pausado e a limpeza roda na hora. Só esta rota; publicar no Instagram não passa por aqui.
-  const discoCheio = await recusaPorDiscoCritico();
-  if (discoCheio) return NextResponse.json({ erro: discoCheio.frase, codigo: discoCheio.codigo }, { status: discoCheio.status, headers: { "Cache-Control": "private, no-store", "Retry-After": "300" } });
-
-  const bruto = request.headers.get("content-length");
-  const tamanhoDoPedido = bruto !== null && /^\d+$/.test(bruto) ? Number(bruto) : null;
-
-  try {
-    const resultado = await receberVideoDaEdicao({ clienteId: cliente.id, edicaoId, corpo: request.body, tamanhoDoPedido });
-    if (!resultado.ok) return NextResponse.json({ erro: resultado.frase, codigo: resultado.codigo }, { status: resultado.status, headers: { "Cache-Control": "private, no-store" } });
-    return NextResponse.json({ ok: true }, { headers: { "Cache-Control": "private, no-store" } });
-  } catch (erro) {
-    logger.error({ err: erro, clienteId: cliente.id, edicaoId }, "edicao: o envio do video quebrou");
-    return NextResponse.json({ erro: fraseDaEdicao("nao-comecou") }, { status: 500 });
-  }
+  return receberEnvioDaEdicao(request, cliente.id, edicaoId);
 }
