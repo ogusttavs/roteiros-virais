@@ -7,7 +7,7 @@
 - **Antes de mexer em schema de roteiro:** `npm run medir:gramatica` (custa centavos).
 - **Dados sensíveis:** contas de clientes, pagamentos (Stripe), vídeos enviados pelos clientes.
 - **Produção:** Deploy só por `deploy/deploy.sh <sha>` com o ok do Gustavo; ensaio antes (`deploy/ensaio/ensaiar.sh`).
-- **Papéis (desde 09/12/2026):** o Arquiteto é a sessão central (antes "Roteiros Central"); os filhos substituem os executores Sonnet. O Fable segue como revisão final adversária.
+- **Papéis (desde 09/12/2026):** o Arquiteto é a sessão central (antes "Roteiros Central"); os filhos substituem os executores Sonnet. O Fable segue como revisão final adversária, agora no agente `revisor`: só em mudança de dinheiro, banco, autenticação ou dado de cliente, e antes de produção.
 - **O que vence quando o `CLAUDE.md` diz outra coisa:** push e "uma etapa por sessão e pare" valem para o Arquiteto, nunca para os filhos (filho não faz push). Deploy segue a regra mais restrita: só com o ok do Gustavo, mesmo onde o histórico diz que o Fable sobe sem pedir.
 - **Arquivos de estado:** `TODO.md`, `TAREFAS.md`, `HISTORICO.md` ficam fora do repositório: o Arquiteto atualiza direto na pasta do projeto, fora do PR.
 - **Design:** `roteiros-virais/estrategia/brief-frontend.md` e os componentes de `src/ui/`.
