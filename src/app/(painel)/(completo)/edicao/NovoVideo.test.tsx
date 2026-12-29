@@ -321,6 +321,47 @@ describe("enviar", () => {
     expect(props.fecharENavegar).not.toHaveBeenCalled();
   });
 
+  it("se o envio falha e o servidor não deixa desfazer o pedido, a tela diz que ele continua em Seus vídeos, e não que o envio só falhou", async () => {
+    mocks.criarAction.mockResolvedValue({ ok: true, dado: { videoId: "ex-1-9" } });
+    mocks.cancelarAction.mockResolvedValue({ ok: false, erro: frasesDeIndisponivel["nesta-etapa"] });
+    mocks.enviarVideos.mockResolvedValue({ ok: false, motivo: "rede" });
+    const { props } = await prontoParaEnviar();
+    await tocar(botaoEnviar());
+    expect(await screen.findByText(t.envio.falhouSemDesfazer)).toBeTruthy();
+    expect(screen.queryByText(t.envio.falhou)).toBeNull();
+    expect(screen.getByText(t.videos.nomeDoVideo(1))).toBeTruthy();
+    expect(props.aoMudarOcupado).toHaveBeenLastCalledWith(false);
+    expect(props.fecharENavegar).not.toHaveBeenCalled();
+  });
+
+  it("sem internet, desfazer o pedido estoura, e a folha não fica presa no envio", async () => {
+    mocks.criarAction.mockResolvedValue({ ok: true, dado: { videoId: "ex-1-9" } });
+    mocks.cancelarAction.mockRejectedValue(new TypeError("Failed to fetch"));
+    mocks.enviarVideos.mockResolvedValue({ ok: false, motivo: "rede" });
+    const { props } = await prontoParaEnviar();
+    await tocar(botaoEnviar());
+    expect(await screen.findByText(t.envio.falhouSemDesfazer)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: t.envio.cancelar })).toBeNull();
+    expect(botaoEnviar()).toBeTruthy();
+    expect(props.aoMudarOcupado).toHaveBeenLastCalledWith(false);
+  });
+
+  it("Cancelar o envio quando o servidor não deixa: não diz que foi cancelado", async () => {
+    mocks.criarAction.mockResolvedValue({ ok: true, dado: { videoId: "ex-1-9" } });
+    mocks.cancelarAction.mockResolvedValue({ ok: false, erro: frasesDeIndisponivel["nesta-etapa"] });
+    mocks.enviarVideos.mockImplementation(
+      ({ sinal }: { sinal: AbortSignal }) =>
+        new Promise<ResultadoDoEnvio>((resolver) => {
+          sinal.addEventListener("abort", () => resolver({ ok: false, motivo: "cancelado" }));
+        }),
+    );
+    await prontoParaEnviar();
+    await tocar(botaoEnviar());
+    await tocar(await screen.findByRole("button", { name: t.envio.cancelar }));
+    expect(await screen.findByText(t.envio.canceladoSemDesfazer)).toBeTruthy();
+    expect(screen.queryByText(t.envio.cancelado)).toBeNull();
+  });
+
   it("Cancelar o envio para na hora, desfaz o pedido e diz que o envio foi cancelado", async () => {
     mocks.criarAction.mockResolvedValue({ ok: true, dado: { videoId: "ex-1-9" } });
     mocks.cancelarAction.mockResolvedValue({ ok: true, dado: null });

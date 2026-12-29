@@ -23,7 +23,7 @@ const frasesDaAba = {
   "sem-referencia": "Não achamos esse vídeo de referência. Escolha outro da lista.",
   "linha-invalida": "Não deu para guardar essa linha do tempo. Confira os trechos e tente de novo.",
   "linha-mudou": "A edição deste vídeo mudou enquanto você mexia. Abra a linha do tempo de novo para ver a versão nova.",
-  "ainda-nao-ligado": "Esta parte ainda não funciona nesta versão de exemplo.",
+  "ainda-nao-ligado": "Esta parte ainda não funciona nesta versão.",
   "dados-invalidos": "Não deu para entender o pedido. Confira os dados e tente de novo.",
 } as const satisfies Record<Exclude<CodigoDeRecusa, CodigoDaEdicao>, string>;
 
@@ -34,7 +34,7 @@ export function fraseDeRecusa(codigo: CodigoDeRecusa): string {
 
 /** Por que um botão está apagado. Aparece escrito embaixo dele, sempre. */
 export const frasesDeIndisponivel: Record<MotivoDeIndisponivel, string> = {
-  "ainda-nao-ligado": "Esta parte ainda não funciona nesta versão de exemplo.",
+  "ainda-nao-ligado": "Esta parte ainda não funciona nesta versão.",
   "instagram-nao-ligado": "Ligue o seu Instagram na tela de Conta para publicar por aqui.",
   "limite-do-mes": fraseDaEdicao("limite-do-mes"),
   "ajustes-esgotados": fraseDaEdicao("refazer-demais"),
@@ -229,6 +229,9 @@ export const textosEdicaoAba = {
       cancelar: tela.cancelarEnvio,
       falhou: "Não deu para enviar agora. Veja se a internet está funcionando e tente de novo.",
       cancelado: "O envio foi cancelado.",
+      // Quando desfazer o pedido também não dá (ou a resposta se perde), ele pode ter ficado no servidor: a frase não pode dizer que foi desfeito.
+      falhouSemDesfazer: "Não deu para enviar agora, e o pedido pode ter ficado em Seus vídeos. Abra lá para ver.",
+      canceladoSemDesfazer: "O envio parou, mas o pedido pode ter ficado em Seus vídeos. Abra lá para ver.",
     },
     avisoDoExemplo: "Nada é enviado de verdade nesta versão de exemplo.",
   },
@@ -330,7 +333,7 @@ export const textosEdicaoAba = {
     player: {
       tocar: "Assistir ao vídeo",
       pausar: "Pausar o vídeo",
-      semArquivo: "Esta versão de exemplo não tem o vídeo para tocar.",
+      semArquivo: "Não há vídeo para tocar agora.",
     },
     aviso: { baixando: "O vídeo começou a baixar.", baixandoLegenda: "A legenda começou a baixar." },
     semConexao: tela.semConexao,

@@ -193,10 +193,17 @@ export function NovoVideo({ aberto, aoFechar, fecharENavegar, aoMudarOcupado, co
 
     if (!resultado.ok) {
       // O pedido já existe no servidor: sem o envio ele não anda, então é desfeito e a pessoa volta ao que tinha preenchido.
-      await cancelarAction(videoId);
+      // Sem internet a chamada estoura em vez de responder, e a folha não pode ficar presa no envio por isso.
+      let desfeito = false;
+      try {
+        desfeito = (await cancelarAction(videoId)).ok;
+      } catch {
+        // Fica como não desfeito: a frase avisa que o pedido pode ter ficado.
+      }
       setFase("preencher");
       ocupar(false);
-      setErro(resultado.motivo === "cancelado" ? t.envio.cancelado : t.envio.falhou);
+      if (resultado.motivo === "cancelado") setErro(desfeito ? t.envio.cancelado : t.envio.canceladoSemDesfazer);
+      else setErro(desfeito ? t.envio.falhou : t.envio.falhouSemDesfazer);
       return;
     }
     ocupar(false);
