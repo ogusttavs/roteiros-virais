@@ -119,8 +119,8 @@ export type PlanoDeCortes = {
   trechos: TrechoDoPlano[];
 };
 
-/** Um aviso do "Vale conferir". `texto` já vem escrito, com o segundo dentro dele. */
-export type AvisoDeConferencia = { segundo: number; texto: string };
+/** Um aviso do "Vale conferir". `texto` já vem escrito, com o segundo dentro dele quando há um. `segundo` é `null` quando o aviso não aponta um momento do vídeo (os da edição de hoje não apontam). */
+export type AvisoDeConferencia = { segundo: number | null; texto: string };
 
 /** O que a pessoa pediu e o que foi feito, para ela ver que foi entendida. */
 export type PedidoFeito = {
@@ -264,6 +264,13 @@ export interface ServicoDaAbaEdicao {
   obter(marcaId: MarcaId, videoId: IdDoVideo): Promise<VideoCompleto | null>;
   contexto(marcaId: MarcaId): Promise<ContextoDoNovoVideo>;
 
+  /**
+   * Para quem for ligar (hoje responde `ainda-nao-ligado`), conferir tudo no SERVIDOR, nunca confiar no que a tela mandou:
+   *  - os termos aceitos (a versão em vigor) e a assinatura;
+   *  - a cota do mês sem corrida (contar e reservar na mesma transação, com a trava da marca, como `iniciarEdicao`);
+   *  - os bytes que chegam de verdade e o teto do envio (tamanho por vídeo, quantidade e duração somada), não o que o pedido declara;
+   *  - se a referência for um link: só os sites de uma lista permitida, e nada que aponte para a rede interna (nem por redirecionamento, nem por nome que resolve para um endereço interno).
+   */
   criar(marcaId: MarcaId, pedido: PedidoDeNovoVideo): Promise<Resultado<{ videoId: IdDoVideo }>>;
   /** Só enquanto o vídeo está "enviando". */
   cancelar(marcaId: MarcaId, videoId: IdDoVideo): Promise<Resultado<null>>;
