@@ -98,9 +98,12 @@ test.describe("com a chave da aba Edição desligada (a suíte de sempre)", () =
   test("no computador, a barra lateral não tem Edição", async ({ page }) => {
     await page.setViewportSize(COMPUTADOR);
     await entrar(page, conta);
-    const lateral = page.locator("aside");
-    await expect(lateral.getByRole("link", { name: textosNav.hoje })).toBeVisible();
-    await expect(lateral.getByRole("link", { name: textosNav.edicao })).toHaveCount(0);
+    // O nome se procura só na navegação, nunca na lateral inteira: o pé da lateral é o link da conta, e o nome dele leva o nome da marca, que na conta deste teste tem "Edição".
+    const barra = barraDeNavegacao(page);
+    await expect(barra.getByRole("link", { name: textosNav.hoje })).toBeVisible();
+    await expect(barra.getByRole("link", { name: textosNav.edicao })).toHaveCount(0);
+    // E na lateral inteira, dentro ou fora da navegação, nenhum link leva para a aba, tenha o nome que tiver.
+    await expect(page.locator('aside a[href^="/edicao"]')).toHaveCount(0);
   });
 
   test("as rotas da aba não existem: /edicao, um vídeo e a linha do tempo respondem 404", async ({ page }) => {
