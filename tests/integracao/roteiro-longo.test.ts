@@ -819,3 +819,24 @@ describe("a edição de um capítulo e o que sai para fora (E52, PR 4b)", () => 
     expect(falaDoRoteiro(roteiro, false).podeMarcar).toBe(true);
   });
 });
+
+describe("R12 no roteiro longo", () => {
+  it("leva as frases já usadas na semana e liga as reprovações por código", async () => {
+    const frase = "o deserto não é lugar de morada";
+    const [antes] = await db().select().from(briefings).where(eq(briefings.clienteId, clienteId));
+    await db()
+      .update(briefings)
+      .set({ perfil: { ...antes.perfil!, fatos: { ...antes.perfil!.fatos, frasesDaFala: [frase] } } })
+      .where(eq(briefings.clienteId, clienteId));
+    await db().insert(roteiros).values({ clienteId, data: "2026-12-14", tema: "t", origem: "sugerido", objetivo: "alcance", conteudo: { gancho: "g", corpo: frase } as never });
+    await medirORamo();
+    await gerarRoteiro(clienteId, { origem: "livre", textoTema: TEMA, objetivo: "alcance", duracao: "longo", observacao: "recebi 10 comentários dos meus pacientes" });
+    const { entrada, params } = ultimaChamadaDoLongo();
+    expect(params.semCitacaoDeComentarios).toBe(true);
+    // Achado 2 de 23/12/2026: o que a pessoa escreveu no pedido chega ao verificador do longo.
+    expect(params.pedidoDaPessoa).toEqual(expect.arrayContaining([TEMA, "recebi 10 comentários dos meus pacientes"]));
+    expect(params.frasesSemRepetir).toEqual([frase]);
+    expect(entrada).toContain(`- ${frase}`);
+    await db().update(briefings).set({ perfil: antes.perfil }).where(eq(briefings.clienteId, clienteId));
+  });
+});
