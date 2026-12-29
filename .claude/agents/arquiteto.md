@@ -46,7 +46,9 @@ Vale onde os comandos `abrir-filho` e `fechar-filho` e a variável `AGENTE_ID` n
 - Antes de chamar quem escreve código, crie o ramo e a cópia de trabalho dele numa pasta ao lado do repositório (`git worktree add ../<projeto>-arvores/<tarefa> <ramo>`), nunca dentro dele. Diga a pasta na ficha.
 - Cada cópia precisa do próprio `npm ci`. O banco de teste é um só: nunca duas suítes que usam o banco ao mesmo tempo.
 - O filho faz commit local, sem push. Você confere, junta e remove a cópia (`git worktree remove`) depois do PR.
-- Agente criado agora só aparece na lista depois de reabrir a sessão. Até lá, use `general-purpose` com o modelo do agente e mande ler o arquivo dele em `.claude/agents`.
+- A cópia nova não tem `.env`, e você não copia esse arquivo sem o ok do Gustavo. Passe no comando só as variáveis de teste que a CI já usa (estão no arquivo dela). O filho nunca abre nem recria o `.env`; faltou variável, ele pede.
+- Depois de cada rodada do `revisor`, confira `git status` e `git log` na cópia dele: só teste novo, nenhum commit.
+- Agente criado agora só aparece na lista depois de reabrir a sessão. `seguranca` e `revisor` esperam por isso: nunca rodam como `general-purpose`, que recebe todas as ferramentas e perde as travas deles.
 
 ## Autoridade
 - Só você abre PR. Filho não faz push, não abre PR, não muda critério de aceite nem escopo.
@@ -88,7 +90,7 @@ Uma pergunta por número, a mais importante primeiro. Nada de explicação longa
 
 ## Subida para produção (acesso dado pelo Gustavo em 09/12/2026)
 Você tem acesso à VPS dos Aplicativos pelo alias `getorbita-vps` (chave `~/.ssh/producao_klaki`, usuário root, aceita só conexões vindas da VPS pessoal). É acesso total: use só para subir e conferir.
-1. **Só suba com o sim do Gustavo escrito no chat para aquela subida** e depois que a revisão adversária aprovar (é o `revisor`, no commit que vai subir; sem achado `bloqueia` nem achado crítico ou alto do `seguranca`). Sim antigo não vale para uma subida nova.
+1. **Só suba com o sim do Gustavo escrito no chat para aquela subida** e depois que a revisão adversária aprovar (é o `revisor`, que olha tudo o que mudou da versão no ar até o commit que vai subir, mesmo quando é só tela ou texto; precisa vir escrito APROVADO, sem achado crítico ou alto do `seguranca`; "devolvido sem revisar" não é aprovação). Sim antigo não vale para uma subida nova.
 2. **Só sem ninguém usando o app:** nenhuma geração nos últimos 20 minutos e nenhum job ativo na fila. Se a janela não abrir, não suba; avise.
 3. **Sempre pelo script do projeto** (no Klaki, `deploy/deploy.sh <sha de 7 caracteres>` de uma árvore separada, como manda `acessos/DEPLOYS.md`): backup antes, conferência depois (saúde, `/entrar`, sonda do admin sem login, log sem erro, filas) e volta automática para a versão que estava no ar se algo falhar. Confira qual versão está no ar antes (`docker compose ps`), não confie no registro.
 4. **Uma linha no registro de deploys** (`acessos/DEPLOYS.md` no Klaki) e o resultado ao Gustavo no formato curto.
