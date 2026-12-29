@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ContextoDoNovoVideo } from "@/servicos/edicao-aba/contrato";
 import { indisponivel } from "@/servicos/edicao-aba/contrato";
 import { criarServicoDeExemplo } from "@/servicos/edicao-aba/exemplo";
+import { textosComuns } from "@/textos/comuns";
 import { fraseDaEdicao } from "@/textos/edicao";
 import { fraseDeRecusa, frasesDeIndisponivel, textosEdicaoAba } from "@/textos/edicao-aba";
 import { duracaoCurta } from "@/textos/edicao-aba-tempo";
@@ -47,14 +48,14 @@ async function contextoDeExemplo(): Promise<ContextoDoNovoVideo> {
   return criarServicoDeExemplo({ agora: () => AGORA }).contexto(1);
 }
 
-async function abrir(contexto?: ContextoDoNovoVideo) {
+async function abrir(contexto?: ContextoDoNovoVideo, deExemplo = true) {
   const props = {
     aoFechar: vi.fn(),
     fecharENavegar: vi.fn(),
     aoMudarOcupado: vi.fn(),
   };
   const dados = contexto ?? (await contextoDeExemplo());
-  render(<NovoVideo aberto aoFechar={props.aoFechar} fecharENavegar={props.fecharENavegar} aoMudarOcupado={props.aoMudarOcupado} contexto={dados} agora={new Date(AGORA).toISOString()} deExemplo />);
+  render(<NovoVideo aberto aoFechar={props.aoFechar} fecharENavegar={props.fecharENavegar} aoMudarOcupado={props.aoMudarOcupado} contexto={dados} agora={new Date(AGORA).toISOString()} deExemplo={deExemplo} />);
   return { props, contexto: dados };
 }
 
@@ -184,8 +185,8 @@ describe("escolher os vídeos", () => {
 });
 
 describe("os jeitos de pedir", () => {
-  async function comUmVideo() {
-    const aberta = await abrir();
+  async function comUmVideo(deExemplo = true) {
+    const aberta = await abrir(undefined, deExemplo);
     await escolherVideos(arquivo("consultorio.mp4"));
     await screen.findByText(t.videos.detalhe(duracaoCurta(40), "12"));
     return aberta;
@@ -207,7 +208,7 @@ describe("os jeitos de pedir", () => {
   });
 
   it("Falar: o botão pede o que a pessoa disse, e trocar de jeito não apaga o que ela escreveu", async () => {
-    await comUmVideo();
+    await comUmVideo(false);
     await tocar(jeito(t.jeitos.escrever.nome));
     fireEvent.change(screen.getByLabelText(t.escrever.rotulo), { target: { value: "Cortar mais rápido" } });
     await tocar(jeito(t.jeitos.falar.nome));
@@ -216,6 +217,22 @@ describe("os jeitos de pedir", () => {
     await tocar(jeito(t.jeitos.escrever.nome));
     expect((screen.getByLabelText(t.escrever.rotulo) as HTMLTextAreaElement).value).toBe("Cortar mais rápido");
     expect(botaoEnviar().disabled).toBe(false);
+  });
+
+  it("no modo exemplo não há como falar: nem o jeito Falar, nem o botão de falar no Escrever (o áudio iria para a transcrição de verdade)", async () => {
+    await comUmVideo();
+    expect(screen.queryByRole("radio", { name: new RegExp(t.jeitos.falar.nome) })).toBeNull();
+    await tocar(jeito(t.jeitos.escrever.nome));
+    expect(screen.queryByRole("button", { name: textosComuns.campoComFala.falar })).toBeNull();
+    fireEvent.change(screen.getByLabelText(t.escrever.rotulo), { target: { value: "Deixar a abertura mais curta" } });
+    expect(botaoEnviar().disabled).toBe(false);
+    expect(screen.getByText(/^28 de /)).toBeTruthy();
+  });
+
+  it("fora do exemplo, o Escrever também pode ser falado", async () => {
+    await comUmVideo(false);
+    await tocar(jeito(t.jeitos.escrever.nome));
+    expect(screen.getByRole("button", { name: textosComuns.campoComFala.falar })).toBeTruthy();
   });
 
   it("Referência por link: o botão pede o link, e com ele o pedido leva o endereço", async () => {

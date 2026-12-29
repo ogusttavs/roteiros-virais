@@ -291,7 +291,8 @@ export const textosEdicaoAba = {
     aprovando: "Aprovando",
     ajustes: (restantes: number) => (restantes <= 0 ? "Você não tem mais ajustes neste vídeo." : tela.refazerRestantes(restantes)),
     caminhos: {
-      pedir: { nome: "Pedir uma mudança", ajuda: "Escreva ou fale o que quer mudar." },
+      // `ajudaSoEscrita`: no exemplo não há botão de falar, então a ajuda não pode mandar falar.
+      pedir: { nome: "Pedir uma mudança", ajuda: "Escreva ou fale o que quer mudar.", ajudaSoEscrita: "Escreva o que quer mudar." },
       linha: { nome: "Mexer na linha do tempo", ajuda: "Aparar, trocar a ordem, mudar a legenda." },
       titulo: "Mudar alguma coisa",
     },

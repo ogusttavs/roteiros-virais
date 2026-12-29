@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   clienteAtivoDoUsuario: vi.fn(),
   obter: vi.fn(),
   contexto: vi.fn(),
+  fonte: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -23,7 +24,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/ver-como", () => ({ sessaoDoPainel: () => mocks.sessaoDoPainel() }));
 vi.mock("@/servicos/clientes", () => ({ clienteAtivoDoUsuario: (...args: unknown[]) => mocks.clienteAtivoDoUsuario(...args) }));
-vi.mock("@/servicos/edicao-aba", () => ({ servicoDaAba: () => ({ obter: mocks.obter, contexto: mocks.contexto }) }));
+vi.mock("@/servicos/edicao-aba", () => ({ servicoDaAba: () => ({ fonte: mocks.fonte(), obter: mocks.obter, contexto: mocks.contexto }) }));
 vi.mock("@/servicos/edicao-aba/chave", () => ({ abaEdicaoAtiva: () => mocks.abaAtiva() }));
 vi.mock("./VideoTela", () => ({ VideoTela: () => null }));
 
@@ -34,6 +35,7 @@ const abrir = (id: string) => PaginaDoVideo({ params: Promise.resolve({ id }) })
 
 beforeEach(() => {
   mocks.abaAtiva.mockReset().mockReturnValue(true);
+  mocks.fonte.mockReset().mockReturnValue("exemplo");
   mocks.sessaoDoPainel.mockReset().mockResolvedValue({ user: { id: "u1", role: "cliente" } });
   mocks.clienteAtivoDoUsuario.mockReset().mockResolvedValue({ id: MARCA });
   mocks.obter.mockReset().mockResolvedValue({ id: "ex-11-3", titulo: "Três erros ao escovar os dentes" });
@@ -64,6 +66,15 @@ describe("a página de um vídeo", () => {
 
     expect(mocks.obter).toHaveBeenCalledWith(MARCA, "ex-11-3");
     expect(mocks.contexto).toHaveBeenCalledWith(MARCA);
+  });
+
+  it.each([
+    ["exemplo", true],
+    ["servidor", false],
+  ])("diz à tela se os vídeos são de exemplo (fonte %s)", async (fonte, esperado) => {
+    mocks.fonte.mockReturnValue(fonte);
+
+    expect((await abrir("ex-11-3")).props.deExemplo).toBe(esperado);
   });
 
   it("um vídeo que o serviço não acha responde 404", async () => {

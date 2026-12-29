@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Possibilidade, VideoCompleto } from "@/servicos/edicao-aba/contrato";
 import { criarServicoDeExemplo } from "@/servicos/edicao-aba/exemplo";
+import { textosComuns } from "@/textos/comuns";
 import { fraseDaEdicao } from "@/textos/edicao";
 import { frasesDeIndisponivel, textosEdicaoAba } from "@/textos/edicao-aba";
 
@@ -47,8 +48,8 @@ async function exemplo(n: number): Promise<VideoCompleto> {
   return video;
 }
 
-function abrir(video: VideoCompleto, avisoNoCelular: Possibilidade = { disponivel: false, motivo: "ainda-nao-ligado" }) {
-  return render(<VideoTela inicial={{ video }} avisoNoCelular={avisoNoCelular} />);
+function abrir(video: VideoCompleto, avisoNoCelular: Possibilidade = { disponivel: false, motivo: "ainda-nao-ligado" }, deExemplo = true) {
+  return render(<VideoTela inicial={{ video }} avisoNoCelular={avisoNoCelular} deExemplo={deExemplo} />);
 }
 
 beforeEach(() => {
@@ -204,6 +205,25 @@ describe("a Entrega", () => {
     expect(await screen.findByText(textosEdicaoAba.espera.refazendo[1].titulo)).toBeTruthy();
   });
 
+  it("no modo exemplo, Pedir uma mudança é só escrito: sem o botão de falar e sem a ajuda mandar falar", async () => {
+    abrir(await exemplo(3));
+    const c = textosEdicaoAba.entrega.caminhos;
+    expect(screen.getByText(c.pedir.ajudaSoEscrita)).toBeTruthy();
+    expect(screen.queryByText(c.pedir.ajuda)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(c.pedir.nome) }));
+    expect(await screen.findByLabelText(textosEdicaoAba.pedir.rotulo)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: textosComuns.campoComFala.falar })).toBeNull();
+  });
+
+  it("fora do exemplo, Pedir uma mudança também pode ser falado, e a ajuda diz isso", async () => {
+    abrir(await exemplo(3), undefined, false);
+    const c = textosEdicaoAba.entrega.caminhos;
+    expect(screen.getByText(c.pedir.ajuda)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(c.pedir.nome) }));
+    expect(await screen.findByLabelText(textosEdicaoAba.pedir.rotulo)).toBeTruthy();
+    expect(screen.getByRole("button", { name: textosComuns.campoComFala.falar })).toBeTruthy();
+  });
+
   it("sem ajustes sobrando, o pedido fica apagado com o motivo escrito", async () => {
     const previa = await exemplo(3);
     abrir({ ...previa, ajustesRestantes: 0, acoes: { ...previa.acoes, pedirMudanca: { disponivel: false, motivo: "ajustes-esgotados" } } });
@@ -267,13 +287,22 @@ describe("a Entrega", () => {
     expect(screen.getByText(t.aviso.baixando)).toBeTruthy();
   });
 
-  it("pronto, sem Instagram ligado: baixar vira o botão principal e a tela manda ligar a conta", async () => {
+  it("pronto, sem Instagram ligado e é isso que falta para publicar: baixar vira o botão principal e a tela manda ligar a conta", async () => {
     const pronto = await exemplo(5);
-    abrir({ ...pronto, instagram: null });
+    abrir({ ...pronto, instagram: null, acoes: { ...pronto.acoes, postar: { disponivel: false, motivo: "instagram-nao-ligado" } } });
     const t = textosEdicaoAba.entrega;
     expect(screen.queryByRole("button", { name: t.pronto.publicar })).toBeNull();
     expect(screen.getByText(t.pronto.ligarInstagram)).toBeTruthy();
     expect(screen.getByRole("link", { name: t.pronto.irParaConta }).getAttribute("href")).toBe("/conta");
+  });
+
+  it("pronto, sem Instagram e com publicar pela aba indisponível: não manda ligar a conta, porque ligar não faria publicar", async () => {
+    abrir({ ...(await exemplo(5)), instagram: null });
+    const t = textosEdicaoAba.entrega;
+    expect(screen.queryByText(t.pronto.ligarInstagram)).toBeNull();
+    expect(screen.queryByRole("link", { name: t.pronto.irParaConta })).toBeNull();
+    expect(screen.queryByRole("button", { name: t.pronto.publicar })).toBeNull();
+    expect(screen.getByRole("button", { name: t.pronto.baixar })).toBeTruthy();
   });
 
   it("pronto, com publicar disponível: a folha de publicar abre na conta certa e manda o pedido", async () => {
@@ -302,8 +331,17 @@ describe("a Entrega", () => {
     expect(screen.getByText(/O Instagram não aceitou agora\./)).toBeTruthy();
   });
 
-  it("postado: abre o Instagram em outra aba com rel seguro, e oferece mandar outro vídeo", async () => {
+  it("postado no modo exemplo: não há link para o Instagram, porque a conta de mentira pode ser de outra pessoa", async () => {
     abrir(await exemplo(7));
+    const t = textosEdicaoAba.entrega;
+    expect(screen.getByText(t.cabeca.postado)).toBeTruthy();
+    expect(screen.queryByRole("link", { name: new RegExp(t.postado.ver) })).toBeNull();
+    expect(document.querySelector('a[href*="instagram.com"]')).toBeNull();
+    expect(screen.getByRole("link", { name: t.novoVideo }).getAttribute("href")).toBe("/edicao?novo=1");
+  });
+
+  it("postado: abre o Instagram em outra aba com rel seguro, e oferece mandar outro vídeo", async () => {
+    abrir(await exemplo(7), undefined, false);
     const t = textosEdicaoAba.entrega;
     expect(screen.getByText(t.cabeca.postado)).toBeTruthy();
     const ver = screen.getByRole("link", { name: new RegExp(t.postado.ver) });

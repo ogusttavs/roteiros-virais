@@ -27,6 +27,8 @@ export type MomentoDaEntrega = "previa" | "montando" | "pronto" | "postado";
 type Props = {
   video: VideoCompleto;
   momento: MomentoDaEntrega;
+  /** Os vídeos são os de mentira: o pedido é só escrito, e a conta do Instagram do exemplo não vira link (pode ser de outra pessoa). */
+  deExemplo: boolean;
   aprovando: boolean;
   aoAprovar: () => void;
   aoPedirMudanca: () => void;
@@ -115,11 +117,11 @@ function Baixar({ url, possibilidade, rotulo, principal = false, aoBaixar }: { u
   );
 }
 
-function CaminhosDeMudar({ video, aoPedirMudanca }: { video: VideoCompleto; aoPedirMudanca: () => void }) {
+function CaminhosDeMudar({ video, deExemplo, aoPedirMudanca }: { video: VideoCompleto; deExemplo: boolean; aoPedirMudanca: () => void }) {
   const c = textosEdicaoAba.entrega.caminhos;
   return (
     <div className={styles.listaDeLinhas}>
-      <LinhaDeAcao icone={<Type size={22} strokeWidth={1.5} />} titulo={c.pedir.nome} ajuda={c.pedir.ajuda} onClick={aoPedirMudanca} motivo={motivoDe(video.acoes.pedirMudanca)} />
+      <LinhaDeAcao icone={<Type size={22} strokeWidth={1.5} />} titulo={c.pedir.nome} ajuda={deExemplo ? c.pedir.ajudaSoEscrita : c.pedir.ajuda} onClick={aoPedirMudanca} motivo={motivoDe(video.acoes.pedirMudanca)} />
       <LinhaDeAcao icone={<Scissors size={22} strokeWidth={1.5} />} titulo={c.linha.nome} ajuda={c.linha.ajuda} href={`/edicao/${encodeURIComponent(video.id)}/linha-do-tempo`} motivo={motivoDe(video.acoes.mexerNaLinhaDoTempo)} />
     </div>
   );
@@ -157,10 +159,13 @@ function PedidoFeito({ video }: { video: VideoCompleto }) {
 }
 
 /** A Entrega: o vídeo na mão da pessoa. Prévia (para aprovar), montando o final, pronto (para postar ou baixar) e postado. */
-export function Entrega({ video, momento, aprovando, aoAprovar, aoPedirMudanca, aoPostar, aoBaixar, tituloRef }: Props) {
+export function Entrega({ video, momento, deExemplo, aprovando, aoAprovar, aoPedirMudanca, aoPostar, aoBaixar, tituloRef }: Props) {
   const t = textosEdicaoAba.entrega;
   const { Icone, destaque } = ETIQUETA[momento];
   const comInstagram = video.instagram !== null;
+  // Só se convida a ligar o Instagram quando é isso que falta: se publicar pela aba está indisponível por outro motivo, ligar a conta não faria publicar.
+  const postar = video.acoes.postar;
+  const convidaALigar = postar.disponivel || postar.motivo === "instagram-nao-ligado";
 
   return (
     <div className={styles.leitura}>
@@ -205,7 +210,7 @@ export function Entrega({ video, momento, aprovando, aoAprovar, aoPedirMudanca, 
             <BotaoComMotivo variante="primario" tamanho="lg" motivo={motivoDe(video.acoes.aprovar)} carregando={aprovando} onClick={aoAprovar}>
               {t.aprovar}
             </BotaoComMotivo>
-            <CaminhosDeMudar video={video} aoPedirMudanca={aoPedirMudanca} />
+            <CaminhosDeMudar video={video} deExemplo={deExemplo} aoPedirMudanca={aoPedirMudanca} />
             <p className={[styles.ajuda, styles.centro].join(" ")}>{t.ajustes(video.ajustesRestantes)}</p>
           </div>
           <PainelDoPlano plano={video.plano} momento="entrega" />
@@ -236,10 +241,14 @@ export function Entrega({ video, momento, aprovando, aoAprovar, aoPedirMudanca, 
             ) : (
               <>
                 <Baixar url={video.finalUrl} possibilidade={video.acoes.baixar} rotulo={t.pronto.baixar} principal aoBaixar={() => aoBaixar("video")} />
-                <Aviso tom="atencao" titulo={t.pronto.ligarInstagram} />
-                <Link href="/conta" className={[styles.linkBotao, styles.linkBotaoSolto].join(" ")}>
-                  {t.pronto.irParaConta}
-                </Link>
+                {convidaALigar ? (
+                  <>
+                    <Aviso tom="atencao" titulo={t.pronto.ligarInstagram} />
+                    <Link href="/conta" className={[styles.linkBotao, styles.linkBotaoSolto].join(" ")}>
+                      {t.pronto.irParaConta}
+                    </Link>
+                  </>
+                ) : null}
               </>
             )}
           </div>
@@ -250,7 +259,7 @@ export function Entrega({ video, momento, aprovando, aoAprovar, aoPedirMudanca, 
           <Aviso>{t.pronto.semMusica}</Aviso>
           <section className={styles.secao} aria-labelledby="entrega-mudar">
             <h2 id="entrega-mudar">{t.caminhos.titulo}</h2>
-            <CaminhosDeMudar video={video} aoPedirMudanca={aoPedirMudanca} />
+            <CaminhosDeMudar video={video} deExemplo={deExemplo} aoPedirMudanca={aoPedirMudanca} />
           </section>
           <PainelDoPlano plano={video.plano} momento="entrega" />
         </>
@@ -265,7 +274,7 @@ export function Entrega({ video, momento, aprovando, aoAprovar, aoPedirMudanca, 
             <Link href="/edicao?novo=1" className={styles.botaoLinkPrimario}>
               {t.novoVideo}
             </Link>
-            {video.instagram ? (
+            {video.instagram && !deExemplo ? (
               <a href={`https://www.instagram.com/${encodeURIComponent(video.instagram)}/`} target="_blank" rel="noopener noreferrer" className={pecas.botaoLink}>
                 <ExternalLink size={18} strokeWidth={1.5} aria-hidden="true" />
                 {t.postado.ver}

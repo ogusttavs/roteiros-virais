@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LinhaDoTempoDoVideo, Possibilidade } from "@/servicos/edicao-aba/contrato";
 import { criarServicoDeExemplo } from "@/servicos/edicao-aba/exemplo";
 import { relogioFino } from "@/servicos/edicao-aba/operacoes-da-linha";
+import { textosComuns } from "@/textos/comuns";
 import { frasesDeIndisponivel, textosEdicaoAba } from "@/textos/edicao-aba";
 
 const mocks = vi.hoisted(() => ({
@@ -41,9 +42,9 @@ async function dadosDeExemplo(): Promise<LinhaDoTempoDoVideo> {
   return dados;
 }
 
-async function abrir(opcoes: { pedirMudanca?: Possibilidade; ajustesRestantes?: number } = {}) {
+async function abrir(opcoes: { pedirMudanca?: Possibilidade; ajustesRestantes?: number; deExemplo?: boolean } = {}) {
   const dados = await dadosDeExemplo();
-  const vista = render(<LinhaDoTempoTela dados={dados} ajustesRestantes={opcoes.ajustesRestantes ?? 3} pedirMudanca={opcoes.pedirMudanca ?? DISPONIVEL} />);
+  const vista = render(<LinhaDoTempoTela dados={dados} ajustesRestantes={opcoes.ajustesRestantes ?? 3} pedirMudanca={opcoes.pedirMudanca ?? DISPONIVEL} deExemplo={opcoes.deExemplo ?? true} />);
   return { dados, ...vista };
 }
 
@@ -392,6 +393,16 @@ describe("o pedido por texto", () => {
     fireEvent.click(screen.getByRole("button", { name: textosEdicaoAba.pedir.enviar }));
     await waitFor(() => expect(mocks.pedirMudancaAction).toHaveBeenCalledWith("ex-1-3", "Tirar o começo"));
     await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/edicao/ex-1-3"), { timeout: 5000 });
+  });
+
+  it.each([
+    ["no modo exemplo, o pedido é só escrito: sem o botão de falar", true, 0],
+    ["fora do exemplo, o pedido também pode ser falado", false, 1],
+  ])("%s", async (_nome, deExemplo, botoesDeFalar) => {
+    await abrir({ deExemplo });
+    fireEvent.click(screen.getByRole("button", { name: t.pedirMudanca }));
+    expect(await screen.findByLabelText(textosEdicaoAba.pedir.rotulo)).toBeTruthy();
+    expect(screen.queryAllByRole("button", { name: textosComuns.campoComFala.falar })).toHaveLength(botoesDeFalar);
   });
 
   it("sem ter mexido, a folha não leva o aviso", async () => {
