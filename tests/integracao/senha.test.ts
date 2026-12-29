@@ -6,7 +6,7 @@ import { eq, like } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { db, getPool } from "@/db";
-import { account, senhasProvisorias, session, user, verification } from "@/db/schema";
+import { account, EMISSOR_DA_CONTA_LEGADO, senhasProvisorias, session, user, verification } from "@/db/schema";
 import { auth } from "@/lib/auth";
 import {
   darAcesso,
@@ -261,6 +261,21 @@ describe("esqueci a senha", () => {
     await expect(auth.api.resetPassword({ body: { newPassword: "outra-senha-qualquer", token: codigo } })).rejects.toMatchObject({ body: { code: "INVALID_TOKEN" } });
     const segunda = await auth.handler(new Request(url, { headers: { origin: new URL(url).origin } }));
     expect(segunda.headers.get("location")).toContain("error=INVALID_TOKEN");
+  });
+
+  it("quem ainda não tem conta de senha escolhe a primeira por aqui: o better-auth cria a conta, com o issuer que o banco exige", async () => {
+    contador += 1;
+    const id = `senha-teste-${contador}`;
+    const email = `${id}@exemplo.teste`;
+    await db().insert(user).values({ id, name: `[teste] Pessoa ${contador}`, email, role: "cliente" });
+    await pedir(email);
+    const codigo = codigoDoLink((await esperarEmail()).html);
+
+    await auth.api.resetPassword({ body: { newPassword: "primeira-senha-da-conta", token: codigo } });
+
+    const contas = await db().select().from(account).where(eq(account.userId, id));
+    expect(contas.map((c) => [c.providerId, c.issuer])).toEqual([["credential", EMISSOR_DA_CONTA_LEGADO]]);
+    expect((await entrar(email, "primeira-senha-da-conta")).ok).toBe(true);
   });
 
   it("depois de 30 minutos o link não vale: nem abre a tela, nem troca a senha", async () => {
