@@ -960,6 +960,14 @@
   color: var(--cor-erro);
 }
 
+/* Retorno de 14/12, item 6: o que acontece com a versão de agora, antes do botão. */
+.avisoVersaoGuardada {
+  margin: 0;
+  font-size: var(--tamanho-secundario);
+  color: var(--cor-texto-suave);
+  text-align: center;
+}
+
 .avisoTempoReprovar {
   margin: 0;
   font-size: var(--tamanho-rodape);

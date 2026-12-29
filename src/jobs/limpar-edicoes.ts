@@ -6,6 +6,8 @@
  *  2. Devolve a `guardado` (ou falha, se já foram 3 tentativas) a transcrição que parou no meio (o worker caiu).
  *  3. Apaga o bruto que passou de `bruto_expira_em` (menos o de quem espera o render: esse ganha até 6 horas a mais, achado 8 da revisão de 03/11/2026) e o editado que passou de `editado_expira_em`. Junto com o bruto saem as palavras e a curva de energia (são a fala da pessoa). Quando não sobra
  *     nenhum arquivo, a edição passa a `expirada`; a linha fica, para a cota do mês e o histórico.
+ *  3b. (PR 3 do editor) Os arquivos de vários vídeos por edição (`edicao_arquivos`, pastas `take/` e `referencia/`): a mesma guarda de 48 horas e a mesma espera do render. Uma falha nesta parte nunca
+ *     derruba o resto da limpeza (vai ao log, sem caminho nem id). Se o banco não disser quais edições ainda têm arquivo vivo, ninguém vira `expirada` naquela rodada (a próxima tenta de novo).
  *  4. Enfileira de novo a transcrição que a fila perdeu (edição `guardado` há mais de 10 minutos) e a decisão da edição (E47 PR 3: `transcrito` ou `decidido` há mais de 10 minutos, até 3 rodadas);
  *     a decisão que parou no meio (`decidindo` há mais de 20 minutos) volta ao passo anterior ou, na terceira rodada, falha. O plano e a decisão saem junto com o último arquivo (têm a fala da pessoa).
  *  4c. (E47 PR 4) O render: o que está sendo montado sem sinal há 40 minutos volta para a vez (ou falha na terceira tentativa) e o que espera a vez há mais de 10 minutos é enfileirado de novo. Junto
@@ -14,7 +16,8 @@
  *     correção da legenda, avisos, descrição do verificador). Hoje essas gerações guardam só números, e o formato antigo (listas em `trechos` e `problemas`) é o que esta rotina reconhece e zera.
  *     Idempotente e sem apagar coluna.
  *  5. Varre o volume: arquivo cujo nome não está em nenhuma linha viva (a linha foi apagada, o arquivo já tinha sido dado como apagado, o processo caiu antes de gravar o caminho) e `.parte` de
- *     envio que morreu. Assim nunca sobra arquivo órfão.
+ *     envio que morreu. Assim nunca sobra arquivo órfão. As pastas `take/` e `referencia/` só entram na varredura se a lista de donos delas (as linhas vivas de `edicao_arquivos`) foi lida inteira:
+ *     se o banco não respondeu, essas duas pastas são puladas (nunca se apaga o que não se sabe de quem é) e as antigas são varridas como sempre.
  *
  * O resumo (que a tela de rotinas do admin mostra) tem só números.
  */
@@ -42,6 +45,7 @@ import { TAREFAS_DA_EDICAO_COM_FALA } from "@/edicao/resumo-numerico";
 import { boss, FILAS, garantirBossPronto } from "@/jobs/fila";
 import { logger } from "@/lib/log";
 import { limparAnimacoes } from "@/servicos/limpar-animacoes";
+import { apagarArquivosVencidosDaEdicao, nomesDosArquivosDaEdicaoComDono, semArquivoVivoDaEdicao } from "@/servicos/limpar-arquivos-da-edicao";
 import { enfileirarRender, ESTADOS_DO_RENDER } from "@/servicos/render-edicao";
 import { fraseDaEdicao } from "@/textos/edicao";
 
@@ -120,7 +124,7 @@ export async function rodarLimparEdicoes(deps: DepsDaLimpeza = {}): Promise<Reco
       await apagarArquivoDaEdicao(parada.caminhoBruto);
       await db()
         .update(edicoes)
-        .set({ estado: "falhou", motivo: fraseDaEdicao("nao-montou"), caminhoBruto: null, brutoApagadoEm: agora, palavras: null, energia: null, decisao: null, resultado: null, atualizadaEm: agora })
+        .set({ estado: "falhou", motivo: fraseDaEdicao("nao-montou"), caminhoBruto: null, brutoApagadoEm: agora, palavras: null, energia: null, decisao: null, resultado: null, timeline: null, atualizadaEm: agora })
         .where(and(eq(edicoes.id, parada.id), eq(edicoes.estado, "decidindo")));
       decisoesDesistidas += 1;
     }
@@ -154,21 +158,41 @@ export async function rodarLimparEdicoes(deps: DepsDaLimpeza = {}): Promise<Reco
     .where(and(isNull(edicoes.editadoApagadoEm), isNotNull(edicoes.editadoExpiraEm), lte(edicoes.editadoExpiraEm, agora)));
   for (const vencido of editadosVencidos) {
     await apagarArquivoDaEdicao(vencido.caminhoEditado);
-    await db().update(edicoes).set({ caminhoEditado: null, editadoApagadoEm: agora, resultado: null, decisao: null }).where(eq(edicoes.id, vencido.id));
+    await db().update(edicoes).set({ caminhoEditado: null, editadoApagadoEm: agora, resultado: null, decisao: null, timeline: null }).where(eq(edicoes.id, vencido.id));
   }
-  // Sem nenhum arquivo e com o bruto já apagado pela guarda: a edição acabou.
-  const expiradas = await db()
-    .update(edicoes)
-    .set({ estado: "expirada", decisao: null, resultado: null, atualizadaEm: agora })
-    .where(
-      and(
-        inArray(edicoes.estado, ["guardado", "transcrevendo", "transcrito", "decidindo", "decidido", "verificado", "montando_previa", "previa_pronta", "aprovada", "montando_final", "pronta", "para_revisao"]),
-        isNotNull(edicoes.brutoApagadoEm),
-        isNull(edicoes.caminhoBruto),
-        isNull(edicoes.caminhoEditado),
-      ),
-    )
-    .returning({ id: edicoes.id });
+
+  // 3b. (PR 3 do editor) Os arquivos de vários vídeos por edição vencidos saem do volume e a linha vira `apagado`. Falha aqui vai ao log, aparece no resumo e a limpeza da E47 segue.
+  let arquivosDaEdicaoApagados = 0;
+  let guardaDosArquivosFalhou = 0;
+  try {
+    arquivosDaEdicaoApagados = await apagarArquivosVencidosDaEdicao(agora, ESTADOS_QUE_PRECISAM_DO_BRUTO);
+  } catch (erro) {
+    guardaDosArquivosFalhou = 1;
+    logger.error({ err: erro }, "edicao: a guarda dos arquivos de varios videos falhou");
+  }
+  // Sem nenhum arquivo e com o bruto já apagado pela guarda: a edição acabou. (PR 3 do editor: "nenhum arquivo" inclui os de `edicao_arquivos`, conferidos no próprio UPDATE. Se o banco não consegue
+  // conferir, o comando inteiro falha e ninguém expira nesta rodada: expirar zera o plano, a decisão e a timeline, e esperar uma hora custa muito menos que perder o trabalho de quem ainda tem
+  // vídeo no servidor.)
+  let expiradas: { id: number }[] = [];
+  let expiracaoPulada = 0;
+  try {
+    expiradas = await db()
+      .update(edicoes)
+      .set({ estado: "expirada", decisao: null, resultado: null, timeline: null, atualizadaEm: agora })
+      .where(
+        and(
+          inArray(edicoes.estado, ["guardado", "transcrevendo", "transcrito", "decidindo", "decidido", "verificado", "montando_previa", "previa_pronta", "aprovada", "montando_final", "pronta", "para_revisao"]),
+          isNotNull(edicoes.brutoApagadoEm),
+          isNull(edicoes.caminhoBruto),
+          isNull(edicoes.caminhoEditado),
+          semArquivoVivoDaEdicao(),
+        ),
+      )
+      .returning({ id: edicoes.id });
+  } catch (erro) {
+    expiracaoPulada = 1;
+    logger.error({ err: erro }, "edicao: nao foi possivel expirar as edicoes sem arquivo; ninguem expira nesta rodada");
+  }
 
   // 4. A transcrição que a fila perdeu.
   const esquecidas = await db()
@@ -233,6 +257,7 @@ export async function rodarLimparEdicoes(deps: DepsDaLimpeza = {}): Promise<Reco
             energia: null,
             decisao: null,
             resultado: null,
+            timeline: null,
             pedidosDeAjuste: null,
             progressoDoRender: null,
             atualizadaEm: agora,
@@ -278,7 +303,15 @@ export async function rodarLimparEdicoes(deps: DepsDaLimpeza = {}): Promise<Reco
     if (linha.editado) nomesComDono.add(linha.editado);
     if (linha.previa) nomesComDono.add(linha.previa);
   }
-  const sobras = await varrerSobrasDoVolume(nomesComDono, agora, IDADE_MINIMA_DO_ORFAO_MS, PARTE_VELHA_APOS_MS);
+  // PR 3 do editor: os donos dos arquivos de vários vídeos. Sem a lista inteira, as pastas `take/` e `referencia/` não são varridas (um take vivo pareceria órfão); as antigas são, como sempre.
+  let comArquivosDaEdicao = false;
+  try {
+    for (const nome of await nomesDosArquivosDaEdicaoComDono()) nomesComDono.add(nome);
+    comArquivosDaEdicao = true;
+  } catch (erro) {
+    logger.error({ err: erro }, "edicao: nao foi possivel ler os donos dos arquivos de varios videos; a varredura de take e referencia foi pulada");
+  }
+  const sobras = await varrerSobrasDoVolume(nomesComDono, agora, IDADE_MINIMA_DO_ORFAO_MS, PARTE_VELHA_APOS_MS, comArquivosDaEdicao);
 
   // 4e. (E68 A2) O vídeo de animação tem a mesma guarda de 7 dias e a mesma varredura; uma falha aqui nunca derruba a limpeza da edição.
   const animacoesLimpas = await limparAnimacoes(agora).catch((erro: unknown) => {
@@ -302,7 +335,11 @@ export async function rodarLimparEdicoes(deps: DepsDaLimpeza = {}): Promise<Reco
     expiradas: expiradas.length,
     reenfileiradas,
     geracoesLimpas: geracoesLimpas.length,
+    arquivosDaEdicaoApagados,
+    guardaDosArquivosFalhou,
+    expiracaoPulada,
     arquivosSemDono: sobras.orfaos,
     partesVelhas: sobras.partes,
+    varreduraDosArquivosDaEdicaoPulada: comArquivosDaEdicao ? 0 : 1,
   };
 }

@@ -1250,6 +1250,22 @@ describe("22/10/2026: a segunda tentativa não escapa sem acento, e o colchete n
       expect(gerarEstruturadoMock).toHaveBeenCalledTimes(2);
     });
 
+    it("T12b: o nome da marca que o chamador passa (`nomesDaMarca`) é o que deixa o caso 8 aprovar; sem ele, ou com o nome de um concorrente, reprova", async () => {
+      const FONTES = "Perfil do cliente:\nMarca própria de produtos de limpeza (Dr.Wash).\nO que vende: o kit multiuso\nPreço: R$ 65";
+      const texto = { corpo: "Um produto que serve para mais de uma superfície, como o kit multiuso da Dr.Wash, ocupa uma vaga só na prateleira." };
+      // Um objeto novo a cada uso: o verificador troca o `dados` do resultado quando desfaz a reprovação.
+      const reprovado = () => ({ dados: { aprovado: false, soPorFato: true, motivo: "fato sem apoio", fatoEspecifico: "kit multiuso da Dr.Wash como produto específico da marca", fonteMaisProxima: "O que vende: o kit multiuso" }, modelo: "mock", ...usoZero });
+      gerarEstruturadoMock.mockResolvedValueOnce({ dados: texto, modelo: "mock", ...usoZero }).mockResolvedValueOnce(reprovado());
+      const ok = await gerarComVerificacao({ ...parametrosBase, entrada: "entrada original", fontesDosFatos: FONTES, fontesDaMarca: FONTES, nomesDaMarca: ["Dr.Wash", "o kit multiuso"] });
+      expect(ok.dados).toEqual(texto);
+      expect(gerarEstruturadoMock).toHaveBeenCalledTimes(2);
+
+      gerarEstruturadoMock.mockReset();
+      gerarEstruturadoMock.mockResolvedValueOnce({ dados: texto, modelo: "mock", ...usoZero }).mockResolvedValueOnce(reprovado()).mockResolvedValueOnce({ dados: texto, modelo: "mock", ...usoZero }).mockResolvedValueOnce(reprovado());
+      await expect(gerarComVerificacao({ ...parametrosBase, entrada: "entrada original", fontesDosFatos: FONTES, fontesDaMarca: FONTES, nomesDaMarca: ["Alfa Limpeza"] })).rejects.toThrow();
+      expect(gerarEstruturadoMock).toHaveBeenCalledTimes(4);
+    });
+
     it("1.13.0: com vários idiomas, a paráfrase não desfaz a reprovação (as travas do prazo e da promessa são do português)", async () => {
       const FONTES = "Caso: my client flew from Texas to get her veneers done.";
       const texto = { corpo: "My client flew from Texas to get her veneers done in two days." };

@@ -150,8 +150,10 @@ describe("gerarVersoes", () => {
     expect(await roteirosDoCliente(clienteId, 50)).toHaveLength(0);
   });
 
-  it("a segunda versão recebe o gancho da primeira, e a terceira os das duas, como roteiros recentes", async () => {
-    await gerarVersoes(clienteId, pedido());
+  it("no \"Gerar outra\", a segunda versão recebe o gancho da primeira, e a terceira os das duas, como roteiros recentes", async () => {
+    const { grupo } = await gerarVersoes(clienteId, pedido(), 1);
+    await gerarOutraVersao(clienteId, grupo);
+    await gerarOutraVersao(clienteId, grupo);
     const entradas = vi
       .mocked(verificador.gerarComVerificacao)
       .mock.calls.filter(([params]) => params.tarefa === "roteiro")
@@ -167,8 +169,10 @@ describe("gerarVersoes", () => {
     expect(comVersoes.some((e) => e.includes(ganchos[0]) && e.includes(ganchos[1]))).toBe(true);
   });
 
-  it("o verificador da versão seguinte confere o gancho e o tipo de abertura da anterior, como se ela já fosse um roteiro recente", async () => {
-    await gerarVersoes(clienteId, pedido(), 3);
+  it("o verificador do \"Gerar outra\" confere o gancho e o tipo de abertura da anterior, como se ela já fosse um roteiro recente", async () => {
+    const { grupo } = await gerarVersoes(clienteId, pedido(), 1);
+    await gerarOutraVersao(clienteId, grupo);
+    await gerarOutraVersao(clienteId, grupo);
     const chamadas = vi
       .mocked(verificador.gerarComVerificacao)
       .mock.calls.filter(([params]) => params.tarefa === "roteiro")
@@ -195,10 +199,11 @@ describe("gerarVersoes", () => {
     expect(chamada.ganchosUltimos5).toEqual(versoes.slice(-5).reverse().map((v) => v.conteudo.gancho));
   });
 
-  it("em Story e em vídeo sem fala, a próxima versão também recebe o que a anterior abriu dizendo (nunca um gancho vazio)", async () => {
+  it("em Story e em vídeo sem fala, o \"Gerar outra\" também recebe o que a anterior abriu dizendo (nunca um gancho vazio)", async () => {
     for (const extra of [{ formato: "story" as const }, { estilo: "sem_fala" as const }]) {
       vi.mocked(verificador.gerarComVerificacao).mockClear();
-      await gerarVersoes(clienteId, pedido(`${TEMA} ${Object.keys(extra)[0]}`, extra), 2);
+      const { grupo } = await gerarVersoes(clienteId, pedido(`${TEMA} ${Object.keys(extra)[0]}`, extra), 1);
+      await gerarOutraVersao(clienteId, grupo);
       const entradas = vi
         .mocked(verificador.gerarComVerificacao)
         .mock.calls.filter(([params]) => params.tarefa === "roteiro")
@@ -302,7 +307,7 @@ describe("gerarVersoes", () => {
     }
   });
 
-  it("se a segunda falha, o grupo fica com a primeira", async () => {
+  it("se uma falha, o grupo fica com as outras duas", async () => {
     const original = vi.mocked(verificador.gerarComVerificacao).getMockImplementation()!;
     let chamadas = 0;
     vi.mocked(verificador.gerarComVerificacao).mockImplementation(async (params) => {
@@ -314,7 +319,7 @@ describe("gerarVersoes", () => {
     });
     try {
       const { versoes } = await gerarVersoes(clienteId, pedido());
-      expect(versoes.map((v) => v.ordem)).toEqual([1]);
+      expect(versoes.map((v) => v.ordem)).toEqual([1, 2]);
     } finally {
       vi.mocked(verificador.gerarComVerificacao).mockImplementation(original);
     }

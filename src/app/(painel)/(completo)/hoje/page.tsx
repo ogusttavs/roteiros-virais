@@ -202,6 +202,7 @@ export default async function Hoje({ searchParams }: Props) {
       marcaAtiva={cliente}
       marcas={marcas}
       nomePessoa={sessao.user.name}
+      donoDaEspera={{ pessoaId: sessao.user.id, marcaId: cliente.id }}
     />
   );
 }

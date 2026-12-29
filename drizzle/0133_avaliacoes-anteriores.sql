@@ -1,0 +1,1 @@
+ALTER TABLE "briefings" ADD COLUMN "avaliacoes_anteriores" jsonb DEFAULT '{}'::jsonb NOT NULL;

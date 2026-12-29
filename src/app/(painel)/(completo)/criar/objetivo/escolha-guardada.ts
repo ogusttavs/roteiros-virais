@@ -7,6 +7,8 @@ import { FICHAS_EM_ORDEM } from "@/config/fichas";
 import type { EstiloRoteiro, Ficha, FormatoRoteiro, MomentoDoDia, QuemGrava } from "@/db/schema";
 import { ESTILOS_ROTEIRO_EM_ORDEM, FORMATOS_ROTEIRO_EM_ORDEM } from "@/ia/enums";
 
+import type { DonoDaEspera } from "./espera-guardada";
+
 export type EscolhaGuardada = {
   ficha: Ficha | null;
   /** A lista das cinco já fechou numa só (a pessoa escolheu uma). */
@@ -26,9 +28,12 @@ type Armazenamento = Pick<Storage, "getItem" | "setItem">;
 const QUEM_GRAVA = ["propria_pessoa", "pessoa_e_equipe", "equipe", "outra_pessoa"];
 const MOMENTOS = ["manha", "meio_dia", "fim_tarde", "noite"];
 
-/** A chave de um tema: a origem e tudo o que identifica ESTE tema (o texto, a notícia, o assunto, a pergunta, a pesquisa). Dois temas nunca dividem a mesma escolha. */
-export function chaveDaEscolha(partes: (string | number | null | undefined)[]): string {
-  return `objetivo-escolha:${JSON.stringify(partes.map((p) => p ?? null))}`;
+/**
+ * A chave de um tema de um dono (pessoa e marca): a origem e tudo o que identifica ESTE tema (o texto, a notícia, o assunto, a pergunta, a pesquisa). Dois temas, duas marcas ou duas pessoas no mesmo
+ * navegador nunca dividem a mesma escolha.
+ */
+export function chaveDaEscolha(dono: DonoDaEspera, partes: (string | number | null | undefined)[]): string {
+  return `objetivo-escolha:${dono.pessoaId}:${dono.marcaId}:${JSON.stringify(partes.map((p) => p ?? null))}`;
 }
 
 function armazenamentoDaAba(): Armazenamento | null {

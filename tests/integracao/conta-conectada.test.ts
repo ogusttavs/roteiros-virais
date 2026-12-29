@@ -153,7 +153,7 @@ async function inserirAtiva(o: { clienteId: number; contaId: string; token: stri
       metaUsuarioId: o.metaUsuarioId ?? `meta-${o.clienteId}`,
       estado: "ativa",
       tokenCifrado: cifrarToken(o.token, contextoDoToken(o.clienteId, "instagram", o.contaId)),
-      tokenExpiraEm: o.expiraEm === undefined ? new Date("2026-12-01T00:00:00Z") : o.expiraEm,
+      tokenExpiraEm: o.expiraEm === undefined ? new Date(Date.now() + 90 * 24 * 60 * 60 * 1000) : o.expiraEm, // relativa ao relógio: a data fixa venceu em 01/12/2026
       conectadaEm: o.conectadaEm ?? new Date("2026-10-01T00:00:00Z"),
       renovadaEm: o.renovadaEm ?? null,
       erro: o.erro ?? null,

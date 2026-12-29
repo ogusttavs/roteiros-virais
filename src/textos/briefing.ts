@@ -12,6 +12,7 @@
 import type { PerguntaBriefing } from "@/config/briefing";
 import type { TipoMarca } from "@/db/schema";
 import type { MotivoLeituraSite } from "@/jobs/site-api";
+import { duracaoDoBriefing } from "@/textos/duracao-do-briefing";
 
 function formatarNota(valor: number): string {
   return valor.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -43,6 +44,8 @@ export const textosBriefing = {
     tirar: (endereco: string) => `Tirar ${endereco}`,
     perfilInvalido: "Confira o nome do perfil",
   },
+  /** Fixo nos blocos do /comecar (retorno de 14/12, item 9). Vale só para as respostas: o passo dos dados do negócio salva no "Continuar". */
+  salvaSozinho: "O que você escreve nas respostas é salvo sozinho. Quando aparecer “salvo” embaixo, pode fechar e continuar depois.",
   comecar: {
     passoUm: "Primeiro passo",
     titulo: "Antes de escrever, a gente precisa te conhecer",
@@ -56,8 +59,8 @@ export const textosBriefing = {
         : "São treze perguntas sobre o seu negócio e sobre quem você atende. É com elas que a gente escreve roteiro do seu jeito, e não um texto que serviria para qualquer um.",
     promessas: [
       {
-        titulo: "Leva cerca de 20 minutos",
-        texto: "Dá para parar no meio. Tudo salva sozinho e você volta de onde parou.",
+        titulo: duracaoDoBriefing.titulo,
+        texto: "Dá para parar no meio. As respostas ficam salvas enquanto você escreve, e você volta de onde parou.",
       },
       {
         titulo: "Cada resposta recebe uma nota",
@@ -114,6 +117,11 @@ export const textosBriefing = {
   pergunta: {
     contador: (n: number) => `${n} caracteres`,
     botaoAvaliar: "Avaliar esta resposta",
+    /** T13: a resposta passou do teto de caracteres (`MAXIMO_DE_CARACTERES_DA_RESPOSTA`); o servidor recusa e esta é a frase que a tela mostra. */
+    /** T14: o aviso de tamanho, a partir de 18 mil caracteres. Texto fixo (sem o número que muda a cada letra), para a leitura de tela não repetir a cada tecla. */
+    pertoDoTeto: (maximo: number): string => `Você está perto do limite de ${maximo.toLocaleString("pt-BR")} caracteres por resposta.`,
+    passouDoTeto: (maximo: number): string => `Passou do limite de ${maximo.toLocaleString("pt-BR")} caracteres por resposta. Encurte um pouco para salvar e avaliar.`,
+    respostaGrandeDemais: "Sua resposta passou do tamanho que dá para avaliar. Encurte um pouco e tente de novo.",
     avaliando: "Lendo a sua resposta. Costuma levar menos de 10 segundos.",
     botaoAjustarResposta: "ajustar resposta",
     fraseAjuste: "Você pode ajustar agora ou seguir assim.",
@@ -125,6 +133,7 @@ export const textosBriefing = {
      * para a sugestão nunca ter cara de campo (`SugestaoResposta.tsx`).
      */
     rotuloSugestao: "Sugestão de resposta",
+    rotuloSugestaoOpcional: "Se quiser, dá para responder assim",
     avisoSugestao: "É um exemplo escrito pela IA com o que você contou. Só vale se for verdade.",
     usarEstaSugestao: "Usar esta sugestão",
     sugestaoAplicada: "Resposta substituída pela sugestão",
@@ -192,6 +201,7 @@ export const textosBriefing = {
     melhorar: "O que pode melhorar",
     como: "Como melhorar",
     impacto: "Impacto no seu resultado",
+    melhorarOpcional: "Se quiser, dá para melhorar",
   },
   /**
    * Faixa da nota relativa a meta (design v2, `base.css`, ".analise",

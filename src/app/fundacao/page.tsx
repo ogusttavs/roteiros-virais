@@ -166,7 +166,7 @@ export default function Fundacao() {
               exemplo: "Faço produtos de limpeza na minha cozinha no Cambuí, em Campinas, para quem quer a casa cheirosa sem produto forte.",
               impacto: "Os roteiros conseguem citar o seu produto e o seu bairro em vez de falar de limpeza em geral.",
             }}
-            rotulos={{ bom: "o que está bom", melhorar: "o que pode melhorar", como: "como melhorar", impacto: "impacto no seu resultado" }}
+            rotulos={{ bom: "o que está bom", melhorar: "o que pode melhorar", como: "como melhorar", impacto: "impacto no seu resultado", melhorarOpcional: "se quiser, dá para melhorar" }}
             meta={8}
             rotulosFaixa={{ naMeta: "na meta", neutra: "quase na meta", baixa: "dá para melhorar" }}
           />
