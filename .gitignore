@@ -16,3 +16,6 @@ test-results/
 
 # Saida das rodadas do golden set do carrossel (avaliar:carrossel)
 avaliacoes-saida/
+
+# Contexto de cada agente: so nesta maquina, nunca no repositorio
+.claude/contexto/

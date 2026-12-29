@@ -4,7 +4,7 @@
  * só valida e sai com 0, sem tocar na VPS.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -109,5 +109,45 @@ describe("deploy.sh exige o sha", () => {
     // o ssh de mentira falha: o script para, mas o rastro prova que passou da validação
     expect(r.codigo).not.toBe(0);
     expect(existsSync(marca)).toBe(true);
+  });
+});
+
+describe("deploy.sh confere o nome da máquina antes de copiar qualquer coisa", () => {
+  let outra = "";
+  let rastro = "";
+
+  beforeAll(() => {
+    outra = mkdtempSync(path.join(tmpdir(), "deploy-nome-"));
+    rastro = path.join(outra, "chamadas");
+    // o ssh de mentira responde ao `hostname` com o nome do teste e falha em todo o resto: nada sai desta máquina
+    const corpo = (comando: string) =>
+      `#!/usr/bin/env bash\necho "${comando} $*" >> "${paraBash(rastro)}"\nif [ "\${!#}" = "hostname" ]; then echo "$NOME_DE_MENTIRA"; exit 0; fi\nexit 1\n`;
+    for (const comando of ["ssh", "scp"]) writeFileSync(path.join(outra, comando), corpo(comando), { mode: 0o755 });
+  });
+
+  afterAll(() => {
+    rmSync(outra, { recursive: true, force: true });
+  });
+
+  function rodarNaMaquina(nome: string) {
+    rmSync(rastro, { force: true });
+    const r = spawnSync("bash", [paraBash(SCRIPT), "abc1234"], {
+      encoding: "utf-8",
+      env: { ...process.env, NOME_DE_MENTIRA: nome, PATH: `${paraBash(outra)}:${process.env.PATH ?? ""}` },
+    });
+    return { codigo: r.status, saida: `${r.stdout}${r.stderr}`, chamadas: readFileSync(rastro, "utf-8").trim().split("\n") };
+  }
+
+  it.each([["srv1953618"], ["vps-aplicativos.exemplo"], ["outra-maquina"], [""]])("para no nome '%s', sem mais nenhuma chamada", (nome) => {
+    const r = rodarNaMaquina(nome);
+    expect(r.codigo).toBe(1);
+    expect(r.saida).toContain("hostname inesperado");
+    expect(r.chamadas).toHaveLength(1);
+  });
+
+  it("segue adiante no nome certo", () => {
+    const r = rodarNaMaquina("vps-aplicativos");
+    expect(r.saida).not.toContain("hostname inesperado");
+    expect(r.chamadas).toHaveLength(2);
   });
 });
