@@ -57,21 +57,26 @@ export const ESTADOS_FORA_DA_ABA: EstadoDaEdicao[] = ESTADOS.filter((e) => TABEL
 /** Os estados do banco que aparecem como `para_ver`: a contagem do ponto da aba é um `count(*)` por eles. */
 export const ESTADOS_PARA_VER: EstadoDaEdicao[] = ESTADOS.filter((e) => TABELA[e]?.estado === "para_ver");
 
+/** O que ainda está no servidor. `fala`: as palavras e a curva de energia, sem as quais o motor não refaz. */
+export type OQueOServidorTem = { bruto: boolean; previa: boolean; final: boolean; legenda: boolean; fala: boolean };
+
 /** Os botões de cada estado. O que não se aplica ao estado é `nesta-etapa`; o que se aplica e não está ligado é `ainda-nao-ligado`; o arquivo que já saiu é `arquivo-saiu`. */
-export function acoesDoVideo(estado: EstadoDoVideo, arquivos: { bruto: boolean; previa: boolean; final: boolean; legenda: boolean }): AcoesDoVideo {
+export function acoesDoVideo(estado: EstadoDoVideo, tem: OQueOServidorTem, ajustesRestantes: number): AcoesDoVideo {
   const ainda = indisponivel("ainda-nao-ligado");
   const nesta = indisponivel("nesta-etapa");
   const seTem = (existe: boolean) => (existe ? DISPONIVEL : indisponivel("arquivo-saiu"));
   const entregue = estado === "pronto" || estado === "postado";
   const podeMexer = estado === "para_ver" || estado === "pronto";
+  // O motor só refaz a partir da prévia: depois do vídeo pronto, pedir mudança ainda não está ligado.
+  const pedirNaPrevia = ajustesRestantes <= 0 ? indisponivel("ajustes-esgotados") : seTem(tem.bruto && tem.fala);
   return {
-    assistir: estado === "para_ver" ? seTem(arquivos.previa) : entregue ? seTem(arquivos.final) : nesta,
-    aprovar: estado === "para_ver" ? seTem(arquivos.bruto) : nesta,
-    pedirMudanca: podeMexer ? ainda : nesta,
+    assistir: estado === "para_ver" ? seTem(tem.previa) : entregue ? seTem(tem.final) : nesta,
+    aprovar: estado === "para_ver" ? seTem(tem.bruto) : nesta,
+    pedirMudanca: estado === "para_ver" ? pedirNaPrevia : estado === "pronto" ? ainda : nesta,
     mexerNaLinhaDoTempo: podeMexer ? ainda : nesta,
     postar: estado === "pronto" ? ainda : nesta,
-    baixar: entregue ? seTem(arquivos.final) : nesta,
-    baixarLegenda: entregue ? seTem(arquivos.legenda) : nesta,
-    cancelar: estado === "enviando" ? ainda : nesta,
+    baixar: entregue ? seTem(tem.final) : nesta,
+    baixarLegenda: entregue ? seTem(tem.legenda) : nesta,
+    cancelar: estado === "enviando" ? DISPONIVEL : nesta,
   };
 }

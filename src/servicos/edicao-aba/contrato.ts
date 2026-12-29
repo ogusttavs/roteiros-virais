@@ -69,6 +69,8 @@ export type CodigoDeRecusa =
   | "linha-invalida"
   | "linha-mudou"
   | "ainda-nao-ligado"
+  /** A pessoa ainda não aceitou os termos de uso em vigor. */
+  | "termos-pendentes"
   /** O pedido que chegou do navegador não tem a forma certa. Só acontece com uma chamada adulterada, nunca pela tela. A ação do servidor devolve este código; o serviço nunca. */
   | "dados-invalidos";
 
@@ -157,7 +159,13 @@ export type VideoCompleto = VideoNaLista & {
 
 /* ------------------------------------------------------------------------------------------------ o que a pessoa pede */
 
-export type ArquivoDoPedido = { nome: string; duracaoS: number | null; bytes: number };
+export type ArquivoDoPedido = {
+  nome: string;
+  duracaoS: number | null;
+  bytes: number;
+  /** O tipo que o navegador diz (`File.type`). Opcional: sem ele vale a extensão do nome. Os bytes são conferidos no envio do arquivo. */
+  tipo?: string;
+};
 
 export type OrigemDaReferencia =
   | { tipo: "link"; url: string }
@@ -172,7 +180,7 @@ export type JeitoDePedir =
   | { jeito: "referencia"; origem: OrigemDaReferencia };
 
 export type PedidoDeNovoVideo = {
-  /** Metadados dos vídeos escolhidos. O envio dos arquivos é por outro caminho (o PR 4 do plano). */
+  /** Metadados dos vídeos escolhidos. O arquivo vai depois, por `PUT /api/edicao-aba/<id>/video`. */
   videos: ArquivoDoPedido[];
   /** O roteiro de hoje usado como pedido, ou `null`. */
   roteiroId: number | null;
@@ -195,6 +203,15 @@ export type ContextoDoNovoVideo = {
   podeEnviar: Possibilidade;
   /** "Avisar no celular quando ficar pronto" (o aviso da E48). Apagado enquanto não ligado. */
   avisoNoCelular: Possibilidade;
+  /** O que o envio já faz. A tela só oferece isto; o resto `criar` recusa antes de gastar uma edição do mês. */
+  ligado: OQueOEnvioFaz;
+};
+
+export type OQueOEnvioFaz = {
+  videosPorEdicao: number;
+  /** `true`: só se manda vídeo com um roteiro de hoje. */
+  roteiroObrigatorio: boolean;
+  jeitos: JeitoDePedir["jeito"][];
 };
 
 /* ------------------------------------------------------------------------------------------------ a linha do tempo */
@@ -265,11 +282,17 @@ export interface ServicoDaAbaEdicao {
   contexto(marcaId: MarcaId): Promise<ContextoDoNovoVideo>;
 
   /**
-   * Para quem for ligar (hoje responde `ainda-nao-ligado`), conferir tudo no SERVIDOR, nunca confiar no que a tela mandou:
-   *  - os termos aceitos (a versão em vigor) e a assinatura;
-   *  - a cota do mês sem corrida (contar e reservar na mesma transação, com a trava da marca, como `iniciarEdicao`);
-   *  - os bytes que chegam de verdade e o teto do envio (tamanho por vídeo, quantidade e duração somada), não o que o pedido declara;
-   *  - se a referência for um link: só os sites de uma lista permitida, e nada que aponte para a rede interna (nem por redirecionamento, nem por nome que resolve para um endereço interno).
+   * Abre o vídeo e devolve o id para o envio do arquivo (`PUT /api/edicao-aba/<id>/video`, o arquivo como corpo). Pedir de novo enquanto o mesmo arquivo ainda não começou a subir devolve o MESMO id,
+   * sem gastar outra edição.
+   *
+   * O servidor confere tudo, sem confiar no que a tela mandou: os termos aceitos (a versão em vigor) e a assinatura; o que ainda não está ligado (`ligado` do contexto); o roteiro de hoje da marca; o
+   * disco; a cota do mês sem corrida e o teto de gasto (por `iniciarEdicao`). Os bytes, o tamanho e a duração de verdade são conferidos no envio do arquivo.
+   *
+   * Para quem ligar o Gemini e os outros jeitos:
+   *  - os termos precisam dizer que o vídeo (e o de referência) vai para o Google, e pedir o aceite de novo (`VERSAO_TERMOS_EM`);
+   *  - o texto do pedido e a legenda são dados de gente: escapar no render (a sintaxe do ASS e dos filtros do ffmpeg) e no prompt (nunca como instrução, sem fechar as aspas que os cercam);
+   *  - se a referência for um link: só os sites de uma lista permitida, e nada que aponte para a rede interna (nem por redirecionamento, nem por nome que resolve para um endereço interno);
+   *  - mais de um vídeo: o teto de tamanho, quantidade e duração somada vale sobre os bytes que chegam, não sobre o que o pedido declara.
    */
   criar(marcaId: MarcaId, pedido: PedidoDeNovoVideo): Promise<Resultado<{ videoId: IdDoVideo }>>;
   /** Só enquanto o vídeo está "enviando". */

@@ -20,6 +20,7 @@ export type CodigoDaEdicao =
   | "nao-comecou"
   | "envio-interrompido"
   | "envio-parado"
+  | "envio-cancelado"
   | "nao-abriu"
   | "sem-video"
   | "sem-som"
@@ -56,6 +57,7 @@ export const textosEdicao = {
     "nao-comecou": "Não foi possível começar agora. Tente de novo em instantes.",
     "envio-interrompido": "O envio do vídeo foi interrompido antes de terminar. Escolha o vídeo e envie de novo.",
     "envio-parado": "O envio do vídeo ficou parado por muito tempo. Escolha o vídeo e envie de novo.",
+    "envio-cancelado": "O envio foi cancelado.",
     "nao-abriu": "Não conseguimos abrir esse vídeo. Grave de novo ou escolha outro arquivo.",
     "sem-video": "Esse arquivo não tem imagem. Escolha um vídeo gravado no celular.",
     "sem-som": "O vídeo está sem som, e a edição segue o que você fala. Grave de novo com o microfone ligado.",
