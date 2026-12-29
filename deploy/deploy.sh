@@ -3,7 +3,7 @@
 # nunca do GitHub Actions: a chave SSH nao sai daqui (acessos/VPS.md).
 #
 # O que faz, em ordem:
-#   1. confere que o alias responde srv1953618
+#   1. confere que o alias responde vps-aplicativos
 #   2. copia deploy/compose.prod.yml para /srv/roteiros/docker-compose.yml
 #   3. docker compose pull (imagens do GHCR, construidas no CI)
 #   4. sobe o Postgres e espera ficar saudavel
@@ -48,8 +48,8 @@ DIR=/srv/roteiros
 AQUI="$(cd "$(dirname "$0")" && pwd)"
 
 host=$(ssh -o BatchMode=yes "$ALIAS" hostname)
-if [ "$host" != "srv1953618" ]; then
-  echo "hostname inesperado: $host (esperado srv1953618). Parando." >&2
+if [ "$host" != "vps-aplicativos" ]; then
+  echo "hostname inesperado: $host (esperado vps-aplicativos). Parando." >&2
   exit 1
 fi
 
