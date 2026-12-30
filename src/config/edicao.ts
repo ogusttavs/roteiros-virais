@@ -32,6 +32,8 @@ export const ESPERA_DO_RENDER_COM_DISCO_CRITICO_S = 10 * 60;
 export const GUARDA_DO_EDITADO_MS = 7 * 24 * 60 * 60 * 1000;
 /** Uma edição que ficou em `subindo` ou `enviando` por mais que isto (o celular dormiu, a aba fechou) falha e o arquivo parcial sai. */
 export const ENVIO_DA_EDICAO_PARADO_APOS_MS = 45 * 60 * 1000;
+/** Quantos vídeos para editar a mesma marca pode estar mandando ao mesmo tempo (cada um ocupa até 300 MB no disco enquanto chega). */
+export const RECEBIMENTOS_ABERTOS_POR_MARCA = 2;
 /** Uma edição `guardado` que ninguém pegou (a fila perdeu o pedido) é enfileirada de novo depois deste tempo. */
 export const TRANSCRICAO_ESQUECIDA_APOS_MS = 10 * 60 * 1000;
 /** Uma edição `transcrevendo` por mais que isto (o worker caiu) falha. */

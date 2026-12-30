@@ -1,4 +1,4 @@
-import { LIMITES_DA_EDICAO, REFAZERES_POR_EDICAO } from "@/config/edicao";
+import { LIMITES_DA_EDICAO, RECEBIMENTOS_ABERTOS_POR_MARCA, REFAZERES_POR_EDICAO } from "@/config/edicao";
 import type { EstadoDaEdicao } from "@/db/schema";
 
 /**
@@ -16,6 +16,7 @@ export type CodigoDaEdicao =
   | "teto-do-mes"
   | "em-andamento"
   | "envio-em-curso"
+  | "envios-demais"
   | "nao-achou"
   | "nao-comecou"
   | "envio-interrompido"
@@ -53,6 +54,7 @@ export const textosEdicao = {
     "teto-do-mes": "As edições deste mês acabaram para a sua conta. Elas voltam no primeiro dia do mês que vem.",
     "em-andamento": "Já tem um vídeo seu sendo enviado ou editado para este roteiro. Espere ele ficar pronto.",
     "envio-em-curso": "Este vídeo já está sendo enviado. Espere ele terminar.",
+    "envios-demais": `Já há ${RECEBIMENTOS_ABERTOS_POR_MARCA} vídeos da sua conta sendo enviados. Espere um deles terminar e tente de novo.`,
     "nao-achou": "Não achamos essa edição. Volte para o roteiro e comece de novo.",
     "nao-comecou": "Não foi possível começar agora. Tente de novo em instantes.",
     "envio-interrompido": "O envio do vídeo foi interrompido antes de terminar. Escolha o vídeo e envie de novo.",

@@ -19,6 +19,18 @@ const estado = vi.hoisted(() => ({
   enfileirados: [] as { fila: string; dados: unknown }[],
 }));
 
+/** Os arquivos que o servidor abriu para escrever, para o teste conferir que fecharam. */
+const escritas = vi.hoisted(() => [] as import("node:fs").WriteStream[]);
+
+vi.mock("node:fs", async (importOriginal) => {
+  const original = await importOriginal<typeof import("node:fs")>();
+  const createWriteStream = (...args: Parameters<typeof original.createWriteStream>) => {
+    const escrita = original.createWriteStream(...args);
+    escritas.push(escrita);
+    return escrita;
+  };
+  return { ...original, createWriteStream, default: { ...original, createWriteStream } };
+});
 vi.mock("next/headers", () => ({ cookies: async () => ({ set: () => undefined, get: () => undefined, delete: () => undefined }), headers: async () => new Headers() }));
 vi.mock("@/lib/sessao", () => ({ sessaoAtual: async () => estado.sessao }));
 vi.mock("@/lib/ver-como", async (importOriginal) => {
@@ -43,6 +55,7 @@ import { LIMITES_DA_EDICAO } from "@/config/edicao";
 import { db, getPool } from "@/db";
 import { clientes, edicoes, membrosMarca, nichos, preferenciasUsuario, roteiros, user, type EstadoDaEdicao } from "@/db/schema";
 import { nomeRelativoDoBruto } from "@/edicao/arquivos";
+import { recebimentosDaMarca } from "@/edicao/recebimentos";
 import { FILAS } from "@/jobs/fila";
 import { hojeISO } from "@/lib/config";
 import { usoDoMes } from "@/servicos/edicao";
@@ -55,6 +68,7 @@ import { VERSAO_TERMOS_EM } from "@/textos/termos";
 import { resetarSchema } from "../../scripts/resetar-schema";
 
 const { PUT: enviarRota } = await import("@/app/api/edicao-aba/[id]/video/route");
+const { PUT: enviarPelaTelaDeHoje } = await import("@/app/api/edicao/[id]/video/route");
 
 let pasta: string;
 let volume: string;
@@ -473,7 +487,8 @@ describe("cancelar o envio", () => {
     expect(await servico().cancelar(marcaA, id)).toEqual({ ok: true, dado: null });
     controle.error(new Error("a rede caiu"));
 
-    expect((await envio).status).toBe(400);
+    // O cancelamento já interrompeu o recebimento: a queda da rede que chega depois não conta.
+    expect((await envio).status).toBe(409);
     expect(await arquivosNoBruto()).toEqual([]);
     expect(await linha(id)).toMatchObject({ estado: "falhou", motivo: CANCELADO });
   });
@@ -526,6 +541,126 @@ describe("cancelar o envio", () => {
     const enviando = await inserirEdicao(marcaA, roteiro, "enviando");
     expect(await servico().cancelar(marcaB, enviando.idPublico)).toMatchObject({ ok: false, codigo: "video-nao-achado" });
     expect((await linha(enviando.idPublico)).estado).toBe("enviando");
+  });
+});
+
+describe("cancelar para o que está chegando, e o teto de envios abertos por marca", () => {
+  const CANCELADO = fraseDaEdicao("envio-cancelado");
+
+  /** Um envio que mandou um pedaço e parou: não manda mais nada, não fecha e não quebra. */
+  async function envioParado(idPublico: string) {
+    const { id: numero } = await linha(idPublico);
+    const { corpo, controle } = corpoControlado();
+    const envio = mandar(idPublico, corpo, videoBom.length);
+    controle.enqueue(new Uint8Array(videoBom.subarray(0, 1000)));
+    await esperarParcial(numero, 1000);
+    return { envio, controle, numero };
+  }
+
+  /** O mesmo vídeo pela porta da tela de hoje (`PUT /api/edicao/<número>/video`). */
+  async function mandarPelaTelaDeHoje(numero: number, corpo: Buffer | ReadableStream<Uint8Array>) {
+    return enviarPelaTelaDeHoje(
+      new Request(`http://localhost/api/edicao/${numero}/video`, {
+        method: "PUT",
+        headers: { "content-type": "video/mp4", "content-length": String(videoBom.length) },
+        body: corpo as BodyInit,
+        duplex: "half",
+      } as RequestInit & { duplex: "half" }),
+      { params: Promise.resolve({ id: String(numero) }) },
+    );
+  }
+
+  beforeEach(() => {
+    escritas.length = 0;
+  });
+
+  it("com o navegador parado, o envio termina na hora, o arquivo fecha antes de a conta baixar, nada fica no disco e dá para mandar de novo", async () => {
+    const roteiro = await criarRoteiro(marcaA);
+    const id = await abrir(marcaA, roteiro);
+    const { envio } = await envioParado(id);
+    expect(recebimentosDaMarca(marcaA)).toBe(1);
+    let abertosQuandoFechou = -1;
+    escritas[0].once("close", () => void (abertosQuandoFechou = recebimentosDaMarca(marcaA)));
+
+    expect(await servico().cancelar(marcaA, id)).toEqual({ ok: true, dado: null });
+    // Ninguém mais mexe no corpo: se o cancelamento não acordar a leitura, este `await` não termina.
+    const resposta = await envio;
+
+    expect([resposta.status, await resposta.json()]).toEqual([409, { erro: CANCELADO, codigo: "envio-cancelado" }]);
+    expect(resposta.headers.get("connection")).toBe("close");
+    expect(escritas).toHaveLength(1);
+    expect(escritas[0].closed).toBe(true);
+    expect(abertosQuandoFechou).toBe(1);
+    expect(recebimentosDaMarca(marcaA)).toBe(0);
+    expect(await arquivosNoBruto()).toEqual([]);
+    expect(await linha(id)).toMatchObject({ estado: "falhou", motivo: CANCELADO, caminhoBruto: null });
+    expect(estado.enfileirados).toEqual([]);
+
+    const outro = await abrir(marcaA, roteiro);
+    expect((await mandar(outro, videoBom, videoBom.length)).status).toBe(200);
+  });
+
+  it("criar, mandar, parar e cancelar em ciclo não acumula envios abertos nem arquivos, e não gasta o mês", async () => {
+    const roteiro = await criarRoteiro(marcaA);
+    for (let volta = 1; volta <= 5; volta++) {
+      const id = await abrir(marcaA, roteiro);
+      const { envio } = await envioParado(id);
+      expect(await servico().cancelar(marcaA, id)).toEqual({ ok: true, dado: null });
+      expect((await envio).status, `volta ${volta}`).toBe(409);
+      expect(recebimentosDaMarca(marcaA), `volta ${volta}`).toBe(0);
+      expect(await arquivosNoBruto(), `volta ${volta}`).toEqual([]);
+    }
+    expect(escritas.filter((e) => !e.closed)).toEqual([]);
+    expect((await usoDoMes(marcaA)).usadas).toBe(0);
+  });
+
+  it("no máximo dois vídeos chegando por marca, somando as duas portas; a recusa não mexe na edição; outra marca passa; cancelar abre a vaga", async () => {
+    const [um, dois, tres] = [await criarRoteiro(marcaA, "um"), await criarRoteiro(marcaA, "dois"), await criarRoteiro(marcaA, "três")];
+    const primeiro = await abrir(marcaA, um);
+    const segundo = await abrir(marcaA, dois);
+    const terceiro = await abrir(marcaA, tres);
+    const parado = await envioParado(primeiro);
+    // O segundo vai pela tela de hoje: as duas portas contam juntas.
+    const { id: numeroDoSegundo } = await linha(segundo);
+    const naTelaDeHoje = corpoControlado();
+    const envioDaTelaDeHoje = mandarPelaTelaDeHoje(numeroDoSegundo, naTelaDeHoje.corpo);
+    naTelaDeHoje.controle.enqueue(new Uint8Array(videoBom.subarray(0, 1000)));
+    await esperarParcial(numeroDoSegundo, 1000);
+    expect(recebimentosDaMarca(marcaA)).toBe(2);
+
+    const { id: numeroDoTerceiro } = await linha(terceiro);
+    for (const resposta of [await mandar(terceiro, videoBom, videoBom.length), await mandarPelaTelaDeHoje(numeroDoTerceiro, videoBom)]) {
+      expect([resposta.status, await resposta.json()]).toEqual([429, { erro: fraseDaEdicao("envios-demais"), codigo: "envios-demais" }]);
+      expect(resposta.headers.get("retry-after")).toBe("60");
+    }
+    expect(await linha(terceiro)).toMatchObject({ estado: "subindo", motivo: null });
+    expect((await arquivosNoBruto()).filter((n) => n.startsWith(`ed-${numeroDoTerceiro}.`))).toEqual([]);
+    expect((await usoDoMes(marcaA)).usadas).toBe(3);
+
+    entrar("envio-b");
+    const daOutra = await abrir(marcaB, await criarRoteiro(marcaB));
+    expect((await mandar(daOutra, videoBom, videoBom.length)).status).toBe(200);
+    entrar("envio-a");
+
+    expect(await servico().cancelar(marcaA, primeiro)).toEqual({ ok: true, dado: null });
+    expect((await parado.envio).status).toBe(409);
+    expect((await mandar(terceiro, videoBom, videoBom.length)).status).toBe(200);
+
+    // A rede do segundo cai: a vaga dele também volta.
+    naTelaDeHoje.controle.error(new Error("a rede caiu"));
+    expect((await envioDaTelaDeHoje).status).toBe(400);
+    expect(recebimentosDaMarca(marcaA)).toBe(0);
+  });
+
+  it("cancelar a edição de outra marca não interrompe o envio dela", async () => {
+    const id = await abrir(marcaA, await criarRoteiro(marcaA));
+    const { envio, controle } = await envioParado(id);
+
+    expect(await servico().cancelar(marcaB, id)).toMatchObject({ ok: false, codigo: "video-nao-achado" });
+    controle.enqueue(new Uint8Array(videoBom.subarray(1000)));
+    controle.close();
+
+    expect((await envio).status).toBe(200);
   });
 });
 

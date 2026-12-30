@@ -126,9 +126,9 @@ export class ErroDoArquivoDeEdicao extends Error {
 
 /**
  * Grava o corpo do pedido em disco, em fluxo, como `bruto/ed-<id>.video`. O tamanho tem de bater EXATAMENTE com o declarado ao abrir a edição. Em qualquer falha o arquivo parcial é apagado.
- * Devolve o nome relativo.
+ * O `sinal` ("cancelar") interrompe na hora, mesmo com o navegador parado sem mandar nada. Quando a função termina, bem ou mal, o arquivo já está FECHADO. Devolve o nome relativo.
  */
-export async function guardarBruto(edicaoId: number, corpo: ReadableStream<Uint8Array>, tamanho: number): Promise<string> {
+export async function guardarBruto(edicaoId: number, corpo: ReadableStream<Uint8Array>, tamanho: number, sinal?: AbortSignal): Promise<string> {
   const relativo = nomeRelativoDoBruto(edicaoId);
   const final = caminhoNoVolume(relativo);
   await mkdir(join(pastaDaEdicao(), SUBPASTA_DO_BRUTO), { recursive: true });
@@ -137,20 +137,33 @@ export async function guardarBruto(edicaoId: number, corpo: ReadableStream<Uint8
   const falhouAoEscrever = new Promise<never>((_, rejeitar) => saida.once("error", (erro) => rejeitar(erro)));
   falhouAoEscrever.catch(() => undefined);
   const leitor = corpo.getReader();
+  const interrompido = () => new ErroDoArquivoDeEdicao("o envio foi interrompido");
+  // Sem bloco novo o laço não acorda sozinho: quem o acorda é o sinal.
+  let acordar!: (erro: Error) => void;
+  const aoInterromper = new Promise<never>((_, rejeitar) => (acordar = rejeitar));
+  const interromper = () => acordar(interrompido());
+  sinal?.addEventListener("abort", interromper, { once: true });
+  const parou = Promise.race([falhouAoEscrever, aoInterromper]);
+  parou.catch(() => undefined);
   let contados = 0;
   try {
     for (;;) {
-      const { done, value } = await Promise.race([leitor.read(), falhouAoEscrever]);
+      // Com o navegador rápido a leitura já vem pronta e ganha a corrida: por isso a conferência a cada volta.
+      if (sinal?.aborted) throw interrompido();
+      const { done, value } = await Promise.race([leitor.read(), parou]);
       if (done) break;
       contados += value.byteLength;
       if (contados > tamanho) throw new ErroDoArquivoDeEdicao("o video e maior do que o declarado");
-      if (!saida.write(value)) await Promise.race([once(saida, "drain"), falhouAoEscrever]);
+      if (!saida.write(value)) await Promise.race([once(saida, "drain"), parou]);
     }
     if (contados !== tamanho) throw new ErroDoArquivoDeEdicao("o video e menor do que o declarado");
+    // Espera o arquivo FECHAR (não basta ter sido escrito): a conta dos envios abertos só baixa depois disso.
     await new Promise<void>((resolver, rejeitar) => {
       saida.once("error", rejeitar);
-      saida.end(() => resolver());
+      saida.once("close", () => resolver());
+      saida.end();
     });
+    if (sinal?.aborted) throw interrompido();
     await rename(parcial, final);
     return relativo;
   } catch (erro) {
@@ -164,6 +177,8 @@ export async function guardarBruto(edicaoId: number, corpo: ReadableStream<Uint8
     await rm(parcial, { force: true }).catch(() => undefined);
     throw erro instanceof ErroDoArquivoDeEdicao ? erro : new ErroDoArquivoDeEdicao("nao foi possivel guardar o video");
   } finally {
+    sinal?.removeEventListener("abort", interromper);
+    // Sem `leitor.cancel()`: no Node, cancelar com uma leitura pendente e o envio terminar depois vira uma exceção solta no processo. Quem fecha a conexão é a resposta (`lib/envio-da-edicao.ts`).
     leitor.releaseLock?.();
   }
 }

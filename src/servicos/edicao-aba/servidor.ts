@@ -16,6 +16,7 @@ import { GUARDA_DO_EDITADO_MS } from "@/config/edicao";
 import { db } from "@/db";
 import { clientes, edicoes, publicacoes, roteiros, videos, type Edicao } from "@/db/schema";
 import { apagarEnvioDaEdicao } from "@/edicao/arquivos";
+import { interromperRecebimentos } from "@/edicao/recebimentos";
 import type { Edl } from "@/edicao/tipos";
 import { sessaoDoPainel } from "@/lib/ver-como";
 import { preferenciasDoUsuario } from "@/servicos/clientes";
@@ -401,6 +402,8 @@ export function criarServicoDoServidor(deps: DepsDoServicoDaAba = {}): ServicoDa
         // Cancelar de novo o que já foi cancelado não é erro.
         if (linha.estado !== "falhou" || linha.motivo !== FRASE_DO_CANCELADO) return recusar("nao-e-a-hora");
       }
+      // Primeiro para o que ainda está chegando (quem recebe fecha o arquivo e só então sai da conta dos envios abertos), depois apaga o que sobrou desta edição.
+      interromperRecebimentos(marcaId, numero);
       await apagarEnvioDaEdicao(numero);
       return { ok: true, dado: null };
     },
