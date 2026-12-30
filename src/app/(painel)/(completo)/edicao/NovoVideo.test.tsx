@@ -614,6 +614,20 @@ describe("cancelar o envio", () => {
     expect(botaoEnviar().disabled).toBe(false);
   });
 
+  it("o foco do teclado não se perde: vai para Cancelar o envio enquanto envia e volta para Enviar para editar", async () => {
+    mocks.criarAction.mockResolvedValue(criado());
+    mocks.cancelarAction.mockResolvedValue({ ok: true, dado: null });
+    envioPendurado();
+    await prontoParaEnviar();
+    botaoEnviar().focus();
+    await tocar(botaoEnviar());
+
+    const cancelar = await screen.findByRole("button", { name: t.envio.cancelar });
+    expect(document.activeElement).toBe(cancelar);
+    await tocar(cancelar);
+    expect(document.activeElement).toBe(botaoEnviar());
+  });
+
   it("quando o servidor não desfaz, não diz só que foi cancelado", async () => {
     mocks.criarAction.mockResolvedValue(criado());
     mocks.cancelarAction.mockResolvedValue({ ok: false, erro: frasesDeIndisponivel["nesta-etapa"] });

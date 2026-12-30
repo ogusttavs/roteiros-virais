@@ -18,8 +18,8 @@ import { eq } from "drizzle-orm";
 import { db } from "../../src/db";
 import { account, briefings, clientes, edicoes, membrosMarca, nichos, preferenciasUsuario, roteiros, user, type ConteudoRoteiro } from "../../src/db/schema";
 import { hojeISO } from "../../src/lib/config";
-import { textosEdicaoAba } from "../../src/textos/edicao-aba";
 import { fraseDaEdicao } from "../../src/textos/edicao";
+import { textosEdicaoAba } from "../../src/textos/edicao-aba";
 
 const SERVIDOR = process.env.E2E_EDICAO_ABA_SERVIDOR === "1";
 const SENHA = "ExemploSenha123";
@@ -298,6 +298,7 @@ test.describe("o envio pela tela, com o servidor de verdade", () => {
       const barra = folha.getByRole("progressbar", { name: textosEdicaoAba.novo.um.progresso });
       await expect.poll(async () => Number(await barra.getAttribute("aria-valuenow"))).toBeGreaterThan(0);
       expect(Number(await barra.getAttribute("aria-valuenow"))).toBeLessThan(100);
+      await expect(folha.getByRole("button", { name: textosEdicaoAba.novo.envio.cancelar })).toBeFocused();
 
       // Sair no meio pergunta antes: o navegador mostra o aviso dele, e ficando o envio continua.
       const aviso = page.waitForEvent("dialog");
@@ -318,6 +319,7 @@ test.describe("o envio pela tela, com o servidor de verdade", () => {
       await expect(folha.getByRole("alert")).toContainText(textosEdicaoAba.novo.envio.cancelado, { timeout: 3_000 });
       await expect(barra).toHaveCount(0);
       await expect(videoEscolhido(folha)).toBeVisible();
+      await expect(folha.getByRole("button", { name: textosEdicaoAba.novo.enviar })).toBeFocused();
       await expect.poll(async () => (await edicoesDaMarca(conta)).map((e) => e.estado)).toEqual(["falhou"]);
       const [cancelada] = await edicoesDaMarca(conta);
       await expect.poll(() => existsSync(join(VOLUME, "bruto", `ed-${cancelada.id}.video`))).toBe(false);

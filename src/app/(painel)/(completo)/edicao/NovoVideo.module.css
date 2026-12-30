@@ -385,7 +385,8 @@
 
 /* O caminho para resolver um aviso (entrar, assinar, gerar o roteiro): alvo de toque de 44 px. */
 .linkDoAviso {
-  display: inline-flex;
+  display: flex;
+  width: fit-content;
   align-items: center;
   min-height: var(--altura-toque);
   font-weight: var(--peso-semibold);

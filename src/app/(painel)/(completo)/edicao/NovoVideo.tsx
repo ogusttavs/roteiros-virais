@@ -112,6 +112,7 @@ export function NovoVideo({ aberto, aoFechar, fecharENavegar, aoMudarOcupado, co
   const aborto = useRef<AbortController | null>(null);
   const entradaDosVideos = useRef<HTMLInputElement>(null);
   const entradaDaReferencia = useRef<HTMLInputElement>(null);
+  const rodapeDaFolha = useRef<HTMLDivElement>(null);
   /** Trava o clique duplo: o estado só muda na próxima pintura, e o segundo toque pode chegar antes. */
   const emCurso = useRef(false);
   const tentativa = useRef(0);
@@ -137,6 +138,11 @@ export function NovoVideo({ aberto, aoFechar, fecharENavegar, aoMudarOcupado, co
   }, [ocupadoNoServidor]);
   // Saiu da tela com o envio andando: ele para.
   useEffect(() => () => aborto.current?.abort(), []);
+
+  // O botão com o foco sai da tela quando o envio começa ou volta: o foco vai para o botão do rodapé de agora, para o teclado e o leitor de tela não se perderem.
+  useEffect(() => {
+    if (!criando && document.activeElement === document.body) rodapeDaFolha.current?.querySelector("button")?.focus({ preventScroll: true });
+  }, [fase, criando, erro]);
 
   /** Lê os arquivos que a pessoa escolheu: recusa o que não serve, guarda o que serve e pergunta ao navegador quanto cada um dura. */
   function escolheuVideos(evento: ChangeEvent<HTMLInputElement>) {
@@ -360,13 +366,13 @@ export function NovoVideo({ aberto, aoFechar, fecharENavegar, aoMudarOcupado, co
 
   const rodape =
     fase === "enviando" ? (
-      <div className={styles.pe}>
+      <div className={styles.pe} ref={rodapeDaFolha}>
         <BotaoComMotivo variante="secundario" tamanho="lg" onClick={() => aborto.current?.abort()}>
           {t.envio.cancelar}
         </BotaoComMotivo>
       </div>
     ) : (
-      <div className={styles.pe}>
+      <div className={styles.pe} ref={rodapeDaFolha}>
         {erro ? (
           <p className={styles.erro} role="alert">
             {erro.frase}
