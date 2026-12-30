@@ -338,19 +338,24 @@ test.describe("o envio pela tela, com o servidor de verdade", () => {
       await abrirNovoVideo(page);
       const enviar = await escolher(page, grande);
       const soltar = await segurarEnvios(context, baseURL!, presas);
-      const folha = page.getByRole("dialog");
-      await expect.poll(async () => (await edicoesDaMarca(conta)).map((e) => e.estado).sort()).toEqual(["enviando", "enviando"]);
+      try {
+        const folha = page.getByRole("dialog");
+        await expect.poll(async () => (await edicoesDaMarca(conta)).map((e) => e.estado).sort()).toEqual(["enviando", "enviando"]);
 
-      await enviar.click();
+        await enviar.click();
 
-      await expect(folha.getByRole("alert")).toContainText(fraseDaEdicao("envios-demais"), { timeout: 30_000 });
-      const nova = (await edicoesDaMarca(conta)).find((e) => !presas.some((p) => p.id === e.id));
-      expect(nova?.estado).toBe("subindo");
+        await expect(folha.getByRole("alert")).toContainText(fraseDaEdicao("envios-demais"), { timeout: 30_000 });
+        const nova = (await edicoesDaMarca(conta)).find((e) => !presas.some((p) => p.id === e.id));
+        expect(nova?.estado).toBe("subindo");
 
-      soltar();
-      await expect.poll(async () => (await edicoesDaMarca(conta)).filter((e) => presas.some((p) => p.id === e.id)).map((e) => e.estado)).toEqual(["falhou", "falhou"]);
-      await enviar.click();
-      expect(await chegouInteiro(page, conta, grande)).toBe(nova?.id);
+        soltar();
+        await expect.poll(async () => (await edicoesDaMarca(conta)).filter((e) => presas.some((p) => p.id === e.id)).map((e) => e.estado)).toEqual(["falhou", "falhou"]);
+        await enviar.click();
+        expect(await chegouInteiro(page, conta, grande)).toBe(nova?.id);
+      } finally {
+        // As conexões presas contam no teto da marca dentro do servidor: soltas mesmo quando o teste falha, para a repetição não herdar.
+        soltar();
+      }
     });
 
     test("com o envio andando, sair avisa; cancelar para na hora e desfaz; depois dá para mandar de novo", async ({ page }) => {
