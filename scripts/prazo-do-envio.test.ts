@@ -3,6 +3,7 @@
  * standalone de verdade é conferido depois do build por `npm run checar-prazo-do-envio`.
  */
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { connect } from "node:net";
 import { resolve } from "node:path";
@@ -11,6 +12,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const PRELOAD = resolve("deploy/prazo-do-envio.cjs");
 const PRAZO_COMUM_MS = 700;
+/** O id público de um envio da aba tem este formato. */
+const UUID = randomUUID();
 
 /** Responde na hora quando o endereço tem "recusa"; senão lê o corpo inteiro e devolve quantos bytes chegaram. */
 const SERVIDOR = `
@@ -80,18 +83,21 @@ describe("o prazo do envio", () => {
     filho.kill();
   });
 
-  it.each(["/api/publicar/12/video", "/api/edicao/12/video", "/api/edicao-aba/12/video?x=1"])("%s passa do prazo comum e chega inteiro", async (caminho) => {
+  it.each(["/api/publicar/12/video", "/api/edicao/12/video", `/api/edicao-aba/${UUID}/video`, `/api/edicao-aba/${UUID}/video?x=1`])("%s passa do prazo comum e chega inteiro", async (caminho) => {
     const r = await mandarDevagar(porta, caminho, 20);
     expect(r.resposta).toContain("chegaram 20");
     expect(r.ms).toBeGreaterThan(PRAZO_COMUM_MS * 2);
   });
 
-  it.each(["/api/saude", "/api/edicao/12/video/extra", "/api/publicar/abc/video", "/outra/api/edicao/12/video"])("%s é cortado no prazo comum, com 408", async (caminho) => {
+  const vizinhos = ["/api/publicar/12", "/api/edicao/12", `/api/edicao-aba/${UUID}`].flatMap((base) => [`${base}/videoX`, `${base}/video/outra`, `${base}//video`]);
+  it.each(["/api/saude", `/api/publicar/${UUID}/video`, `/api/edicao/${UUID}/video`, "/api/publicar//video", "/api/edicao-aba//video", "/api/edicao-aba/a/b/video", "/outra/api/edicao/12/video", ...vizinhos])(
+    "%s é cortado no prazo comum, com 408", async (caminho) => {
     const r = await mandarDevagar(porta, caminho, 100);
     expect(r.resposta).toContain("408 Request Timeout");
     expect(r.ms).toBeGreaterThanOrEqual(PRAZO_COMUM_MS - 100);
     expect(r.ms).toBeLessThan(PRAZO_COMUM_MS * 4);
-  });
+  },
+  );
 
   it("a rota de envio que já respondeu sem ler o corpo volta ao prazo comum", async () => {
     const r = await mandarDevagar(porta, "/api/edicao/12/video?recusa", 100);

@@ -17,10 +17,10 @@ function prazo(nome, padrao) {
 const PRAZO_DO_ENVIO_MS = prazo("PRAZO_DO_ENVIO_MS", 30 * 60 * 1000);
 const PRAZO_DO_PEDIDO_MS = prazo("PRAZO_DO_PEDIDO_MS", 5 * 60 * 1000);
 /** Depois de responder, o mínimo que se espera antes de cortar, para a resposta chegar ao navegador. */
-const FOLGA_DEPOIS_DA_RESPOSTA_MS = Math.min(30 * 1000, PRAZO_DO_PEDIDO_MS);
+const FOLGA_DEPOIS_DA_RESPOSTA_MS = prazo("PRAZO_DA_FOLGA_MS", Math.min(30 * 1000, PRAZO_DO_PEDIDO_MS));
 
-/** As rotas que recebem o arquivo do vídeo como corpo do pedido. */
-const ROTA_DE_ENVIO = /^\/api\/(?:publicar|edicao|edicao-aba)\/\d+\/video(?:\?|$)/;
+/** As rotas que recebem o arquivo do vídeo como corpo do pedido. Em publicar e edicao o id é um número; na aba é o id público (UUID): um trecho sem barra, como no matcher do middleware. */
+const ROTA_DE_ENVIO = /^\/api\/(?:(?:publicar|edicao)\/\d+|edicao-aba\/[^/?]+)\/video(?:\?|$)/;
 
 /** O mesmo que o Node faz no prazo dele: 408 se nada foi respondido, e a conexão cai. */
 function cortarSeNaoChegar(req, res, ms) {
