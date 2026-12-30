@@ -187,3 +187,66 @@ describe("o pedido que vai ao servidor", () => {
     expect(montarPedido(comVideo(), contexto({ podeEnviar: indisponivel("limite-do-mes") }))).toBeNull();
   });
 });
+
+/** O que o servidor de verdade liga hoje: um vídeo por vez, sempre com um roteiro de hoje, só "Deixar com a gente". */
+const DO_SERVIDOR: ContextoDoNovoVideo["ligado"] = { videosPorEdicao: 1, roteiroObrigatorio: true, jeitos: ["nada"] };
+const servidor = (extra: Partial<ContextoDoNovoVideo> = {}) => contexto({ ligado: DO_SERVIDOR, ...extra });
+
+describe("quando o servidor aceita um vídeo por vez e o roteiro é obrigatório", () => {
+  it("escolher de novo troca o arquivo, e dois de uma vez ficam no primeiro, com o aviso", () => {
+    const um = comVideo();
+    const trocado = adicionarVideos(um, [arquivo("b")], 1);
+    expect(trocado.rascunho.videos.map((v) => v.chave)).toEqual(["b"]);
+    expect(trocado.recusa).toBeNull();
+
+    const dois = adicionarVideos(um, [arquivo("c"), arquivo("d")], 1);
+    expect(dois.rascunho.videos.map((v) => v.chave)).toEqual(["c"]);
+    expect(dois.recusa).toBe("videos-demais");
+  });
+
+  it("sem roteiro de hoje o que falta é o roteiro, mesmo antes de escolher o vídeo", () => {
+    const sem = servidor({ roteiros: [] });
+    expect(motivoDoBotao(rascunhoInicial(sem), sem)).toEqual({ tipo: "falta", falta: "roteiro" });
+    expect(motivoDoBotao({ ...rascunhoInicial(sem), videos: [arquivo("a")] }, sem)).toEqual({ tipo: "falta", falta: "roteiro" });
+  });
+
+  it("o roteiro vai sempre, mesmo com o rascunho dizendo que não", () => {
+    expect(montarPedido({ ...comVideo(), usarRoteiro: false, roteiroId: null }, servidor())?.roteiroId).toBe(7);
+  });
+
+  it("com dois roteiros no dia vai o que a pessoa escolheu", () => {
+    const dois = servidor({ roteiros: [{ id: 7, titulo: "Primeiro" }, { id: 8, titulo: "Segundo" }] });
+    expect(montarPedido({ ...comVideo(), roteiroId: 8 }, dois)?.roteiroId).toBe(8);
+  });
+
+  it("o jeito que começa marcado é um dos que o servidor aceita", () => {
+    expect(rascunhoInicial(servidor()).jeito).toBe("nada");
+    expect(rascunhoInicial(contexto({ ligado: { videosPorEdicao: 1, roteiroObrigatorio: true, jeitos: ["escrever"] } })).jeito).toBe("escrever");
+  });
+});
+
+describe("o que o servidor recusaria depois de subir o arquivo já é recusado antes", () => {
+  const motivoCom = (duracaoS: number) => motivoDoBotao({ ...rascunhoInicial(servidor()), videos: [arquivo("a", duracaoS)] }, servidor());
+
+  it("o vídeo curto demais e o longo demais", () => {
+    expect(motivoCom(2)).toEqual({ tipo: "falta", falta: "curto" });
+    expect(motivoCom(182)).toEqual({ tipo: "falta", falta: "longo" });
+  });
+
+  it("os 180,03 s que o iPhone grava como 3 minutos passam, como no servidor", () => {
+    expect(motivoCom(180.03)).toBeNull();
+    expect(passouDosMinutos([arquivo("a", 180.03)])).toBe(false);
+  });
+
+  it("o tipo que o navegador diz vai no pedido, só como dica", () => {
+    const comTipo = { ...rascunhoInicial(servidor()), videos: [arquivo("a", 30, { tipo: "video/mp4" })] };
+    expect(montarPedido(comTipo, servidor())?.videos).toEqual([{ nome: "a.mp4", duracaoS: 30, bytes: 10_000_000, tipo: "video/mp4" }]);
+  });
+
+  it("o arquivo que o servidor não aceita é recusado na escolha; sem tipo, decide o fim do nome", () => {
+    expect(avaliarArquivo({ type: "video/webm", name: "a.webm", size: 1 })).toBe("arquivo-tipo");
+    expect(avaliarArquivo({ type: "video/mp4", name: "semextensao", size: 1 })).toBeNull();
+    expect(avaliarArquivo({ type: "", name: "gravado.MOV", size: 1 })).toBeNull();
+    expect(avaliarArquivo({ type: "", name: "semextensao", size: 1 })).toBe("arquivo-tipo");
+  });
+});

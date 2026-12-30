@@ -23,6 +23,8 @@ const arquivo = z.object({
   nome: z.string().max(300),
   duracaoS: z.number().nonnegative().nullable(),
   bytes: z.number().int().nonnegative(),
+  // O que o navegador diz do arquivo (`File.type`): só uma dica para o pedido; quem decide se é vídeo são os bytes do envio.
+  tipo: z.string().max(100).optional(),
 });
 
 const origemDaReferencia = z.discriminatedUnion("tipo", [

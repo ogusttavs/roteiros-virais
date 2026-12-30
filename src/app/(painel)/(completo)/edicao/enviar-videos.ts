@@ -1,16 +1,19 @@
 /**
- * O ELO DO ENVIO DOS ARQUIVOS: o navegador manda o vídeo da pessoa ao servidor. Fica isolado aqui para o back-infra (PRs 3 a 7 do plano do editor) trocar o corpo de `enviarVideos`
- * pelo envio de verdade (hoje o da edição de hoje é `PUT /api/edicao/<id>/video`, com `XMLHttpRequest` para ter o andamento) sem mexer em tela nenhuma.
+ * O ELO DO ENVIO DOS ARQUIVOS: o navegador manda o vídeo da pessoa ao servidor (`PUT /api/edicao-aba/<id>/video`, o arquivo como corpo do pedido) com `XMLHttpRequest`, que é o único jeito de ter o
+ * andamento de verdade. O id é o público que o `criar` devolveu. O envio de mentira do exemplo fica em `enviar-videos-de-exemplo.ts`, com a mesma forma.
  *
- * ENQUANTO ISSO, o envio é SIMULADO: anda de 0 a 100 por vídeo com a mesma forma do real (andamento por vídeo, cancelável) e não manda nada para lugar nenhum.
- * A tela só deixa chegar aqui quando o serviço diz que dá para enviar (`contexto.podeEnviar`), e o serviço de exemplo é o único que diz sim hoje.
+ * O servidor aceita UM arquivo por vídeo (`contexto.ligado.videosPorEdicao`); a lista fica na forma do pedido para os dois envios serem trocáveis.
  */
 
 export type ArquivoParaEnviar = { chave: string; arquivo: File };
 
-export type ResultadoDoEnvio = { ok: true } | { ok: false; motivo: "cancelado" | "rede" };
+export type ResultadoDoEnvio =
+  | { ok: true }
+  | { ok: false; motivo: "cancelado" | "rede" }
+  /** O servidor respondeu e recusou. `codigo` e `erro` vêm do corpo da resposta, quando ele é o do aplicativo (401, 402 e 403 não têm código). */
+  | { ok: false; motivo: "recusado"; status: number; codigo: string | null; erro: string | null };
 
-type Pedido = {
+export type PedidoDeEnvio = {
   videoId: string;
   arquivos: ArquivoParaEnviar[];
   /** Chamado a cada passo: o vídeo (pela ordem em `arquivos`) e quanto dele já foi, de 0 a 100. */
@@ -18,35 +21,50 @@ type Pedido = {
   sinal: AbortSignal;
 };
 
-const PASSO_MS = 140;
-const SALTO_DO_PASSO = 14;
-
-function esperar(ms: number, sinal: AbortSignal): Promise<void> {
-  return new Promise((resolver) => {
-    if (sinal.aborted) return resolver();
-    const id = setTimeout(done, ms);
-    function done() {
-      sinal.removeEventListener("abort", done);
-      clearTimeout(id);
-      resolver();
-    }
-    sinal.addEventListener("abort", done, { once: true });
-  });
+function lerCorpo(texto: string): { codigo: string | null; erro: string | null } {
+  try {
+    const corpo = JSON.parse(texto) as { codigo?: unknown; erro?: unknown } | null;
+    return { codigo: typeof corpo?.codigo === "string" ? corpo.codigo : null, erro: typeof corpo?.erro === "string" ? corpo.erro : null };
+  } catch {
+    // Uma resposta que não é a do aplicativo (o proxy recusando o tamanho devolve uma página).
+    return { codigo: null, erro: null };
+  }
 }
 
-/** O envio de mentira: um vídeo por vez, de 0 a 100, parando na hora se a pessoa cancelar. */
-export async function enviarVideos({ arquivos, aoProgredir, sinal }: Pedido): Promise<ResultadoDoEnvio> {
-  for (let indice = 0; indice < arquivos.length; indice += 1) {
-    let porcento = 0;
-    aoProgredir(indice, 0);
-    while (porcento < 100) {
-      await esperar(PASSO_MS, sinal);
-      if (sinal.aborted) return { ok: false, motivo: "cancelado" };
-      porcento = Math.min(100, porcento + SALTO_DO_PASSO);
-      aoProgredir(indice, porcento);
-    }
-  }
-  return { ok: true };
+export function enviarVideos({ videoId, arquivos, aoProgredir, sinal }: PedidoDeEnvio): Promise<ResultadoDoEnvio> {
+  const [primeiro, ...outros] = arquivos;
+  if (!primeiro || outros.length > 0) return Promise.resolve({ ok: false, motivo: "recusado", status: 409, codigo: "videos-demais", erro: null });
+  if (sinal.aborted) return Promise.resolve({ ok: false, motivo: "cancelado" });
+
+  return new Promise((resolver) => {
+    const xhr = new XMLHttpRequest();
+    const parar = () => xhr.abort();
+    const terminar = (resultado: ResultadoDoEnvio) => {
+      sinal.removeEventListener("abort", parar);
+      resolver(resultado);
+    };
+
+    xhr.open("PUT", `/api/edicao-aba/${encodeURIComponent(videoId)}/video`);
+    xhr.setRequestHeader("Content-Type", primeiro.arquivo.type || "video/mp4");
+    xhr.upload.onprogress = (evento) => {
+      // Só vai a 100 quando o servidor confirma: até lá ele ainda confere o arquivo.
+      if (evento.lengthComputable && evento.total > 0) aoProgredir(0, Math.min(99, Math.floor((evento.loaded / evento.total) * 100)));
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        aoProgredir(0, 100);
+        return terminar({ ok: true });
+      }
+      terminar({ ok: false, motivo: "recusado", status: xhr.status, ...lerCorpo(xhr.responseText) });
+    };
+    xhr.onerror = () => terminar({ ok: false, motivo: "rede" });
+    xhr.ontimeout = () => terminar({ ok: false, motivo: "rede" });
+    xhr.onabort = () => terminar({ ok: false, motivo: "cancelado" });
+
+    sinal.addEventListener("abort", parar, { once: true });
+    aoProgredir(0, 0);
+    xhr.send(primeiro.arquivo);
+  });
 }
 
 /** Quanto dura o vídeo, lido pelo próprio navegador (só os metadados, sem carregar o arquivo inteiro). `null` se ele não conseguiu ler. */
