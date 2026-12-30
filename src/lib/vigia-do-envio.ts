@@ -8,6 +8,7 @@ import { JANELA_DO_RITMO_DO_ENVIO_MS, PRAZO_SEM_BYTES_DO_ENVIO_MS, RITMO_MINIMO_
 /** As mensagens são técnicas (vão para o log) e não levam nada da pessoa. */
 export const MOTIVO_PARADO = "o envio ficou parado sem mandar nada";
 export const MOTIVO_LENTO = "o envio ficou lento demais";
+export const MOTIVO_CAIU = "a conexao do navegador caiu";
 
 /** Só os testes mudam. */
 export type LimitesDoEnvio = { prazoSemBytesMs?: number; janelaDoRitmoMs?: number; ritmoMinimoBytesPorS?: number };
@@ -99,7 +100,9 @@ export function vigiarCorpo(corpo: ReadableStream<Uint8Array>, tamanho: number, 
         if (!encerrado) controle.enqueue(value);
       } catch (erro) {
         vigia.encerrar();
-        if (!encerrado) controle.error(erro);
+        if (encerrado) return;
+        motivo = MOTIVO_CAIU;
+        controle.error(erro);
       }
     },
     cancel() {
@@ -109,7 +112,7 @@ export function vigiarCorpo(corpo: ReadableStream<Uint8Array>, tamanho: number, 
 
   return {
     corpo: vigiado,
-    /** Preenchido só quando foi o relógio que encerrou. */
+    /** Preenchido quando quem falhou foi o navegador: parou, ficou lento demais ou a conexão caiu. */
     motivo: () => motivo,
     encerrar: vigia.encerrar,
   };

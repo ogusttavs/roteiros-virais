@@ -702,6 +702,22 @@ describe("pela via do Facebook, o navegador que para de mandar (30/12/2026)", ()
     expect(await receberVideo({ usuarioId: "pi-dono-a", clienteId: marcaA, publicacaoId: outra.publicacaoId, corpo: fluxoDe([1, 2, 3, 4, 5]), tamanhoDoPedido: 5 }, deps())).toEqual({ ok: true });
   });
 
+  it("a conexão do navegador que cai no meio é envio interrompido, não falta de resposta do Instagram", async () => {
+    const inicio = await iniciarPublicacao(entradaDeIniciar({ roteiroId: roteiroA, tamanhoBytes: 5 }), deps());
+    if (!inicio.ok) throw new Error("nao iniciou");
+    let mandou = false;
+    const corpo = new ReadableStream<Uint8Array>({
+      pull(c) {
+        if (mandou) return void c.error(new Error("aborted"));
+        mandou = true;
+        c.enqueue(new Uint8Array([1, 2]));
+      },
+    });
+    const r = await receberVideo({ usuarioId: "pi-dono-a", clienteId: marcaA, publicacaoId: inicio.publicacaoId, corpo, tamanhoDoPedido: 5 }, deps());
+    expect(r).toMatchObject({ ok: false, codigo: "envio-interrompido", status: 400 });
+    expect(await linha(inicio.publicacaoId)).toMatchObject({ estado: "falhou", motivo: fraseDeFalha("envio-interrompido") });
+  });
+
   it("a Meta recusa no meio: o resto do corpo é lido até o fim, sem cancelar o pedido do navegador, e a falha é a da Meta", async () => {
     const inicio = await iniciarPublicacao(entradaDeIniciar({ roteiroId: roteiroA, tamanhoBytes: 8 }), deps());
     if (!inicio.ok) throw new Error("nao iniciou");

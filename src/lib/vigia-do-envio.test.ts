@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { criarVigiaDoEnvio, MOTIVO_LENTO, MOTIVO_PARADO, vigiarCorpo } from "./vigia-do-envio";
+import { criarVigiaDoEnvio, MOTIVO_CAIU, MOTIVO_LENTO, MOTIVO_PARADO, vigiarCorpo } from "./vigia-do-envio";
 
 const dormir = (ms: number) => new Promise((resolver) => setTimeout(resolver, ms));
 
@@ -73,10 +73,10 @@ describe("o corpo vigiado", () => {
     expect(vigiado.motivo()).toBeUndefined();
   });
 
-  it("a conexão que cai chega como erro, sem motivo do relógio", async () => {
+  it("a conexão que cai chega como erro, anotada como falha do navegador", async () => {
     const vigiado = vigiarCorpo(navegador([[1]], { fim: "erra" }).corpo, 9, { prazoSemBytesMs: 500 });
     await expect(tudo(vigiado.corpo)).rejects.toThrow("a conexao caiu");
-    expect(vigiado.motivo()).toBeUndefined();
+    expect(vigiado.motivo()).toBe(MOTIVO_CAIU);
   });
 });
 
