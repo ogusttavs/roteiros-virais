@@ -39,10 +39,10 @@ vi.mock("@/jobs/fila", async (importOriginal) => {
   };
 });
 
+import { pedidoDeNovoVideoSchema } from "@/app/(painel)/(completo)/edicao/validacao";
 import { LIMITES_DA_EDICAO } from "@/config/edicao";
 import { db, getPool } from "@/db";
 import { clientes, edicoes, membrosMarca, nichos, preferenciasUsuario, roteiros, user, type EstadoDaEdicao } from "@/db/schema";
-import { pedidoDeNovoVideoSchema } from "@/app/(painel)/(completo)/edicao/validacao";
 import { nomeRelativoDoBruto } from "@/edicao/arquivos";
 import { FILAS } from "@/jobs/fila";
 import { hojeISO } from "@/lib/config";

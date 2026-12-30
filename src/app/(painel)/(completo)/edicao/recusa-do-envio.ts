@@ -34,6 +34,6 @@ export function avisoDaRecusaDoEnvio({ status, codigo, erro }: { status: number;
 export function avisoDaRecusaDoPedido({ erro, codigo }: { erro: string; codigo?: CodigoDeRecusa }): AvisoDeErro {
   // Sem sessão o servidor responde como se o vídeo não existisse: quem manda um vídeo novo precisa ouvir outra coisa.
   if (codigo === "video-nao-achado") return semSessao();
-  if (codigo === "sem-roteiro") return { frase: erro, link: { href: "/hoje", rotulo: t.roteiro.irParaHoje } };
+  if (codigo === "sem-roteiro") return { frase: erro, link: { href: "/criar", rotulo: t.roteiro.fazer } };
   return { frase: erro };
 }

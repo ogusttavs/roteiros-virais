@@ -422,20 +422,57 @@ describe("a rede que cai", () => {
     expect(botaoEnviar().disabled).toBe(false);
   });
 
-  it("tentar de novo desfaz o pedido anterior antes de pedir outro", async () => {
+  it("tentar de novo pede outra vez o mesmo pedido e usa o id que voltar, sem desfazer antes (o servidor não gasta outra edição)", async () => {
     const ordem: string[] = [];
-    mocks.criarAction.mockImplementation(async () => (ordem.push("criar"), criado(`ex-1-${ordem.length}`)));
-    mocks.cancelarAction.mockImplementationOnce(async () => {
+    mocks.criarAction.mockImplementation(async () => (ordem.push("criar"), criado("ex-1-9")));
+    mocks.cancelarAction.mockImplementation(async (id: string) => {
+      ordem.push(`cancelar ${id}`);
       throw semRede();
     });
-    mocks.cancelarAction.mockImplementation(async (id: string) => (ordem.push(`cancelar ${id}`), { ok: true, dado: null }));
+    mocks.lerVideoAction.mockResolvedValue(videoNo("enviando"));
     mocks.enviarDeExemplo.mockResolvedValueOnce({ ok: false, motivo: "rede" }).mockResolvedValue({ ok: true });
     const { props } = await prontoParaEnviar();
 
     await tocar(botaoEnviar());
     await tocar(botaoEnviar());
 
-    expect(ordem).toEqual(["criar", "cancelar ex-1-1", "criar"]);
+    // Só o desfazer de segundo plano da primeira tentativa; a segunda pede de novo e manda para o mesmo vídeo.
+    expect(ordem).toEqual(["criar", "cancelar ex-1-9", "criar"]);
+    expect(mocks.enviarDeExemplo.mock.calls.map((c) => (c[0] as { videoId: string }).videoId)).toEqual(["ex-1-9", "ex-1-9"]);
+    expect(props.fecharENavegar).toHaveBeenCalledTimes(1);
+  });
+
+  it("se o anterior ainda está de pé e o servidor não aceita outro, desfaz o anterior e pede de novo", async () => {
+    mocks.criarAction
+      .mockResolvedValueOnce(criado("ex-1-1"))
+      .mockResolvedValueOnce({ ok: false, erro: fraseDaEdicao("em-andamento"), codigo: "em-andamento" })
+      .mockResolvedValueOnce(criado("ex-1-2"));
+    mocks.cancelarAction.mockRejectedValueOnce(semRede()).mockResolvedValue({ ok: true, dado: null });
+    mocks.lerVideoAction.mockResolvedValue(videoNo("enviando"));
+    mocks.enviarDeExemplo.mockResolvedValueOnce({ ok: false, motivo: "rede" }).mockResolvedValue({ ok: true });
+    const { props } = await prontoParaEnviar();
+
+    await tocar(botaoEnviar());
+    await tocar(botaoEnviar());
+
+    expect(mocks.cancelarAction).toHaveBeenCalledTimes(2);
+    expect(mocks.criarAction).toHaveBeenCalledTimes(3);
+    expect(mocks.enviarDeExemplo).toHaveBeenLastCalledWith(expect.objectContaining({ videoId: "ex-1-2" }));
+    expect(props.fecharENavegar).toHaveBeenCalledTimes(1);
+  });
+
+  it("com o disco cheio nada é desfeito, e tentar de novo manda para o mesmo vídeo", async () => {
+    mocks.criarAction.mockResolvedValue(criado("ex-1-9"));
+    mocks.lerVideoAction.mockResolvedValue(videoNo("enviando"));
+    mocks.enviarDeExemplo.mockResolvedValueOnce({ ok: false, motivo: "recusado", status: 503, codigo: "disco-cheio", erro: null }).mockResolvedValue({ ok: true });
+    const { props } = await prontoParaEnviar();
+
+    await tocar(botaoEnviar());
+    expect(screen.getByRole("alert").textContent).toBe(fraseDaEdicao("disco-cheio"));
+    await tocar(botaoEnviar());
+
+    expect(mocks.cancelarAction).not.toHaveBeenCalled();
+    expect(mocks.enviarDeExemplo.mock.calls.map((c) => (c[0] as { videoId: string }).videoId)).toEqual(["ex-1-9", "ex-1-9"]);
     expect(props.fecharENavegar).toHaveBeenCalledTimes(1);
   });
 
@@ -660,11 +697,11 @@ describe("com o servidor de verdade ligado", () => {
     expect(mocks.criarAction).toHaveBeenCalledWith(expect.objectContaining({ roteiroId: 8 }));
   });
 
-  it("sem roteiro de hoje, avisa antes, mostra onde gerar e não deixa escolher vídeo", async () => {
+  it("sem nenhum roteiro de hoje que sirva, avisa antes, mostra onde fazer um e não deixa escolher vídeo", async () => {
     await abrir(await contextoDoServidor({ roteiros: [] }), false);
 
-    expect(screen.getByText(t.roteiro.semHoje, { exact: false })).toBeTruthy();
-    expect(screen.getByRole("link", { name: t.roteiro.irParaHoje }).getAttribute("href")).toBe("/hoje");
+    expect(screen.getByText(t.roteiro.nenhumServe, { exact: false })).toBeTruthy();
+    expect(screen.getByRole("link", { name: t.roteiro.fazer }).getAttribute("href")).toBe("/criar");
     expect((screen.getByRole("button", { name: new RegExp(t.um.escolher) }) as HTMLButtonElement).disabled).toBe(true);
     expect(botaoEnviar().disabled).toBe(true);
     expect(screen.getByText(t.motivo.semRoteiro)).toBeTruthy();

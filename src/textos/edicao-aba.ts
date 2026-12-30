@@ -14,7 +14,7 @@ const tela = textosEdicao.tela;
 /** O que o envio de hoje ainda não faz, dito na hora da recusa (nenhuma gasta uma edição do mês). */
 export const frasesDoEnvioAindaNaoLigado = {
   umVideoPorVez: "Por enquanto é um vídeo por vez. Deixe só um e envie.",
-  semRoteiro: "Por enquanto a edição precisa do roteiro de hoje. Ligue essa opção para enviar.",
+  semRoteiro: "Por enquanto a edição precisa do roteiro de hoje.",
   pedidoPorTexto: "Pedir por texto ou voz no envio ainda não funciona. Escolha Deixar com a gente e peça a mudança depois de ver a prévia.",
   referencia: "Copiar o jeito de outro vídeo ainda não funciona. Escolha Deixar com a gente.",
 };
@@ -32,7 +32,7 @@ const frasesDaAba = {
   "sem-referencia": "Não achamos esse vídeo de referência. Escolha outro da lista.",
   "linha-invalida": "Não deu para guardar essa linha do tempo. Confira os trechos e tente de novo.",
   "linha-mudou": "A edição deste vídeo mudou enquanto você mexia. Abra a linha do tempo de novo para ver a versão nova.",
-  "ainda-nao-ligado": "Esta parte ainda não funciona nesta versão.",
+  "ainda-nao-ligado": "Esta parte ainda não funciona.",
   "dados-invalidos": "Não deu para entender o pedido. Confira os dados e tente de novo.",
 } as const satisfies Record<Exclude<CodigoDeRecusa, CodigoDaEdicao>, string>;
 
@@ -43,7 +43,7 @@ export function fraseDeRecusa(codigo: CodigoDeRecusa): string {
 
 /** Por que um botão está apagado. Aparece escrito embaixo dele, sempre. */
 export const frasesDeIndisponivel: Record<MotivoDeIndisponivel, string> = {
-  "ainda-nao-ligado": "Esta parte ainda não funciona nesta versão.",
+  "ainda-nao-ligado": "Esta parte ainda não funciona.",
   "instagram-nao-ligado": "Ligue o seu Instagram na tela de Conta para publicar por aqui.",
   "limite-do-mes": fraseDaEdicao("limite-do-mes"),
   "ajustes-esgotados": fraseDaEdicao("refazer-demais"),
@@ -190,8 +190,8 @@ export const textosEdicaoAba = {
       ajuda: (titulo: string) => `${titulo}. A gente edita seguindo o que você escreveu: a fala, o que entra na tela e o ritmo.`,
       qual: "Qual roteiro",
       deHoje: "O roteiro de hoje",
-      semHoje: "Você ainda não tem o roteiro de hoje. Gere o roteiro em Hoje e volte para enviar o vídeo.",
-      irParaHoje: "Ir para Hoje",
+      nenhumServe: "Nenhum roteiro de hoje serve para editar. A edição precisa de um roteiro de vídeo curto, com fala.",
+      fazer: "Fazer um roteiro",
     },
     jeitos: {
       grupo: "Como você quer pedir",
@@ -244,7 +244,7 @@ export const textosEdicaoAba = {
       semArquivoDeReferencia: "Escolha o vídeo de referência, ou escolha Deixar com a gente.",
       semReferenciaDoSetor: "Escolha uma referência da lista, ou escolha Deixar com a gente.",
       aindaLendo: "Espere a gente ler os vídeos que você escolheu.",
-      semRoteiro: "Gere o roteiro de hoje para continuar.",
+      semRoteiro: "Faça um roteiro de hoje para continuar.",
     },
     envio: {
       titulo: "Enviando seus vídeos",

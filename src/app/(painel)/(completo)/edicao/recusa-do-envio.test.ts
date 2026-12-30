@@ -58,8 +58,8 @@ describe("a recusa do pedido (criar)", () => {
     expect(avisoDaRecusaDoPedido({ erro: fraseDeRecusa("video-nao-achado"), codigo: "video-nao-achado" })).toEqual({ frase: r.semSessao, link: { href: "/entrar", rotulo: r.entrar } });
   });
 
-  it("sem o roteiro de hoje, mostra onde gerar", () => {
-    expect(avisoDaRecusaDoPedido({ erro: "Precisa do roteiro.", codigo: "sem-roteiro" })).toEqual({ frase: "Precisa do roteiro.", link: { href: "/hoje", rotulo: textosEdicaoAba.novo.roteiro.irParaHoje } });
+  it("sem roteiro que sirva, mostra onde fazer um", () => {
+    expect(avisoDaRecusaDoPedido({ erro: "Precisa do roteiro.", codigo: "sem-roteiro" })).toEqual({ frase: "Precisa do roteiro.", link: { href: "/criar", rotulo: textosEdicaoAba.novo.roteiro.fazer } });
   });
 
   it("uma recusa sem código (o \"ver como\") mostra a frase que veio", () => {

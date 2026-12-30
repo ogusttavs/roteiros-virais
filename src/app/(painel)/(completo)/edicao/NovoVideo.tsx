@@ -42,8 +42,8 @@ import { corDaCapa } from "./_pecas/capa-cor";
 import { cancelarAction, criarAction, lerVideoAction } from "./acoes";
 import { enviarVideos, lerDuracaoDoVideo, type ArquivoParaEnviar, type ResultadoDoEnvio } from "./enviar-videos";
 import { enviarVideosDeExemplo } from "./enviar-videos-de-exemplo";
-import { avisoDaRecusaDoEnvio, avisoDaRecusaDoPedido, type AvisoDeErro } from "./recusa-do-envio";
 import styles from "./NovoVideo.module.css";
+import { avisoDaRecusaDoEnvio, avisoDaRecusaDoPedido, type AvisoDeErro } from "./recusa-do-envio";
 
 type Props = {
   aberto: boolean;
@@ -213,31 +213,34 @@ export function NovoVideo({ aberto, aoFechar, fecharENavegar, aoMudarOcupado, co
       .catch(() => aoNaoConfirmar?.());
   }
 
-  /**
-   * Antes de pedir de novo, resolve o que ficou da tentativa anterior. Devolve o id quando o vídeo daquela tentativa já tinha chegado ao servidor (foi a resposta que se perdeu) e é o mesmo
-   * arquivo de agora: aí é só abrir, sem pedir outro.
-   */
-  async function resolverPendente(arquivoAtual: File | undefined): Promise<string | null> {
-    const anterior = pendente.current;
-    if (!anterior) return null;
-    let desfeito;
+  /** O vídeo de uma tentativa anterior já chegou ao servidor (a resposta é que se perdeu)? */
+  async function chegouAoServidor(videoId: string): Promise<boolean> {
     try {
-      desfeito = await cancelarAction(anterior.videoId);
+      const lido = await lerVideoAction(videoId);
+      return lido?.ok === true && lido.dado.video.estado !== "enviando" && lido.dado.video.estado !== "falhou";
     } catch (falha) {
       unstable_rethrow(falha);
-      // Sem rede o pedido que vem a seguir também falha, e a tela diz isso.
-      return null;
+      // Sem resposta, o pedido que vem a seguir decide.
+      return false;
     }
+  }
+
+  /**
+   * O pedido da tentativa anterior ainda está de pé e o servidor não aceita outro: desfaz. Devolve o id quando não dá mais para desfazer porque o vídeo já chegou e é o mesmo arquivo de agora: aí
+   * é só abrir, sem mandar de novo.
+   */
+  async function desfazerAnterior(arquivoAtual: File | undefined): Promise<string | null> {
+    const anterior = pendente.current;
+    if (!anterior) return null;
+    const desfeito = await cancelarAction(anterior.videoId);
     if (!desfeito) return null;
     if (desfeito.ok || desfeito.codigo === "video-nao-achado") {
       pendente.current = null;
       return null;
     }
     if (desfeito.codigo !== "nao-e-a-hora") return null;
-    const lido = await lerVideoAction(anterior.videoId);
     pendente.current = null;
-    if (!lido?.ok || lido.dado.video.estado === "falhou") return null;
-    return anterior.arquivo === arquivoAtual ? anterior.videoId : null;
+    return anterior.arquivo === arquivoAtual && (await chegouAoServidor(anterior.videoId)) ? anterior.videoId : null;
   }
 
   async function tratarRecusa(videoId: string, arquivo: File | undefined, recusa: Extract<ResultadoDoEnvio, { motivo: "recusado" }>) {
@@ -246,8 +249,10 @@ export function NovoVideo({ aberto, aoFechar, fecharENavegar, aoMudarOcupado, co
       const lido = await lerVideoAction(videoId);
       if (lido?.ok && lido.dado.video.estado !== "falhou") return abrirVideo(videoId);
     }
-    // O proxy barrou o tamanho, ou o servidor falhou sem dizer por quê: o pedido pode ter ficado à espera do arquivo. Nas outras recusas o servidor já o encerrou (e um 409 é outro envio andando).
-    if (recusa.status === 413 || recusa.status >= 500) desfazerDepois(videoId, arquivo);
+    // O que o servidor não encerrou fica para resolver na próxima tentativa (400 e 422 ele já encerrou; um 409 é outro envio do mesmo vídeo, que não se desfaz).
+    if (![400, 409, 422].includes(recusa.status)) pendente.current = { videoId, arquivo };
+    // O proxy barrou o tamanho, ou o servidor falhou sem dizer por quê: desfaz já, sem esperar. Com o disco cheio o pedido continua de pé, para mandar para o mesmo vídeo.
+    if (recusa.status === 413 || (recusa.status >= 500 && recusa.status !== 503)) desfazerDepois(videoId, arquivo);
     setErro(avisoDaRecusaDoEnvio(recusa));
   }
 
@@ -299,12 +304,26 @@ export function NovoVideo({ aberto, aoFechar, fecharENavegar, aoMudarOcupado, co
     setCriando(true);
     aoMudarOcupado(true);
     try {
-      const jaChegou = await resolverPendente(lista[0]?.arquivo);
-      if (jaChegou) return abrirVideo(jaChegou);
-      const resposta = await criarAction(pedido);
+      const arquivoAtual = lista[0]?.arquivo;
+      const anterior = pendente.current;
+      // A resposta do envio anterior pode ter se perdido com o vídeo já no servidor: abre em vez de mandar (e gastar) de novo.
+      if (anterior && anterior.arquivo === arquivoAtual && (await chegouAoServidor(anterior.videoId))) return abrirVideo(anterior.videoId);
+      // Pedir de novo o mesmo pedido devolve o mesmo vídeo enquanto o arquivo não começou a subir, sem gastar outra edição.
+      let resposta = await criarAction(pedido);
+      if (resposta && !resposta.ok && resposta.codigo === "em-andamento" && pendente.current) {
+        const jaChegou = await desfazerAnterior(arquivoAtual);
+        if (jaChegou) return abrirVideo(jaChegou);
+        resposta = await criarAction(pedido);
+      }
       // Quando a ação redireciona (cobrança), não vem resposta: o Next já está levando a pessoa.
       if (!resposta) return;
       if (!resposta.ok) return setErro(avisoDaRecusaDoPedido(resposta));
+      // O pedido anterior ficou para trás no servidor (outro roteiro, por exemplo): é desfeito, sem esperar.
+      const velho = pendente.current;
+      if (velho && velho.videoId !== resposta.dado.videoId) {
+        pendente.current = null;
+        void cancelarAction(velho.videoId).catch(() => undefined);
+      }
       await subir(resposta.dado.videoId, lista);
     } catch (falha) {
       unstable_rethrow(falha);
@@ -401,9 +420,9 @@ export function NovoVideo({ aberto, aoFechar, fecharENavegar, aoMudarOcupado, co
           <>
             {semRoteiroDeHoje ? (
               <Aviso tom="atencao">
-                {t.roteiro.semHoje}{" "}
-                <Link href="/hoje" className={styles.linkDoAviso}>
-                  {t.roteiro.irParaHoje}
+                {t.roteiro.nenhumServe}{" "}
+                <Link href="/criar" className={styles.linkDoAviso}>
+                  {t.roteiro.fazer}
                 </Link>
               </Aviso>
             ) : null}

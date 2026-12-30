@@ -10,7 +10,7 @@ import { LIMITES_DA_ABA } from "./limites";
  * Fica fora do componente para ter teste direto; a tela só desenha e chama estas funções. Nada aqui escreve frase: devolve códigos e a tela (e `textos/edicao-aba.ts`) escolhe as palavras.
  */
 
-/** Um vídeo que a pessoa escolheu no aparelho. `lendo` enquanto o navegador ainda não disse quanto ele dura; `tipo` é o que o navegador diz do arquivo (só uma dica: quem decide é o servidor). */
+/** Um vídeo que a pessoa escolheu no aparelho. `lendo` enquanto o navegador ainda não disse quanto ele dura; `tipo` é o `File.type` como o navegador dá (vai no pedido; quem decide é o servidor). */
 export type ArquivoEscolhido = { chave: string; nome: string; bytes: number; duracaoS: number | null; lendo: boolean; tipo?: string };
 
 export type JeitoNaTela = "referencia" | "falar" | "escrever" | "nada";

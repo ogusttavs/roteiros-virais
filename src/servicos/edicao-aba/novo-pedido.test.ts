@@ -238,7 +238,7 @@ describe("o que o servidor recusaria depois de subir o arquivo já é recusado a
     expect(passouDosMinutos([arquivo("a", 180.03)])).toBe(false);
   });
 
-  it("o tipo que o navegador diz vai no pedido, só como dica", () => {
+  it("o tipo que o navegador diz vai no pedido, como ele é", () => {
     const comTipo = { ...rascunhoInicial(servidor()), videos: [arquivo("a", 30, { tipo: "video/mp4" })] };
     expect(montarPedido(comTipo, servidor())?.videos).toEqual([{ nome: "a.mp4", duracaoS: 30, bytes: 10_000_000, tipo: "video/mp4" }]);
   });
