@@ -13,7 +13,7 @@
  *    conferência da tela e a do worker. Quando não dá para saber se a Meta publicou (a resposta se perdeu), o aplicativo NÃO tenta de novo: diz para a pessoa conferir o Instagram.
  *  - O limite de publicações por 24 horas é lido da Meta antes de começar; o que ela recusar por causa de formato, tamanho ou legenda volta com a frase em língua de gente.
  */
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
 import { ENVIO_PARADO_APOS_MS, esperaDaConferencia, LIMITE_DE_PUBLICACOES_PADRAO, LIMITES_DA_LEGENDA, LIMITES_DA_PUBLICACAO, PREPARO_DA_META_PRAZO_MS, PUBLICANDO_PARADO_APOS_MS, tipoDeVideoAceito } from "@/config/publicacao";
 import { db } from "@/db";
@@ -24,7 +24,7 @@ import { logger } from "@/lib/log";
 import { ErroMetaLogin } from "@/lib/meta-oauth";
 import { criarContainerDeVideo, enderecoDaMidia, enviarVideo, ErroDeEnvioDoVideo, publicarContainer, statusDoContainer, usoDoLimite } from "@/lib/meta-publicar";
 import { ErroTokenCifrado } from "@/lib/meta-token";
-import { reservarEnvioPorTrava } from "@/lib/reserva-de-envio";
+import { reservarEnvioDeVideo } from "@/lib/reserva-de-envio";
 import { descartarVideo, enderecoPublicoDoVideo, guardarVideo, varrerVideosVelhos } from "@/lib/video-temporario";
 import { vigiarCorpo } from "@/lib/vigia-do-envio";
 import { contaLigadaDaMarca, contaParaPublicar, ehDonoDaMarca, erroDaContaPara, ligacaoDisponivel, registrarErroDaConta, type RecusaDePublicar } from "@/servicos/conta-conectada";
@@ -387,6 +387,10 @@ export async function receberVideo(entrada: EntradaDoVideo, deps: DepsDaPublicac
   const reserva = await reservarEnvio(publicacaoId, clienteId, () => recusarPorOutroEnvio(publicacaoId, clienteId, relogio(deps)));
   if (reserva === "ocupada") return semStatus("envio-em-curso", 409);
   if (reserva === "indisponivel") return semStatus("nao-comecou", 503);
+  if (reserva === "sem-vaga") {
+    await recusarSemVaga(publicacaoId, clienteId, relogio(deps)).catch((erro) => logger.warn({ err: erro, publicacaoId }, "publicar: nao foi possivel registrar a recusa"));
+    return semStatus("nao-comecou", 503);
+  }
   if (reserva === "marca-ocupada") return semStatus("outro-envio", 409);
   try {
     return await receberVideoReservado(entrada, deps, semStatus);
@@ -399,9 +403,24 @@ export async function receberVideo(entrada: EntradaDoVideo, deps: DepsDaPublicac
 const TRAVA_DO_ENVIO = 5619;
 const TRAVA_DO_ENVIO_DA_MARCA = 5621;
 
-/** A reserva do envio de uma publicação: uma trava de aviso do Postgres por publicação e outra pela marca (`lib/reserva-de-envio.ts`, com teto de reservas simultâneas para o pool do painel nunca ficar sem conexão). */
+/** A reserva do envio de uma publicação: uma trava de aviso do Postgres por publicação e outra pela marca (`lib/reserva-de-envio.ts`, com vagas contadas para o pool do painel nunca ficar sem conexão). */
 function reservarEnvio(publicacaoId: number, clienteId: number, aoRecusar: () => Promise<unknown>) {
-  return reservarEnvioPorTrava(TRAVA_DO_ENVIO, publicacaoId, "publicar", { trava: TRAVA_DO_ENVIO_DA_MARCA, id: clienteId, aoRecusar });
+  return reservarEnvioDeVideo(TRAVA_DO_ENVIO, publicacaoId, "publicar", { trava: TRAVA_DO_ENVIO_DA_MARCA, id: clienteId, aoRecusar });
+}
+
+/**
+ * Sem vaga de envio agora: a publicação vira falha, senão o roteiro ficaria "já está sendo publicado" até o prazo de envio parado. Só se ninguém estiver enviando este mesmo vídeo (a trava dele
+ * livre). Uma conexão só, do começo ao fim: aqui as vagas estão cheias e o pool não sobra.
+ */
+async function recusarSemVaga(publicacaoId: number, clienteId: number, agora: Date): Promise<void> {
+  await db().transaction(async (tx) => {
+    const { rows } = await tx.execute<{ ok: boolean }>(sql`select pg_try_advisory_xact_lock(${TRAVA_DO_ENVIO}, ${publicacaoId}) as ok`);
+    if (!rows[0]?.ok) return;
+    await tx
+      .update(publicacoes)
+      .set({ estado: "falhou", motivo: fraseDeRecusa("nao-comecou"), terminadaEm: agora, atualizadaEm: agora })
+      .where(and(eq(publicacoes.id, publicacaoId), eq(publicacoes.clienteId, clienteId), eq(publicacoes.estado, "enviando")));
+  });
 }
 
 async function recusarPorOutroEnvio(publicacaoId: number, clienteId: number, agora: Date): Promise<void> {

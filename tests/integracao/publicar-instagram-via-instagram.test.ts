@@ -50,6 +50,7 @@ import { db, getPool } from "@/db";
 import { clientes, contasConectadas, membrosMarca, nichos, publicacoes, roteiros, user, videosCliente } from "@/db/schema";
 import { config } from "@/lib/config";
 import { cifrarToken, contextoDoToken } from "@/lib/meta-token";
+import { reservarEnvioDeVideo } from "@/lib/reserva-de-envio";
 import { caminhoDoVideo, criarCodigoDoVideo, VALIDADE_DO_ENDERECO_MS } from "@/lib/video-temporario";
 import { cancelarEnvio, conferirPublicacao, iniciarPublicacao, receberVideo } from "@/servicos/publicar-instagram";
 import { fraseDeRecusa, textosPublicar } from "@/textos/publicar";
@@ -740,6 +741,27 @@ describe("um envio de vídeo por marca de cada vez (30/12/2026)", () => {
     // A vaga da marca voltou, e o roteiro da recusada não ficou preso em "já está sendo publicado".
     const tresDeNovo = await iniciar(outroRoteiro);
     expect(await daMarcaA(tresDeNovo, fluxoDe(new Uint8Array(10).fill(4)))).toEqual({ ok: true });
+  });
+
+  it("sem vaga de envio: a publicação vira falha com a frase e o roteiro não fica preso; o mesmo vídeo já subindo não é mexido", async () => {
+    const frase = fraseDeRecusa("nao-comecou");
+    const um = await iniciar(roteiroA);
+    const alheia = await reservarEnvioDeVideo(9100, 1, "teste", { trava: 9101, id: 1 });
+    const outraAlheia = await reservarEnvioDeVideo(9100, 2, "teste", { trava: 9101, id: 2 });
+    expect(await daMarcaA(um, fluxoDe(new Uint8Array(10).fill(2)))).toEqual({ ok: false, codigo: "nao-comecou", frase, status: 503 });
+    expect(await linha(um)).toMatchObject({ estado: "falhou", motivo: frase });
+    if (typeof outraAlheia === "object") await outraAlheia.soltar();
+
+    // Uma vaga livre: o roteiro sobe de novo, e o mesmo vídeo mandado outra vez com as vagas cheias não o derruba.
+    const dois = await iniciar(roteiroA);
+    const segurado = corpoSegurado();
+    const primeiro = daMarcaA(dois, segurado.corpo);
+    await ateGravar(1);
+    expect(await daMarcaA(dois, fluxoDe(new Uint8Array(10).fill(3)))).toMatchObject({ ok: false, status: 503 });
+    expect((await linha(dois)).estado).toBe("enviando");
+    segurado.liberar();
+    expect(await primeiro).toEqual({ ok: true });
+    if (typeof alheia === "object") await alheia.soltar();
   });
 
   it("o mesmo vídeo mandado de novo continua sendo recusado sem virar falha", async () => {

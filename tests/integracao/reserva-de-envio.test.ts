@@ -2,6 +2,8 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { getPool } from "@/db";
 import * as primeira from "@/lib/reserva-de-envio";
+import { TRAVA_DA_GERACAO_DO_CARROSSEL } from "@/servicos/carrossel";
+import { TRAVA_DOS_GANCHOS_ALTERNATIVOS } from "@/servicos/ganchos-alternativos";
 
 const soltar = async (reserva: unknown) => {
   if (typeof reserva === "object" && reserva) await (reserva as { soltar: () => Promise<void> }).soltar();
@@ -18,7 +20,7 @@ describe("a reserva de envio", () => {
     expect(segunda.reservarEnvioPorTrava).not.toBe(primeira.reservarEnvioPorTrava);
 
     const tomadas = [];
-    for (let item = 1; item <= primeira.MAXIMO_DE_RESERVAS_SIMULTANEAS; item += 1) tomadas.push(await primeira.reservarEnvioPorTrava(9001, item, "teste"));
+    for (let item = 1; item <= primeira.MAXIMO_DE_RESERVAS_DE_GERACAO; item += 1) tomadas.push(await primeira.reservarEnvioPorTrava(9001, item, "teste"));
     expect(await segunda.reservarEnvioPorTrava(9001, 99, "teste")).toBe("indisponivel");
     for (const reserva of tomadas) await soltar(reserva);
     const depois = await segunda.reservarEnvioPorTrava(9001, 99, "teste");
@@ -26,11 +28,27 @@ describe("a reserva de envio", () => {
     await soltar(depois);
   });
 
+  it("as vagas de vídeo cheias não barram o carrossel nem os ganchos, e vice-versa", async () => {
+    const videos = [];
+    for (let item = 1; item <= primeira.MAXIMO_DE_RESERVAS_DE_VIDEO; item += 1) videos.push(await primeira.reservarEnvioDeVideo(9004, item, "teste", { trava: 9005, id: item }));
+    expect(await primeira.reservarEnvioDeVideo(9004, 99, "teste", { trava: 9005, id: 99 })).toBe("sem-vaga");
+
+    const carrossel = await primeira.reservarEnvioPorTrava(TRAVA_DA_GERACAO_DO_CARROSSEL, 1, "teste");
+    const ganchos = await primeira.reservarEnvioPorTrava(TRAVA_DOS_GANCHOS_ALTERNATIVOS, 1, "teste");
+    const terceira = await primeira.reservarEnvioPorTrava(9006, 1, "teste");
+    for (const reserva of [carrossel, ganchos, terceira]) expect(typeof reserva).toBe("object");
+    expect(await primeira.reservarEnvioPorTrava(9006, 2, "teste")).toBe("indisponivel");
+    for (const reserva of videos) await soltar(reserva);
+    const video = await primeira.reservarEnvioDeVideo(9004, 99, "teste", { trava: 9005, id: 99 });
+    expect(typeof video).toBe("object");
+    for (const reserva of [carrossel, ganchos, terceira, video]) await soltar(reserva);
+  });
+
   it("com a marca ocupada recusa, chama a recusa ainda com o item reservado e solta o item", async () => {
     const marca = { trava: 9003, id: 7 };
-    const dono = await primeira.reservarEnvioPorTrava(9002, 1, "teste", marca);
+    const dono = await primeira.reservarEnvioDeVideo(9002, 1, "teste", marca);
     let durante: unknown;
-    const recusado = await primeira.reservarEnvioPorTrava(9002, 2, "teste", {
+    const recusado = await primeira.reservarEnvioDeVideo(9002, 2, "teste", {
       ...marca,
       aoRecusar: async () => {
         durante = await primeira.reservarEnvioPorTrava(9002, 2, "teste");
@@ -43,10 +61,10 @@ describe("a reserva de envio", () => {
     await soltar(item);
 
     // Uma recusa que quebra não prende nada.
-    expect(await primeira.reservarEnvioPorTrava(9002, 3, "teste", { ...marca, aoRecusar: () => Promise.reject(new Error("falhou de proposito")) })).toBe("marca-ocupada");
+    expect(await primeira.reservarEnvioDeVideo(9002, 3, "teste", { ...marca, aoRecusar: () => Promise.reject(new Error("falhou de proposito")) })).toBe("marca-ocupada");
 
     await soltar(dono);
-    const agora = await primeira.reservarEnvioPorTrava(9002, 2, "teste", marca);
+    const agora = await primeira.reservarEnvioDeVideo(9002, 2, "teste", marca);
     expect(typeof agora).toBe("object");
     await soltar(agora);
   });
