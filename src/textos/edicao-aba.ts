@@ -11,8 +11,17 @@ const minutosNoTotal = LIMITES_DA_ABA.duracaoTotalMaxS / 60;
 const megasPorVideo = LIMITES_DA_ABA.megasPorVideoMax;
 const tela = textosEdicao.tela;
 
+/** O que o envio de hoje ainda não faz, dito na hora da recusa (nenhuma gasta uma edição do mês). */
+export const frasesDoEnvioAindaNaoLigado = {
+  umVideoPorVez: "Por enquanto é um vídeo por vez. Deixe só um e envie.",
+  semRoteiro: "Por enquanto a edição precisa do roteiro de hoje. Ligue essa opção para enviar.",
+  pedidoPorTexto: "Pedir por texto ou voz no envio ainda não funciona. Escolha Deixar com a gente e peça a mudança depois de ver a prévia.",
+  referencia: "Copiar o jeito de outro vídeo ainda não funciona. Escolha Deixar com a gente.",
+};
+
 /** Os códigos de recusa que são só da aba; os outros são os da edição de hoje (`CodigoDaEdicao`). */
 const frasesDaAba = {
+  "termos-pendentes": "Aceite os termos de uso para mandar vídeos. Abra o aplicativo de novo e toque em aceitar.",
   "video-nao-achado": "Não achamos esse vídeo. Volte para Seus vídeos e abra de novo.",
   "sem-videos": "Escolha pelo menos um vídeo para continuar.",
   "videos-demais": `Cada edição aceita até ${LIMITES_DA_ABA.videosPorEdicao} vídeos. Tire um para continuar.`,

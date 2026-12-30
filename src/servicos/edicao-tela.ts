@@ -170,13 +170,16 @@ export async function aprovarEdicao(clienteId: number, edicaoId: number, deps: D
   return { ok: true };
 }
 
-/** O pedido de ajuste limpo: uma linha, sem espaço sobrando, no máximo `MOTIVO_DO_REFAZER_MAX` letras. */
-export function limparMotivoDoRefazer(texto: unknown): string {
+/** Um texto da pessoa numa linha só, sem espaço sobrando. */
+export function emUmaLinha(texto: unknown): string {
   return String(texto ?? "")
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, MOTIVO_DO_REFAZER_MAX)
     .trim();
+}
+
+/** O pedido de ajuste limpo: uma linha, sem espaço sobrando, no máximo `MOTIVO_DO_REFAZER_MAX` letras. */
+export function limparMotivoDoRefazer(texto: unknown): string {
+  return emUmaLinha(texto).slice(0, MOTIVO_DO_REFAZER_MAX).trim();
 }
 
 /**

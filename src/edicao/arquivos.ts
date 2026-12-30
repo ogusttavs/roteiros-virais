@@ -199,6 +199,18 @@ export async function apagarArquivoDaEdicao(relativo: string | null): Promise<bo
   }
 }
 
+/**
+ * Apaga o que o envio de uma edição deixou no volume: o bruto já no nome final e os parciais (`ed-<id>.<12 hex>.parte`). O nome sai só do número da edição; quem chama confere antes que ela é da marca.
+ * Não lança: um arquivo ainda aberto pelo envio em curso é apagado por ele mesmo (`guardarBruto` e a conferência do recebimento) ou pela varredura.
+ */
+export async function apagarEnvioDaEdicao(edicaoId: number): Promise<void> {
+  await apagarArquivoDaEdicao(nomeRelativoDoBruto(edicaoId));
+  const pasta = join(pastaDaEdicao(), SUBPASTA_DO_BRUTO);
+  const desteEnvio = new RegExp(`^ed-${edicaoId}\\.[0-9a-f]{12}\\.parte$`);
+  const nomes = await readdir(pasta).catch(() => [] as string[]);
+  await Promise.all(nomes.filter((nome) => desteEnvio.test(nome)).map((nome) => rm(join(pasta, nome), { force: true }).catch(() => undefined)));
+}
+
 export async function arquivoExiste(relativo: string | null): Promise<boolean> {
   if (!relativo) return false;
   try {

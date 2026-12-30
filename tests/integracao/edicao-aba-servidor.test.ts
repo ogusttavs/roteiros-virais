@@ -1,6 +1,7 @@
 /**
  * A aba Edição ligada ao banco (`servicos/edicao-aba/servidor.ts`), contra o Postgres local: a prova de isolamento entre marcas com a implementação de verdade (marcas em SETORES diferentes), a
- * lista e o vídeo, o "Aprovar" (só ele e o ver funcionam), o contexto do "Novo vídeo" e as três rotas de arquivo pelo id público. A fila do render é trocada por um espião: nada é montado.
+ * lista e o vídeo, o "Aprovar", o contexto do "Novo vídeo" e as três rotas de arquivo pelo id público. O criar, o envio, o cancelar e o pedir mudança estão em `edicao-aba-envio.test.ts`. As filas do
+ * render e da decisão são trocadas por espiões: nada é montado nem decidido.
  */
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -25,7 +26,7 @@ vi.mock("@/lib/log", () => ({ logger: { info: () => undefined, warn: () => undef
 
 import { GUARDA_DO_EDITADO_MS, REFAZERES_POR_EDICAO } from "@/config/edicao";
 import { db, getPool } from "@/db";
-import { clientes, contas, contasConectadas, edicoes, membrosMarca, nichos, publicacoes, roteiros, user, videos, type EstadoDaEdicao, type ResultadoDaEdicao } from "@/db/schema";
+import { clientes, contas, contasConectadas, edicoes, membrosMarca, nichos, preferenciasUsuario, publicacoes, roteiros, user, videos, type EstadoDaEdicao, type ResultadoDaEdicao } from "@/db/schema";
 import { nomeRelativoDaPrevia, nomeRelativoDoBruto, nomeRelativoDoEditado } from "@/edicao/arquivos";
 import { hojeISO } from "@/lib/config";
 import { provarIsolamentoEntreMarcas, type ParteSemLigar } from "@/servicos/edicao-aba/prova-de-isolamento";
@@ -38,7 +39,7 @@ const { GET: rotaPrevia } = await import("@/app/api/edicao-aba/[id]/previa/route
 const { GET: rotaVideo } = await import("@/app/api/edicao-aba/[id]/video/route");
 const { GET: rotaLegenda } = await import("@/app/api/edicao-aba/[id]/legenda/route");
 
-const TUDO_SEM_LIGAR: ParteSemLigar[] = ["criar", "cancelar", "pedirMudanca", "linhaDoTempo", "postar"];
+const SEM_LIGAR: ParteSemLigar[] = ["linhaDoTempo", "postar"];
 const DIA = 24 * 60 * 60 * 1000;
 const HORA = 60 * 60 * 1000;
 
@@ -49,7 +50,10 @@ let nichoB: number;
 let marcaA: number;
 let marcaB: number;
 const enfileirarRender = vi.fn(async () => undefined);
-const servico = () => criarServicoDoServidor({ enfileirarRender });
+const enfileirarDecisao = vi.fn(async () => undefined);
+/** Quem está usando a aba (quem cria o vídeo). */
+let quem = "aba-a";
+const servico = () => criarServicoDoServidor({ enfileirarRender, enfileirarDecisao, usuarioDaSessao: async () => quem });
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -62,6 +66,7 @@ async function criarMarca(sufixo: string, nichoId: number): Promise<number> {
     .values({ usuarioId: `aba-${sufixo}`, nome: `[teste] Marca ${sufixo}`, nichoId, perfis: { instagram: null, tiktok: null, youtube: null } })
     .returning();
   await db().insert(membrosMarca).values({ usuarioId: `aba-${sufixo}`, clienteId: m.id, papel: "dono" });
+  await db().insert(preferenciasUsuario).values({ usuarioId: `aba-${sufixo}`, aceitouTermosEm: new Date() });
   return m.id;
 }
 
@@ -109,7 +114,7 @@ async function criarEdicao(clienteId: number, roteiroId: number, estadoDaEdicao:
   const valores: Partial<typeof edicoes.$inferInsert> = {
     duracaoS: "20.000",
     ...(temBruto ? { caminhoBruto: nomeRelativoDoBruto(e.id), brutoExpiraEm: new Date(Date.now() + 40 * HORA) } : {}),
-    ...(temPrevia ? { caminhoPrevia: nomeRelativoDaPrevia(e.id) } : {}),
+    ...(temPrevia ? { caminhoPrevia: nomeRelativoDaPrevia(e.id), palavras: [{ texto: "oi", inicio: 0, fim: 1 }], energia: { db: [-20], duracao: 20 } } : {}),
     ...(temPrevia || pronta ? { resultado: resultado() } : {}),
     ...(pronta ? { caminhoEditado: nomeRelativoDoEditado(e.id), editadoExpiraEm: new Date(Date.now() + GUARDA_DO_EDITADO_MS), brutoApagadoEm: new Date() } : {}),
     ...extra,
@@ -183,7 +188,9 @@ beforeEach(async () => {
   await db().delete(contasConectadas);
   estado.sessao = null;
   estado.verComo = false;
+  quem = "aba-a";
   enfileirarRender.mockClear();
+  enfileirarDecisao.mockClear();
 });
 
 /** O cenário da prova: os três vídeos de A e um de B, com um roteiro de hoje cada. */
@@ -213,8 +220,11 @@ describe("isolamento: o dado de uma marca nunca aparece para outra, contra o ban
     expect(b.roteiros).toHaveLength(1);
   });
 
-  it("passa na prova de isolamento, a mesma do exemplo, com ver e aprovar ligados e o resto sem ligar", async () => {
+  it("passa na prova de isolamento, a mesma do exemplo, com criar, cancelar e pedir mudança ligados", async () => {
     const { enviando, paraVer, pronto, deB } = await cenario();
+    // Na parte 4c quem cria é a marca B, com um roteiro de hoje que ainda não tem vídeo em andamento (o mais novo vem primeiro no contexto).
+    await criarRoteiro(marcaB, "Roteiro novo de B");
+    quem = "aba-b";
 
     await provarIsolamentoEntreMarcas({
       servico: servico(),
@@ -222,13 +232,12 @@ describe("isolamento: o dado de uma marca nunca aparece para outra, contra o ban
       marcaB,
       deA: { enviando: enviando.idPublico, paraVer: paraVer.idPublico, pronto: pronto.idPublico },
       deB: deB.idPublico,
-      semLigar: TUDO_SEM_LIGAR,
+      semLigar: SEM_LIGAR,
     });
 
-    // A prova tenta o "aprovar" como B nos vídeos de A: nada entrou na fila e nada mudou no banco.
+    // A prova tenta o "aprovar" como B nos vídeos de A: nada entrou na fila do render. Na da decisão, só o pedido do DONO (a parte 6 da prova).
     expect(enfileirarRender).not.toHaveBeenCalled();
-    const [linha] = await db().select({ estado: edicoes.estado }).from(edicoes).where(eq(edicoes.id, paraVer.id));
-    expect(linha.estado).toBe("previa_pronta");
+    expect(enfileirarDecisao).toHaveBeenCalledExactlyOnceWith(paraVer.id, 1);
   });
 });
 
@@ -298,7 +307,7 @@ describe("um vídeo por inteiro", () => {
     expect(v.avisos).toEqual([{ segundo: null, texto: "Você disse 3 e o roteiro diz 4." }]);
     expect(v.plano).toEqual({ videos: [{ numero: 1, duracaoS: 20, capaUrl: null }], trechos: [{ video: 1, duracaoS: 4.3 }, { video: 1, duracaoS: 8.3 }] });
     expect(v.legendaDoPost).toBe("Roteiro de A\n\nsalve este video");
-    expect(v.acoes).toMatchObject({ assistir: { disponivel: true }, aprovar: { disponivel: true }, pedirMudanca: { disponivel: false, motivo: "ainda-nao-ligado" }, baixar: { disponivel: false, motivo: "nesta-etapa" } });
+    expect(v.acoes).toMatchObject({ assistir: { disponivel: true }, aprovar: { disponivel: true }, pedirMudanca: { disponivel: true }, baixar: { disponivel: false, motivo: "nesta-etapa" } });
   });
 
   it("pronto: vídeo e legenda por id público, e o Instagram ligado aparece sem o arroba", async () => {
@@ -333,7 +342,7 @@ describe("um vídeo por inteiro", () => {
   });
 });
 
-describe("aprovar: o único que muda alguma coisa", () => {
+describe("aprovar", () => {
   it("da prévia para a fila do vídeo final, uma vez só", async () => {
     const { paraVer } = await cenario();
 
@@ -360,7 +369,8 @@ describe("aprovar: o único que muda alguma coisa", () => {
     const antes = await db().select().from(edicoes).orderBy(edicoes.id);
     const s = servico();
 
-    for (const r of [await s.criar(marcaA, { videos: [], roteiroId: null, pedido: { jeito: "nada" } }), await s.cancelar(marcaA, paraVer.idPublico), await s.pedirMudanca(marcaA, paraVer.idPublico, "x"), await s.postar(marcaA, paraVer.idPublico, { onde: "reels", legenda: "x" })]) {
+    const linha = { fontes: [], clipes: [], estiloDaLegenda: { tamanho: 1, cor: "#ffffff", caixaAlta: false, posicao: { vertical: "base" as const } } };
+    for (const r of [await s.salvarLinhaDoTempo(marcaA, paraVer.idPublico, linha, 1), await s.postar(marcaA, paraVer.idPublico, { onde: "reels", legenda: "x" })]) {
       expect(r).toMatchObject({ ok: false, codigo: "ainda-nao-ligado" });
     }
     expect(await s.obterLinhaDoTempo(marcaA, paraVer.idPublico)).toBeNull();
@@ -369,7 +379,7 @@ describe("aprovar: o único que muda alguma coisa", () => {
 });
 
 describe("o contexto do novo vídeo", () => {
-  it("só os roteiros de hoje, as referências do setor com duração e data, e o uso do mês; enviar ainda não está ligado", async () => {
+  it("só os roteiros de hoje, as referências do setor com duração e data, o uso do mês e o que o envio já faz", async () => {
     await cenario();
     await criarRoteiro(marcaA, "Roteiro de ontem", "2020-01-01");
 
@@ -379,8 +389,16 @@ describe("o contexto do novo vídeo", () => {
     expect(c.referenciasDoSetor.map((r) => r.titulo).sort()).toEqual(["Referencia setorA 1", "Referencia setorA 2"]);
     expect(c.referenciasDoSetor.every((r) => r.duracaoS === 30 && !Number.isNaN(Date.parse(r.noArDesde)))).toBe(true);
     expect(c.uso.usadas).toBeGreaterThan(0);
-    expect(c.podeEnviar).toEqual({ disponivel: false, motivo: "ainda-nao-ligado" });
+    expect(c.podeEnviar).toEqual({ disponivel: true });
     expect(c.avisoNoCelular).toEqual({ disponivel: false, motivo: "ainda-nao-ligado" });
+    expect(c.ligado).toEqual({ videosPorEdicao: 1, roteiroObrigatorio: true, jeitos: ["nada"] });
+  });
+
+  it("com o mês cheio, o envio vem apagado com esse motivo", async () => {
+    const { roteiroA } = await cenario();
+    for (let i = 0; i < 30; i++) await criarEdicao(marcaA, roteiroA, "pronta");
+
+    expect((await servico().contexto(marcaA)).podeEnviar).toEqual({ disponivel: false, motivo: "limite-do-mes" });
   });
 });
 

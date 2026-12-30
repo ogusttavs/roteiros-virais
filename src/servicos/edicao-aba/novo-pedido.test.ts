@@ -23,6 +23,7 @@ function contexto(extra: Partial<ContextoDoNovoVideo> = {}): ContextoDoNovoVideo
     uso: { usadas: 3, limite: 30 },
     podeEnviar: DISPONIVEL,
     avisoNoCelular: DISPONIVEL,
+    ligado: { videosPorEdicao: 5, roteiroObrigatorio: false, jeitos: ["nada", "escrever", "falar", "referencia"] },
     ...extra,
   };
 }

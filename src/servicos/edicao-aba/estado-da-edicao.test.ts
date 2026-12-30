@@ -74,33 +74,41 @@ describe("traduzirEstado", () => {
   });
 });
 
-const TEM_TUDO = { bruto: true, previa: true, final: true, legenda: true };
-const NADA_NO_SERVIDOR = { bruto: false, previa: false, final: false, legenda: false };
+const TEM_TUDO = { bruto: true, previa: true, final: true, legenda: true, fala: true };
+const NADA_NO_SERVIDOR = { bruto: false, previa: false, final: false, legenda: false, fala: false };
 const sim = "sim";
 /** Cada botão em uma palavra: `sim` ou o motivo de estar apagado. */
 function emPalavras(acoes: AcoesDoVideo): Record<keyof AcoesDoVideo, string> {
   return Object.fromEntries(Object.entries(acoes).map(([nome, p]) => [nome, p.disponivel ? sim : p.motivo])) as Record<keyof AcoesDoVideo, string>;
 }
 
-describe("acoesDoVideo: só ver, aprovar e baixar funcionam; o resto vem apagado com o motivo", () => {
+describe("acoesDoVideo: ver, aprovar, pedir mudança na prévia, baixar e cancelar o envio funcionam; o resto vem apagado com o motivo", () => {
   const ligar = "ainda-nao-ligado";
   const fora = "nesta-etapa";
   const nenhuma = { assistir: fora, aprovar: fora, pedirMudanca: fora, mexerNaLinhaDoTempo: fora, postar: fora, baixar: fora, baixarLegenda: fora, cancelar: fora };
   const casos: [EstadoDoVideo, Partial<Record<keyof AcoesDoVideo, string>>][] = [
-    ["enviando", { cancelar: ligar }],
+    ["enviando", { cancelar: sim }],
     ["editando", {}],
-    ["para_ver", { assistir: sim, aprovar: sim, pedirMudanca: ligar, mexerNaLinhaDoTempo: ligar }],
+    ["para_ver", { assistir: sim, aprovar: sim, pedirMudanca: sim, mexerNaLinhaDoTempo: ligar }],
     ["pronto", { assistir: sim, pedirMudanca: ligar, mexerNaLinhaDoTempo: ligar, postar: ligar, baixar: sim, baixarLegenda: sim }],
     ["postado", { assistir: sim, baixar: sim, baixarLegenda: sim }],
     ["falhou", {}],
   ];
 
   it.each(casos)("%s", (estado, diferentes) => {
-    expect(emPalavras(acoesDoVideo(estado, TEM_TUDO))).toEqual({ ...nenhuma, ...diferentes });
+    expect(emPalavras(acoesDoVideo(estado, TEM_TUDO, 3))).toEqual({ ...nenhuma, ...diferentes });
   });
 
   it("o arquivo que já saiu do servidor apaga o botão com esse motivo, e não o motivo de ligação", () => {
-    expect(emPalavras(acoesDoVideo("para_ver", NADA_NO_SERVIDOR))).toMatchObject({ assistir: "arquivo-saiu", aprovar: "arquivo-saiu", pedirMudanca: ligar });
-    expect(emPalavras(acoesDoVideo("pronto", NADA_NO_SERVIDOR))).toMatchObject({ assistir: "arquivo-saiu", baixar: "arquivo-saiu", baixarLegenda: "arquivo-saiu", postar: ligar });
+    expect(emPalavras(acoesDoVideo("para_ver", NADA_NO_SERVIDOR, 3))).toMatchObject({ assistir: "arquivo-saiu", aprovar: "arquivo-saiu", pedirMudanca: "arquivo-saiu" });
+    expect(emPalavras(acoesDoVideo("pronto", NADA_NO_SERVIDOR, 3))).toMatchObject({ assistir: "arquivo-saiu", baixar: "arquivo-saiu", baixarLegenda: "arquivo-saiu", postar: ligar });
+  });
+
+  it("pedir mudança precisa do bruto e da fala guardados, e acaba com os ajustes", () => {
+    expect(emPalavras(acoesDoVideo("para_ver", { ...TEM_TUDO, fala: false }, 3)).pedirMudanca).toBe("arquivo-saiu");
+    expect(emPalavras(acoesDoVideo("para_ver", { ...TEM_TUDO, bruto: false }, 3)).pedirMudanca).toBe("arquivo-saiu");
+    expect(emPalavras(acoesDoVideo("para_ver", TEM_TUDO, 0)).pedirMudanca).toBe("ajustes-esgotados");
+    // Sem ajuste, o motivo é esse, mesmo que o bruto também já tenha saído.
+    expect(emPalavras(acoesDoVideo("para_ver", NADA_NO_SERVIDOR, 0)).pedirMudanca).toBe("ajustes-esgotados");
   });
 });
