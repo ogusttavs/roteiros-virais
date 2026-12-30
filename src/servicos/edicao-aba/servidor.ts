@@ -10,19 +10,22 @@
  *
  * Quem chama já conferiu a chave da aba, o "ver como" e a assinatura (as ações em `edicao/acoes.ts`); aqui não se repete.
  */
-import { and, desc, eq, inArray, isNull, ne, notInArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, ne, notInArray, or, sql } from "drizzle-orm";
 
-import { GUARDA_DO_EDITADO_MS } from "@/config/edicao";
+import { ENVIO_DA_EDICAO_PARADO_APOS_MS, GUARDA_DO_EDITADO_MS, LIMITES_DA_EDICAO } from "@/config/edicao";
 import { db } from "@/db";
 import { clientes, edicoes, publicacoes, roteiros, videos, type Edicao } from "@/db/schema";
 import { apagarEnvioDaEdicao } from "@/edicao/arquivos";
+import { interromperRecebimentos } from "@/edicao/recebimentos";
 import type { Edl } from "@/edicao/tipos";
+import { idDoBancoOuNulo } from "@/lib/id-rota";
 import { sessaoDoPainel } from "@/lib/ver-como";
 import { preferenciasDoUsuario } from "@/servicos/clientes";
 import { contaLigadaDaMarca } from "@/servicos/conta-conectada";
 import { recusaPorDiscoCritico } from "@/servicos/disco";
 import { iniciarEdicao, usoDoMes } from "@/servicos/edicao";
 import { idDaEdicaoPeloIdPublico } from "@/servicos/edicao-id-publico";
+import { roteiroQueSeEdita } from "@/servicos/edicao-tela";
 import {
   aprovarEdicao,
   arquivoDaEdicaoParaVer,
@@ -39,7 +42,7 @@ import { referenciasDoNicho } from "@/servicos/pesquisa";
 import { legendaDoRoteiro } from "@/servicos/publicar-instagram";
 import { corpoDoRoteiro, roteirosDeHoje, type RoteiroLinha } from "@/servicos/roteiro";
 import { fraseDaEdicao, textosEdicao, type CodigoDaEdicao } from "@/textos/edicao";
-import { fraseDeRecusa, frasesDoEnvioAindaNaoLigado } from "@/textos/edicao-aba";
+import { fraseDeRecusa, fraseDeRoteiroQueNaoSeEdita, frasesDoEnvioAindaNaoLigado } from "@/textos/edicao-aba";
 import { VERSAO_TERMOS_EM } from "@/textos/termos";
 
 import {
@@ -326,7 +329,7 @@ export function criarServicoDoServidor(deps: DepsDoServicoDaAba = {}): ServicoDa
     async contexto(marcaId) {
       const [deHoje, uso, referenciasDoSetor] = await Promise.all([roteirosDeHoje(marcaId), usoDoMes(marcaId, agora()), referenciasDoSetorDa(marcaId)]);
       return {
-        roteiros: deHoje.map((r) => ({ id: r.id, titulo: tituloDoRoteiro(r) })),
+        roteiros: deHoje.filter(roteiroQueSeEdita).map((r) => ({ id: r.id, titulo: tituloDoRoteiro(r) })),
         referenciasDoSetor,
         uso,
         podeEnviar: uso.usadas >= uso.limite ? indisponivel("limite-do-mes") : DISPONIVEL,
@@ -353,6 +356,7 @@ export function criarServicoDoServidor(deps: DepsDoServicoDaAba = {}): ServicoDa
       if (!preferencias?.aceitouTermosEm || preferencias.aceitouTermosEm < VERSAO_TERMOS_EM) return recusar("termos-pendentes");
       const roteiro = (await roteirosDeHoje(marcaId)).find((r) => r.id === pedido.roteiroId);
       if (!roteiro) return recusar("sem-roteiro");
+      if (!roteiroQueSeEdita(roteiro)) return recusar("sem-roteiro", fraseDeRoteiroQueNaoSeEdita);
       const discoCheio = await recusaPorDiscoCritico(deps.disco);
       if (discoCheio) return recusar(discoCheio.codigo);
 
@@ -365,6 +369,29 @@ export function criarServicoDoServidor(deps: DepsDoServicoDaAba = {}): ServicoDa
       const aberta =
         inicio.codigo === "em-andamento" && inicio.edicaoId !== undefined ? await envioAindaNaoComecado(marcaId, inicio.edicaoId, roteiro.id, usuarioId, arquivo.bytes) : null;
       return aberta ? { ok: true, dado: { videoId: aberta } } : recusar(inicio.codigo);
+    },
+
+    async repeteEnvioAberto(marcaId, pedido) {
+      const [arquivo, ...outros] = pedido.videos;
+      const roteiroId = idDoBancoOuNulo(pedido.roteiroId);
+      const usuarioId = await usuarioDaSessao();
+      if (!arquivo || outros.length > 0 || roteiroId === null || !usuarioId || arquivo.bytes > LIMITES_DA_EDICAO.bytesMax) return false;
+      // O mesmo critério com que `criar` devolve o id já aberto (`envioAindaNaoComecado`), mais o prazo depois do qual `iniciarEdicao` dá o envio por parado e abre outro.
+      const [aberta] = await db()
+        .select({ id: edicoes.id })
+        .from(edicoes)
+        .where(
+          and(
+            eq(edicoes.clienteId, marcaId),
+            eq(edicoes.roteiroId, roteiroId),
+            eq(edicoes.criadaPor, usuarioId),
+            eq(edicoes.tamanhoBytes, arquivo.bytes),
+            eq(edicoes.estado, "subindo"),
+            gte(edicoes.atualizadaEm, new Date(agora().getTime() - ENVIO_DA_EDICAO_PARADO_APOS_MS)),
+          ),
+        )
+        .limit(1);
+      return Boolean(aberta);
     },
 
     async aprovar(marcaId, videoId) {
@@ -401,6 +428,8 @@ export function criarServicoDoServidor(deps: DepsDoServicoDaAba = {}): ServicoDa
         // Cancelar de novo o que já foi cancelado não é erro.
         if (linha.estado !== "falhou" || linha.motivo !== FRASE_DO_CANCELADO) return recusar("nao-e-a-hora");
       }
+      // Primeiro para o que ainda está chegando (quem recebe fecha o arquivo e só então sai da conta dos envios abertos), depois apaga o que sobrou desta edição.
+      interromperRecebimentos(marcaId, numero);
       await apagarEnvioDaEdicao(numero);
       return { ok: true, dado: null };
     },

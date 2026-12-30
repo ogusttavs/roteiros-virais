@@ -88,6 +88,26 @@ describe("guardarBruto", () => {
   });
 });
 
+describe("guardarBruto com o sinal de cancelar", () => {
+  /** Um corpo que manda um pedaço e para: não manda mais nada e não fecha. */
+  const parado = () => new ReadableStream<Uint8Array>({ start: (c) => c.enqueue(new Uint8Array([1, 2, 3])) });
+
+  it("acorda a leitura parada, falha e não deixa nada", async () => {
+    const aborto = new AbortController();
+    const guardando = guardarBruto(11, parado(), 5, aborto.signal);
+    setTimeout(() => aborto.abort(), 50);
+    await expect(guardando).rejects.toThrow("o envio foi interrompido");
+    expect(await arquivosDe("bruto")).toEqual([]);
+  });
+
+  it("cancelado antes de começar: não grava nem o que já tinha chegado inteiro", async () => {
+    const aborto = new AbortController();
+    aborto.abort();
+    await expect(guardarBruto(12, fluxo([1, 2, 3, 4, 5]), 5, aborto.signal)).rejects.toThrow("o envio foi interrompido");
+    expect(await arquivosDe("bruto")).toEqual([]);
+  });
+});
+
 describe("apagarArquivoDaEdicao", () => {
   it("apaga, e apagar o que não existe não é erro", async () => {
     const relativo = await guardarBruto(9, fluxo([1, 2]), 2);

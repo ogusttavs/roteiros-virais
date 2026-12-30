@@ -271,12 +271,16 @@ export type VisaoDeEditar = {
 };
 
 /**
- * O que a tela do roteiro mostra de "Editar o meu vídeo", ou `null` quando o botão não aparece: no vídeo longo (vai para o YouTube, e a edição é de vídeo curto) e no estilo sem fala (a edição
- * segue o que a pessoa fala). No "ver como" aparece, mas só para avisar.
+ * Que roteiro dá para editar: o de vídeo curto (o longo vai para o YouTube) e com fala (a edição segue o que a pessoa fala). A mesma regra vale para o botão do roteiro e para a aba Edição.
  */
+export function roteiroQueSeEdita(roteiro: Pick<RoteiroLinha, "duracaoDoVideo" | "estilo">): boolean {
+  return roteiro.duracaoDoVideo !== "longo" && roteiro.estilo !== "sem_fala";
+}
+
+/** O que a tela do roteiro mostra de "Editar o meu vídeo", ou `null` quando o botão não aparece (`roteiroQueSeEdita`). No "ver como" aparece, mas só para avisar. */
 export async function visaoDeEditar(entrada: { clienteId: number; roteiro: Pick<RoteiroLinha, "id" | "duracaoDoVideo" | "estilo">; verComo: boolean; podePublicar: boolean }, agora: Date = new Date()): Promise<VisaoDeEditar | null> {
   const { clienteId, roteiro, verComo } = entrada;
-  if (roteiro.duracaoDoVideo === "longo" || roteiro.estilo === "sem_fala") return null;
+  if (!roteiroQueSeEdita(roteiro)) return null;
   const [uso, edicao] = await Promise.all([usoDoMes(clienteId, agora), edicaoDoRoteiro(clienteId, roteiro.id)]);
   return { verComo, uso, edicao, podePublicar: entrada.podePublicar };
 }

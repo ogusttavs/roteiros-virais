@@ -20,6 +20,7 @@ import { db } from "@/db";
 import { edicoes, type Edicao, type EstadoDaEdicao } from "@/db/schema";
 import { apagarArquivoDaEdicao, ErroDoArquivoDeEdicao, caminhoNoVolume, guardarBruto, primeirosBytesDoArquivoDaEdicao } from "@/edicao/arquivos";
 import { comecaComoMp4OuMov } from "@/edicao/entrada-segura";
+import { abrirRecebimento } from "@/edicao/recebimentos";
 import { ErroDeSondagem, recusaDaSondagem, sondarVideo, type Sondagem } from "@/edicao/sondagem";
 import { boss, FILAS, garantirBossPronto } from "@/jobs/fila";
 import { config } from "@/lib/config";
@@ -233,6 +234,18 @@ async function falhar(edicaoId: number, clienteId: number, codigo: CodigoDaEdica
  * e a transcrição é enfileirada.
  */
 export async function receberVideoDaEdicao(entrada: EntradaDoVideoDaEdicao, deps: DepsDaEdicao = {}): Promise<ResultadoDoVideoDaEdicao> {
+  // Teto por marca de vídeos chegando ao mesmo tempo, e o sinal com que o "cancelar" para o que está chegando (`edicao/recebimentos.ts`). Recusar aqui não mexe na edição: não gasta nem devolve a
+  // vaga do mês. A reserva vem ANTES do `subindo` para `enviando`, para um cancelamento que chegue depois sempre encontrar o que interromper.
+  const recebimento = abrirRecebimento(entrada.clienteId, entrada.edicaoId);
+  if (!recebimento) return { ...recusa("envios-demais"), status: 429 };
+  try {
+    return await receberComVaga(entrada, recebimento.sinal, deps);
+  } finally {
+    recebimento.fechar();
+  }
+}
+
+async function receberComVaga(entrada: EntradaDoVideoDaEdicao, sinal: AbortSignal, deps: DepsDaEdicao): Promise<ResultadoDoVideoDaEdicao> {
   const agora = relogio(deps);
   const { clienteId, edicaoId } = entrada;
   const semStatus = (codigo: CodigoDaEdicao, status: number): ResultadoDoVideoDaEdicao => ({ ...recusa(codigo), status });
@@ -259,11 +272,12 @@ export async function receberVideoDaEdicao(entrada: EntradaDoVideoDaEdicao, deps
 
   let relativo: string;
   try {
-    relativo = await guardarBruto(edicaoId, entrada.corpo, linha.tamanhoBytes);
+    relativo = await guardarBruto(edicaoId, entrada.corpo, linha.tamanhoBytes, sinal);
   } catch (erro) {
     logger.warn({ clienteId, edicaoId, motivo: erro instanceof ErroDoArquivoDeEdicao ? erro.message : "erro" }, "edicao: o video nao chegou inteiro");
     await falhar(edicaoId, clienteId, "envio-interrompido", agora);
-    return semStatus("envio-interrompido", 400);
+    // Quem cancelou já tirou a edição de `enviando`: o `falhar` acima não passa por cima do cancelado.
+    return sinal.aborted ? semStatus("envio-cancelado", 409) : semStatus("envio-interrompido", 400);
   }
 
   // O que o navegador declarou não vale (achado A2 de 26/11/2026): o arquivo tem de começar como MP4 ou MOV, pelos bytes, antes de qualquer ffprobe ou ffmpeg encostar nele.
@@ -307,7 +321,7 @@ export async function receberVideoDaEdicao(entrada: EntradaDoVideoDaEdicao, deps
     .returning({ id: edicoes.id });
   if (!seguiu) {
     await apagarArquivoDaEdicao(relativo);
-    return semStatus("envio-interrompido", 409);
+    return semStatus(sinal.aborted ? "envio-cancelado" : "envio-interrompido", 409);
   }
 
   try {
