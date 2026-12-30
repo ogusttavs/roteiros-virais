@@ -62,6 +62,7 @@ vi.mock("@/jobs/fila", async (importOriginal) => {
   };
 });
 
+import { pedidoDeNovoVideoSchema } from "@/app/(painel)/(completo)/edicao/validacao";
 import { LIMITES_DA_EDICAO } from "@/config/edicao";
 import { db, getPool } from "@/db";
 import { clientes, edicoes, membrosMarca, nichos, preferenciasUsuario, roteiros, user, type EstadoDaEdicao } from "@/db/schema";
@@ -250,6 +251,43 @@ beforeEach(async () => {
 });
 
 // ---------------------------------------------------------------------------
+
+describe("o tipo que a tela manda é só uma dica do navegador: quem decide são os bytes do envio", () => {
+  /** O pedido como a tela o manda: passa pela mesma validação da ação. */
+  const daTela = (roteiroId: number, bytes: number, extra: { tipo?: string } = {}) =>
+    pedidoDeNovoVideoSchema.parse({ videos: [{ nome: "semextensao", duracaoS: 6, bytes, ...extra }], roteiroId, pedido: { jeito: "nada" } });
+
+  it("um vídeo sem extensão, com tipo de vídeo, é aceito e o tipo chega à edição", async () => {
+    const roteiro = await criarRoteiro(marcaA);
+
+    const r = await servico().criar(marcaA, daTela(roteiro, videoBom.length, { tipo: "video/mp4" }));
+
+    expect(r).toMatchObject({ ok: true });
+    if (r.ok) expect(await linha(r.dado.videoId)).toMatchObject({ tipoDoArquivo: "video/mp4", estado: "subindo" });
+  });
+
+  it("sem extensão e sem tipo continua recusado, sem abrir edição nem gastar", async () => {
+    const roteiro = await criarRoteiro(marcaA);
+
+    expect(await servico().criar(marcaA, daTela(roteiro, videoBom.length))).toMatchObject({ ok: false, codigo: "arquivo-tipo" });
+    expect(await db().select().from(edicoes)).toEqual([]);
+    expect((await usoDoMes(marcaA)).usadas).toBe(0);
+  });
+
+  it("dizer que é vídeo não faz passar o que não é: os bytes que chegam são conferidos", async () => {
+    const lixo = Buffer.alloc(1000, 7);
+    const roteiro = await criarRoteiro(marcaA);
+    const r = await servico().criar(marcaA, daTela(roteiro, lixo.length, { tipo: "video/mp4" }));
+    expect(r).toMatchObject({ ok: true });
+    if (!r.ok) return;
+
+    const resposta = await mandar(r.dado.videoId, lixo, lixo.length);
+
+    expect(resposta.status).toBe(422);
+    expect(await resposta.json()).toMatchObject({ codigo: "arquivo-tipo" });
+    expect((await linha(r.dado.videoId)).estado).toBe("falhou");
+  });
+});
 
 describe("criar pela aba: o que se manda", () => {
   it("um vídeo com o roteiro de hoje e 'deixar com a gente' abre a edição da marca, em nome da pessoa, e gasta uma edição do mês", async () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { unstable_rethrow, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { PedidoDePostar, Possibilidade, VideoCompleto } from "@/servicos/edicao-aba/contrato";
@@ -8,6 +8,7 @@ import { precisaAtualizar, telaDoVideo } from "@/servicos/edicao-aba/tela-do-vid
 import { textosEdicaoAba } from "@/textos/edicao-aba";
 import { dataCurta } from "@/textos/edicao-aba-tempo";
 import { Toast } from "@/ui/componentes/Toast";
+import { useTratarFalha } from "@/ui/ConexaoContext";
 import { useFolhaNoHistorico } from "@/ui/useFolhaNoHistorico";
 
 import { useAtualizacaoPeriodica } from "../_pecas/useAtualizacaoPeriodica";
@@ -80,43 +81,73 @@ export function VideoTela({ inicial, avisoNoCelular, deExemplo }: Props) {
   // O aviso fecha sozinho depois de uns segundos. A função tem de ser a mesma a cada desenho da tela: a tela se refaz a cada resposta do servidor e uma função nova reiniciaria a contagem do aviso.
   const fecharAviso = useCallback(() => setAviso(null), []);
 
+  const tratarFalha = useTratarFalha();
+  // Sem internet a ação estoura em vez de responder: a tela diz o que houve e solta o botão. O redirecionamento da cobrança segue adiante.
+  function fraseDaFalha(falha: unknown): string {
+    unstable_rethrow(falha);
+    return tratarFalha(falha, textosEdicaoAba.entrega.erroGenerico, textosEdicaoAba.entrega.semConexao);
+  }
+
+  // Cada ação que redireciona não devolve resposta: a tela já está indo embora.
   async function aprovar() {
     if (aprovando) return;
     setAprovando(true);
-    const resposta = await aprovarAction(video.id);
-    setAprovando(false);
-    if (!resposta.ok) return avisarPessoa(resposta.erro, "erro");
-    setVideo(resposta.dado);
+    try {
+      const resposta = await aprovarAction(video.id);
+      if (!resposta) return;
+      if (!resposta.ok) return avisarPessoa(resposta.erro, "erro");
+      setVideo(resposta.dado);
+    } catch (falha) {
+      avisarPessoa(fraseDaFalha(falha), "erro");
+    } finally {
+      setAprovando(false);
+    }
   }
 
   async function cancelarEnvio() {
     if (cancelando) return;
     setCancelando(true);
-    const resposta = await cancelarAction(video.id);
-    if (!resposta.ok) {
+    try {
+      const resposta = await cancelarAction(video.id);
+      if (!resposta) return;
+      if (!resposta.ok) {
+        setCancelando(false);
+        return avisarPessoa(resposta.erro, "erro");
+      }
+      router.replace("/edicao");
+    } catch (falha) {
       setCancelando(false);
-      return avisarPessoa(resposta.erro, "erro");
+      avisarPessoa(fraseDaFalha(falha), "erro");
     }
-    router.replace("/edicao");
   }
 
   async function enviarPedido(texto: string): Promise<string | null> {
-    const resposta = await pedirMudancaAction(video.id, texto);
-    if (!resposta.ok) return resposta.erro;
-    setVideo(resposta.dado);
-    setViuAPrevia(false);
-    comecouNaEspera.current = true;
-    pedir.fechar();
-    return null;
+    try {
+      const resposta = await pedirMudancaAction(video.id, texto);
+      if (!resposta) return null;
+      if (!resposta.ok) return resposta.erro;
+      setVideo(resposta.dado);
+      setViuAPrevia(false);
+      comecouNaEspera.current = true;
+      pedir.fechar();
+      return null;
+    } catch (falha) {
+      return fraseDaFalha(falha);
+    }
   }
 
   async function publicar(pedido: PedidoDePostar): Promise<string | null> {
-    const resposta = await postarAction(video.id, pedido);
-    if (!resposta.ok) return resposta.erro;
-    setVideo(resposta.dado);
-    postar.fechar();
-    avisarPessoa(textosEdicaoAba.entrega.postado.titulo);
-    return null;
+    try {
+      const resposta = await postarAction(video.id, pedido);
+      if (!resposta) return null;
+      if (!resposta.ok) return resposta.erro;
+      setVideo(resposta.dado);
+      postar.fechar();
+      avisarPessoa(textosEdicaoAba.entrega.postado.titulo);
+      return null;
+    } catch (falha) {
+      return fraseDaFalha(falha);
+    }
   }
 
   const e = textosEdicaoAba.entrega;

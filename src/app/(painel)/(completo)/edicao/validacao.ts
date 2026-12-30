@@ -23,6 +23,8 @@ const arquivo = z.object({
   nome: z.string().max(300),
   duracaoS: z.number().nonnegative().nullable(),
   bytes: z.number().int().nonnegative(),
+  // O que o navegador diz do arquivo (`File.type`). Quando vem, só MP4 ou MOV passam no pedido (vazio ou ausente, vale a extensão); o conteúdo de verdade são os bytes do envio que decidem.
+  tipo: z.string().max(100).optional(),
 });
 
 const origemDaReferencia = z.discriminatedUnion("tipo", [
