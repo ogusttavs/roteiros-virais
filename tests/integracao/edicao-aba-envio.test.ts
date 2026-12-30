@@ -62,7 +62,7 @@ import { usoDoMes } from "@/servicos/edicao";
 import type { PedidoDeNovoVideo } from "@/servicos/edicao-aba/contrato";
 import { criarServicoDoServidor, type DepsDoServicoDaAba } from "@/servicos/edicao-aba/servidor";
 import { fraseDaEdicao } from "@/textos/edicao";
-import { frasesDoEnvioAindaNaoLigado } from "@/textos/edicao-aba";
+import { fraseDeRoteiroQueNaoSeEdita, frasesDoEnvioAindaNaoLigado } from "@/textos/edicao-aba";
 import { VERSAO_TERMOS_EM } from "@/textos/termos";
 
 import { resetarSchema } from "../../scripts/resetar-schema";
@@ -283,6 +283,21 @@ describe("criar pela aba: o que se manda", () => {
     expect(respostas[1]).toEqual(respostas[0]);
     expect(respostas[2]).toEqual(respostas[0]);
     expect(await db().select().from(edicoes)).toEqual([]);
+  });
+
+  it("o roteiro de vídeo longo e o sem fala não são oferecidos nem abrem edição", async () => {
+    const curto = await criarRoteiro(marcaA, "curto e falado");
+    const longo = await criarRoteiro(marcaA, "longo");
+    const semFala = await criarRoteiro(marcaA, "sem fala");
+    await db().update(roteiros).set({ duracaoDoVideo: "longo" }).where(eq(roteiros.id, longo));
+    await db().update(roteiros).set({ estilo: "sem_fala" }).where(eq(roteiros.id, semFala));
+
+    expect((await servico().contexto(marcaA)).roteiros).toEqual([{ id: curto, titulo: "curto e falado" }]);
+    for (const roteiro of [longo, semFala]) {
+      expect(await servico().criar(marcaA, pedido(roteiro))).toMatchObject({ ok: false, codigo: "sem-roteiro", frase: fraseDeRoteiroQueNaoSeEdita });
+    }
+    expect(await db().select().from(edicoes)).toEqual([]);
+    expect((await usoDoMes(marcaA)).usadas).toBe(0);
   });
 
   it("sem os termos em vigor aceitos não cria nada", async () => {

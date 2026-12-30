@@ -194,6 +194,7 @@ export type PedidoDePostar = { onde: "reels" | "story"; legenda: string };
 
 /* ------------------------------------------------------------------------------------------------ o contexto da marca */
 
+/** Só entram os de hoje que dão para editar: vídeo curto e com fala. */
 export type RoteiroDoDia = { id: number; titulo: string };
 export type ReferenciaDoSetor = { id: string; titulo: string; duracaoS: number; noArDesde: string };
 

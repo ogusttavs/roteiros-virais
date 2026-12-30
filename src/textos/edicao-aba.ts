@@ -541,3 +541,6 @@ export const textosEdicaoAba = {
     faixa: (de: string, ate: string) => `${de} a ${ate}`,
   },
 } as const;
+
+/** O roteiro de hoje que a aba não oferece (vídeo longo ou sem fala) e que chegou mesmo assim no envio. */
+export const fraseDeRoteiroQueNaoSeEdita = "Esse roteiro não dá para editar: a edição precisa de um roteiro de vídeo curto, com fala. Escolha outro.";

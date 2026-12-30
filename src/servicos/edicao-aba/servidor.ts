@@ -24,6 +24,7 @@ import { contaLigadaDaMarca } from "@/servicos/conta-conectada";
 import { recusaPorDiscoCritico } from "@/servicos/disco";
 import { iniciarEdicao, usoDoMes } from "@/servicos/edicao";
 import { idDaEdicaoPeloIdPublico } from "@/servicos/edicao-id-publico";
+import { roteiroQueSeEdita } from "@/servicos/edicao-tela";
 import {
   aprovarEdicao,
   arquivoDaEdicaoParaVer,
@@ -40,7 +41,7 @@ import { referenciasDoNicho } from "@/servicos/pesquisa";
 import { legendaDoRoteiro } from "@/servicos/publicar-instagram";
 import { corpoDoRoteiro, roteirosDeHoje, type RoteiroLinha } from "@/servicos/roteiro";
 import { fraseDaEdicao, textosEdicao, type CodigoDaEdicao } from "@/textos/edicao";
-import { fraseDeRecusa, frasesDoEnvioAindaNaoLigado } from "@/textos/edicao-aba";
+import { fraseDeRecusa, fraseDeRoteiroQueNaoSeEdita, frasesDoEnvioAindaNaoLigado } from "@/textos/edicao-aba";
 import { VERSAO_TERMOS_EM } from "@/textos/termos";
 
 import {
@@ -327,7 +328,7 @@ export function criarServicoDoServidor(deps: DepsDoServicoDaAba = {}): ServicoDa
     async contexto(marcaId) {
       const [deHoje, uso, referenciasDoSetor] = await Promise.all([roteirosDeHoje(marcaId), usoDoMes(marcaId, agora()), referenciasDoSetorDa(marcaId)]);
       return {
-        roteiros: deHoje.map((r) => ({ id: r.id, titulo: tituloDoRoteiro(r) })),
+        roteiros: deHoje.filter(roteiroQueSeEdita).map((r) => ({ id: r.id, titulo: tituloDoRoteiro(r) })),
         referenciasDoSetor,
         uso,
         podeEnviar: uso.usadas >= uso.limite ? indisponivel("limite-do-mes") : DISPONIVEL,
@@ -354,6 +355,7 @@ export function criarServicoDoServidor(deps: DepsDoServicoDaAba = {}): ServicoDa
       if (!preferencias?.aceitouTermosEm || preferencias.aceitouTermosEm < VERSAO_TERMOS_EM) return recusar("termos-pendentes");
       const roteiro = (await roteirosDeHoje(marcaId)).find((r) => r.id === pedido.roteiroId);
       if (!roteiro) return recusar("sem-roteiro");
+      if (!roteiroQueSeEdita(roteiro)) return recusar("sem-roteiro", fraseDeRoteiroQueNaoSeEdita);
       const discoCheio = await recusaPorDiscoCritico(deps.disco);
       if (discoCheio) return recusar(discoCheio.codigo);
 
