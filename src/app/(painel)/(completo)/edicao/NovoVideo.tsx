@@ -251,10 +251,14 @@ export function NovoVideo({ aberto, aoFechar, fecharENavegar, aoMudarOcupado, co
   }
 
   async function tratarRecusa(videoId: string, arquivo: File | undefined, recusa: Extract<ResultadoDoEnvio, { motivo: "recusado" }>) {
-    // Um envio anterior já chegou: o vídeo saiu da fase de envio, então é só abrir.
+    // Este vídeo já não espera arquivo (o servidor também responde assim quando o navegador repete um envio que ele fechou por ter sido cancelado): quem diz o que houve é o próprio vídeo.
     if (recusa.codigo === "em-andamento") {
       const lido = await lerVideoAction(videoId);
+      // Um envio anterior já chegou: é só abrir.
       if (lido?.ok && lido.dado.video.estado !== "falhou") return abrirVideo(videoId);
+      // Não deu, ou foi cancelado (some da aba): a razão dele, nunca "espere ele ficar pronto".
+      if (lido?.ok) return setErro({ frase: fraseDaEdicao(lido.dado.video.falha ?? "envio-interrompido") });
+      if (lido?.codigo === "video-nao-achado") return setErro({ frase: fraseDaEdicao("envio-cancelado") });
     }
     // O que o servidor não encerrou fica para resolver na próxima tentativa (400 e 422 ele já encerrou; um 409 é outro envio do mesmo vídeo, que não se desfaz).
     if (![400, 409, 422].includes(recusa.status)) pendente.current = { videoId, arquivo };

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { textosCadastro } from "@/textos/cadastro";
 import { fraseDaEdicao } from "@/textos/edicao";
-import { fraseDeRecusa, textosEdicaoAba } from "@/textos/edicao-aba";
+import { fraseDeRecusa, fraseDeRoteiroQueNaoSeEdita, textosEdicaoAba } from "@/textos/edicao-aba";
 
 import { avisoDaRecusaDoEnvio, avisoDaRecusaDoPedido } from "./recusa-do-envio";
 
@@ -60,6 +60,10 @@ describe("a recusa do pedido (criar)", () => {
 
   it("sem roteiro que sirva, mostra onde fazer um", () => {
     expect(avisoDaRecusaDoPedido({ erro: "Precisa do roteiro.", codigo: "sem-roteiro" })).toEqual({ frase: "Precisa do roteiro.", link: { href: "/criar", rotulo: textosEdicaoAba.novo.roteiro.fazer } });
+  });
+
+  it("roteiro longo ou sem fala: a frase que o servidor mandou, e onde fazer um", () => {
+    expect(avisoDaRecusaDoPedido({ erro: fraseDeRoteiroQueNaoSeEdita, codigo: "sem-roteiro" })).toEqual({ frase: fraseDeRoteiroQueNaoSeEdita, link: { href: "/criar", rotulo: textosEdicaoAba.novo.roteiro.fazer } });
   });
 
   it("uma recusa sem código (o \"ver como\") mostra a frase que veio", () => {

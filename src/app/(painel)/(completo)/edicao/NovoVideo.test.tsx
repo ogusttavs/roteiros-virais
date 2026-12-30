@@ -303,7 +303,7 @@ function envioPendurado(enviar = mocks.enviarDeExemplo) {
 
 const semRede = () => new TypeError("Failed to fetch");
 const criado = (videoId = "ex-1-9") => ({ ok: true as const, dado: { videoId } });
-const videoNo = (estado: string) => ({ ok: true as const, dado: { video: { estado }, agora: new Date(AGORA).toISOString() } });
+const videoNo = (estado: string, falha: string | null = null) => ({ ok: true as const, dado: { video: { estado, falha }, agora: new Date(AGORA).toISOString() } });
 
 async function prontoParaEnviar(contexto?: ContextoDoNovoVideo, deExemplo = true, nome = "consultorio.mp4") {
   const aberta = await abrir(contexto, deExemplo);
@@ -594,6 +594,42 @@ describe("as recusas do envio do arquivo", () => {
   it("com outro envio do mesmo vídeo andando, nunca desfaz (mataria o envio que anda)", async () => {
     await recusado({ status: 409, codigo: "envio-em-curso", erro: fraseDaEdicao("envio-em-curso") });
     expect(screen.getByRole("alert").textContent).toBe(fraseDaEdicao("envio-em-curso"));
+    expect(mocks.cancelarAction).not.toHaveBeenCalled();
+  });
+
+  it("cancelado em outra tela durante o envio: diz que foi cancelado, e o vídeo continua escolhido", async () => {
+    await recusado({ status: 409, codigo: "envio-cancelado", erro: fraseDaEdicao("envio-cancelado") });
+    expect(screen.getByRole("alert").textContent).toBe(fraseDaEdicao("envio-cancelado"));
+    expect(screen.getByText(t.videos.nomeDoVideo(1))).toBeTruthy();
+    expect(botaoEnviar().disabled).toBe(false);
+    expect(mocks.cancelarAction).not.toHaveBeenCalled();
+  });
+
+  // O servidor fecha a conexão do envio cancelado, o navegador manda de novo, e o segundo pedido ouve que este vídeo já não espera arquivo.
+  it("o envio repetido de um vídeo que saiu da aba diz que foi cancelado, nunca para esperar ele ficar pronto", async () => {
+    mocks.lerVideoAction.mockResolvedValue({ ok: false, erro: fraseDeRecusa("video-nao-achado"), codigo: "video-nao-achado" });
+    await recusado({ status: 409, codigo: "em-andamento", erro: fraseDaEdicao("em-andamento") });
+    expect(screen.getByRole("alert").textContent).toBe(fraseDaEdicao("envio-cancelado"));
+    expect(mocks.cancelarAction).not.toHaveBeenCalled();
+  });
+
+  it("o envio repetido de um vídeo que já não deu diz a razão dele", async () => {
+    mocks.lerVideoAction.mockResolvedValue(videoNo("falhou", "nao-abriu"));
+    await recusado({ status: 409, codigo: "em-andamento", erro: fraseDaEdicao("em-andamento") });
+    expect(screen.getByRole("alert").textContent).toBe(fraseDaEdicao("nao-abriu"));
+  });
+
+  it("com dois envios da conta abertos (429): a frase dele, nada é desfeito e tentar de novo manda para o mesmo vídeo", async () => {
+    mocks.lerVideoAction.mockResolvedValue(videoNo("enviando"));
+    await recusado({ status: 429, codigo: "envios-demais", erro: fraseDaEdicao("envios-demais") });
+    expect(screen.getByRole("alert").textContent).toBe(fraseDaEdicao("envios-demais"));
+    expect(mocks.cancelarAction).not.toHaveBeenCalled();
+
+    mocks.enviarDeExemplo.mockResolvedValue({ ok: true });
+    await tocar(botaoEnviar());
+
+    expect(mocks.enviarDeExemplo).toHaveBeenCalledTimes(2);
+    expect(mocks.enviarDeExemplo.mock.calls[1]?.[0]).toMatchObject({ videoId: "ex-1-9" });
     expect(mocks.cancelarAction).not.toHaveBeenCalled();
   });
 });

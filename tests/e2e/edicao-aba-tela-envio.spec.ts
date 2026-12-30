@@ -8,10 +8,11 @@
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { request as pedidoHttp } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { hashPassword } from "better-auth/crypto";
 import { eq } from "drizzle-orm";
 
@@ -95,6 +96,25 @@ async function prepararDia(conta: Conta): Promise<void> {
 
 function edicoesDaMarca(conta: Conta) {
   return db().select({ id: edicoes.id, idPublico: edicoes.idPublico, estado: edicoes.estado, motivo: edicoes.motivo }).from(edicoes).where(eq(edicoes.clienteId, conta.clienteId));
+}
+
+/** Um envio aberto e à espera do arquivo, de um roteiro antigo (não aparece no "Novo vídeo" de hoje). */
+async function abrirNoBanco(conta: Conta): Promise<{ id: number; idPublico: string }> {
+  const [roteiro] = await db().insert(roteiros).values({ clienteId: conta.clienteId, data: "2026-10-29", tema: "panelas", origem: "livre", objetivo: "alcance", formato: "reels", estilo: "falado", conteudo: CONTEUDO }).returning({ id: roteiros.id });
+  const [e] = await db().insert(edicoes).values({ clienteId: conta.clienteId, roteiroId: roteiro.id, tamanhoBytes: 4096, tipoDoArquivo: "video/mp4", criadaPor: conta.id }).returning({ id: edicoes.id, idPublico: edicoes.idPublico });
+  return e;
+}
+
+/** Deixa esses envios chegando sem terminar (manda o começo e para), como a internet de quem está mandando outro vídeo. Devolve como soltar. */
+async function segurarEnvios(context: BrowserContext, baseURL: string, abertas: { idPublico: string }[]): Promise<() => void> {
+  const cookie = (await context.cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
+  const presos = abertas.map(({ idPublico }) => {
+    const pedido = pedidoHttp(`${baseURL}/api/edicao-aba/${idPublico}/video`, { method: "PUT", headers: { cookie, origin: baseURL, "content-type": "video/mp4", "content-length": "4096" } });
+    pedido.on("error", () => undefined);
+    pedido.write(Buffer.alloc(100));
+    return pedido;
+  });
+  return () => presos.forEach((pedido) => pedido.destroy());
 }
 
 async function entrar(page: Page, conta: Conta): Promise<void> {
@@ -284,6 +304,54 @@ test.describe("o envio pela tela, com o servidor de verdade", () => {
   test.describe("no computador", () => {
     test.use({ viewport: COMPUTADOR });
     test.setTimeout(120_000);
+
+    test("cancelado em outra tela no meio do envio: a tela que envia diz que foi cancelado, e dá para mandar de novo", async ({ page, context }) => {
+      const conta = await criarConta("outra-tela");
+      await prepararDia(conta);
+      await entrar(page, conta);
+      await abrirNovoVideo(page);
+      const enviar = await escolher(page, grande);
+      const soltar = await estrangularSubida(page);
+      const folha = page.getByRole("dialog");
+      await enviar.click();
+      await expect.poll(async () => Number(await folha.getByRole("progressbar").getAttribute("aria-valuenow"))).toBeGreaterThan(0);
+
+      const [aberta] = await edicoesDaMarca(conta);
+      const outra = await context.newPage();
+      await outra.goto(`/edicao/${aberta.idPublico}`);
+      await outra.getByRole("button", { name: textosEdicaoAba.espera.cancelarEnvio }).click();
+      await expect.poll(async () => (await edicoesDaMarca(conta)).map((e) => e.estado)).toEqual(["falhou"]);
+
+      await expect(folha.getByRole("alert")).toContainText(fraseDaEdicao("envio-cancelado"), { timeout: 45_000 });
+      await expect(videoEscolhido(folha)).toBeVisible();
+
+      await soltar();
+      await folha.getByRole("button", { name: textosEdicaoAba.novo.enviar }).click();
+      await chegouInteiro(page, conta, grande);
+    });
+
+    test("com dois envios da conta já chegando, o terceiro diz o porquê, nada é desfeito e depois passa para o mesmo vídeo", async ({ page, context, baseURL }) => {
+      const conta = await criarConta("dois-abertos");
+      await prepararDia(conta);
+      const presas = [await abrirNoBanco(conta), await abrirNoBanco(conta)];
+      await entrar(page, conta);
+      await abrirNovoVideo(page);
+      const enviar = await escolher(page, grande);
+      const soltar = await segurarEnvios(context, baseURL!, presas);
+      const folha = page.getByRole("dialog");
+      await expect.poll(async () => (await edicoesDaMarca(conta)).map((e) => e.estado).sort()).toEqual(["enviando", "enviando"]);
+
+      await enviar.click();
+
+      await expect(folha.getByRole("alert")).toContainText(fraseDaEdicao("envios-demais"), { timeout: 30_000 });
+      const nova = (await edicoesDaMarca(conta)).find((e) => !presas.some((p) => p.id === e.id));
+      expect(nova?.estado).toBe("subindo");
+
+      soltar();
+      await expect.poll(async () => (await edicoesDaMarca(conta)).filter((e) => presas.some((p) => p.id === e.id)).map((e) => e.estado)).toEqual(["falhou", "falhou"]);
+      await enviar.click();
+      expect(await chegouInteiro(page, conta, grande)).toBe(nova?.id);
+    });
 
     test("com o envio andando, sair avisa; cancelar para na hora e desfaz; depois dá para mandar de novo", async ({ page }) => {
       const conta = await criarConta("cancelar");
