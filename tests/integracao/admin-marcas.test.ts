@@ -18,6 +18,7 @@ import {
   renomearCliente,
   renomearPessoa,
 } from "@/servicos/clientes";
+import { textosAdmin } from "@/textos/admin";
 
 import { resetarSchema } from "../../scripts/resetar-schema";
 
@@ -110,6 +111,16 @@ describe("darAcesso: quem chega primeiro vira dono", () => {
 
     const membros = await membrosDaMarca(marca.id);
     expect(membros).toHaveLength(1);
+  });
+
+  it("recusa o e-mail com que ninguem conseguiria entrar, e nao cria pessoa nem acesso", async () => {
+    const marca = await criarMarca({ nome: "[teste] Marca do e-mail torto", nichoId });
+    const email = "maria@clínica-admin-marcas.teste";
+
+    await expect(darAcesso(marca.id, "Maria", email)).rejects.toThrow(textosAdmin.acessos.erroEmailInvalido);
+
+    expect(await db().select().from(user).where(eq(user.email, email))).toHaveLength(0);
+    expect(await membrosDaMarca(marca.id)).toHaveLength(0);
   });
 });
 
