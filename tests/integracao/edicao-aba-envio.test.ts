@@ -67,9 +67,10 @@ import { db, getPool } from "@/db";
 import { clientes, edicoes, membrosMarca, nichos, preferenciasUsuario, roteiros, user, type EstadoDaEdicao } from "@/db/schema";
 import { nomeRelativoDoBruto } from "@/edicao/arquivos";
 import { abrirRecebimento, recebimentosDaMarca } from "@/edicao/recebimentos";
+import { sondarVideo } from "@/edicao/sondagem";
 import { FILAS } from "@/jobs/fila";
 import { hojeISO } from "@/lib/config";
-import { usoDoMes } from "@/servicos/edicao";
+import { receberVideoDaEdicao, usoDoMes } from "@/servicos/edicao";
 import type { PedidoDeNovoVideo } from "@/servicos/edicao-aba/contrato";
 import { criarServicoDoServidor, type DepsDoServicoDaAba } from "@/servicos/edicao-aba/servidor";
 import { fraseDaEdicao } from "@/textos/edicao";
@@ -796,5 +797,80 @@ describe("pedir mudança na prévia", () => {
     expect((await servico().obter(marcaA, e.idPublico))?.acoes.pedirMudanca).toEqual({ disponivel: false, motivo: "arquivo-saiu" });
     expect(await servico().pedirMudanca(marcaA, e.idPublico, "x")).toMatchObject({ ok: false, codigo: "arquivo-saiu" });
     expect(enfileirarDecisao).not.toHaveBeenCalled();
+  });
+});
+
+describe("quem cancelou recebe sempre 409 envio-cancelado", () => {
+  const CANCELADO = fraseDaEdicao("envio-cancelado");
+  const RESPOSTA = { ok: false, codigo: "envio-cancelado", status: 409 };
+
+  /** Um envio pelo serviço, parado logo depois de o arquivo estar inteiro no disco e antes (ou depois) de o vídeo ser conferido. */
+  async function paradoNaConferencia(idPublico: string, momento: "antes" | "depois") {
+    const { id: numero } = await linha(idPublico);
+    let soltar!: () => void;
+    const portao = new Promise<void>((resolver) => (soltar = resolver));
+    let chegou!: () => void;
+    const naConferencia = new Promise<void>((resolver) => (chegou = resolver));
+    const envio = receberVideoDaEdicao(
+      { clienteId: marcaA, edicaoId: numero, corpo: new Blob([new Uint8Array(videoBom)]).stream(), tamanhoDoPedido: videoBom.length },
+      {
+        sondar: async (caminho) => {
+          if (momento === "antes") {
+            chegou();
+            await portao;
+            return sondarVideo(caminho);
+          }
+          const sondagem = await sondarVideo(caminho);
+          chegou();
+          await portao;
+          return sondagem;
+        },
+      },
+    );
+    await naConferencia;
+    return { envio, soltar, numero };
+  }
+
+  it.each(["antes", "depois"] as const)("cancelar com o arquivo já inteiro no disco, %s de o vídeo ser conferido", async (momento) => {
+    const id = await abrir(marcaA, await criarRoteiro(marcaA));
+    const { envio, soltar } = await paradoNaConferencia(id, momento);
+
+    expect(await servico().cancelar(marcaA, id)).toEqual({ ok: true, dado: null });
+    soltar();
+
+    expect(await envio).toMatchObject(RESPOSTA);
+    expect(await linha(id)).toMatchObject({ estado: "falhou", motivo: CANCELADO, caminhoBruto: null });
+    expect(await arquivosNoBruto()).toEqual([]);
+  });
+
+  it("vale a linha mesmo sem o aviso: o cancelar grava a edição antes de avisar quem está recebendo", async () => {
+    const id = await abrir(marcaA, await criarRoteiro(marcaA));
+    const { envio, soltar, numero } = await paradoNaConferencia(id, "antes");
+
+    await db().update(edicoes).set({ estado: "falhou", motivo: CANCELADO }).where(eq(edicoes.id, numero));
+    soltar();
+
+    expect(await envio).toMatchObject(RESPOSTA);
+  });
+
+  it("o PUT que chega depois de cancelado ouve que foi cancelado", async () => {
+    const id = await abrir(marcaA, await criarRoteiro(marcaA));
+    await servico().cancelar(marcaA, id);
+
+    const resposta = await mandar(id, videoBom, videoBom.length);
+
+    expect([resposta.status, await resposta.json()]).toEqual([409, { erro: CANCELADO, codigo: "envio-cancelado" }]);
+  });
+
+  it("PUT e cancelar disparados juntos, 12 vezes: quando o cancelar vale, o PUT responde 409 envio-cancelado", async () => {
+    for (let volta = 0; volta < 12; volta++) {
+      const id = await abrir(marcaA, await criarRoteiro(marcaA, `volta ${volta}`));
+      const [envio, cancelar] = await Promise.all([mandar(id, videoBom, videoBom.length), new Promise((resolver) => setTimeout(resolver, (volta % 4) * 4)).then(() => servico().cancelar(marcaA, id))]);
+
+      if (cancelar.ok) expect([envio.status, ((await envio.json()) as { codigo?: string }).codigo], `volta ${volta}`).toEqual([409, "envio-cancelado"]);
+      else expect(envio.status, `volta ${volta}`).toBe(200);
+      // Sai do caminho para a volta seguinte não bater no teto do mês.
+      await db().delete(edicoes);
+    }
   });
 });

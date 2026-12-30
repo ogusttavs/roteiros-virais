@@ -236,6 +236,15 @@ async function falhar(edicaoId: number, clienteId: number, codigo: CodigoDaEdica
     .where(and(eq(edicoes.id, edicaoId), eq(edicoes.clienteId, clienteId), inArray(edicoes.estado, estados)));
 }
 
+/** A pessoa cancelou esta edição? A marca é a frase do motivo (`textos/edicao.ts`, congelada por teste). */
+async function foiCancelada(clienteId: number, edicaoId: number): Promise<boolean> {
+  const [linha] = await db()
+    .select({ estado: edicoes.estado, motivo: edicoes.motivo })
+    .from(edicoes)
+    .where(and(eq(edicoes.id, edicaoId), eq(edicoes.clienteId, clienteId)));
+  return linha?.estado === "falhou" && linha.motivo === fraseDaEdicao("envio-cancelado");
+}
+
 /**
  * Para a tela de hoje: o envio recusado ANTES de receber (teto de envios abertos, disco cheio) deixaria a edição `subindo`, sem botão para mandar de novo até o envio ser dado por parado (45 minutos).
  * Ela falha na hora, com a frase da recusa: a vaga do mês volta e o formulário reaparece. A aba não usa: lá a tela repete o envio com o mesmo id. Não mexe se outro envio desta edição já chegou.
@@ -256,7 +265,11 @@ export async function receberVideoDaEdicao(entrada: EntradaDoVideoDaEdicao, deps
   const recebimento = abrirRecebimento(entrada.clienteId, entrada.edicaoId);
   if (!recebimento) return { ...recusa("envios-demais"), status: 429 };
   try {
-    return await receberComVaga(entrada, recebimento.sinal, deps);
+    const resultado = await receberComVaga(entrada, recebimento.sinal, deps);
+    // Quem cancelou recebe sempre a mesma resposta, onde quer que o cancelamento o tenha pego (o arquivo apagado antes da conferência saía como "não abriu"). Vale o sinal e vale a linha: o
+    // cancelar grava a linha antes de avisar quem está recebendo.
+    if (!resultado.ok && (recebimento.sinal.aborted || (await foiCancelada(entrada.clienteId, entrada.edicaoId)))) return { ...recusa("envio-cancelado"), status: 409 };
+    return resultado;
   } finally {
     recebimento.fechar();
   }
@@ -292,9 +305,9 @@ async function receberComVaga(entrada: EntradaDoVideoDaEdicao, sinal: AbortSigna
     relativo = await guardarBruto(edicaoId, entrada.corpo, linha.tamanhoBytes, sinal);
   } catch (erro) {
     logger.warn({ clienteId, edicaoId, motivo: erro instanceof ErroDoArquivoDeEdicao ? erro.message : "erro" }, "edicao: o video nao chegou inteiro");
+    // Quem cancelou já tirou a edição de `enviando`: o `falhar` não passa por cima do cancelado.
     await falhar(edicaoId, clienteId, "envio-interrompido", agora);
-    // Quem cancelou já tirou a edição de `enviando`: o `falhar` acima não passa por cima do cancelado.
-    return sinal.aborted ? semStatus("envio-cancelado", 409) : semStatus("envio-interrompido", 400);
+    return semStatus("envio-interrompido", 400);
   }
 
   // O que o navegador declarou não vale (achado A2 de 26/11/2026): o arquivo tem de começar como MP4 ou MOV, pelos bytes, antes de qualquer ffprobe ou ffmpeg encostar nele.
@@ -338,7 +351,7 @@ async function receberComVaga(entrada: EntradaDoVideoDaEdicao, sinal: AbortSigna
     .returning({ id: edicoes.id });
   if (!seguiu) {
     await apagarArquivoDaEdicao(relativo);
-    return semStatus(sinal.aborted ? "envio-cancelado" : "envio-interrompido", 409);
+    return semStatus("envio-interrompido", 409);
   }
 
   try {
