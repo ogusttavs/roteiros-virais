@@ -1,0 +1,116 @@
+/**
+ * `deploy/prazo-do-envio.cjs` num servidor de mentira, com o prazo comum encurtado: as rotas de envio passam dele, as outras são cortadas nele, e a rota de envio que já respondeu também. O servidor
+ * standalone de verdade é conferido depois do build por `npm run checar-prazo-do-envio`.
+ */
+import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { connect } from "node:net";
+import { resolve } from "node:path";
+
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+const PRELOAD = resolve("deploy/prazo-do-envio.cjs");
+const PRAZO_COMUM_MS = 700;
+
+/** Responde na hora quando o endereço tem "recusa"; senão lê o corpo inteiro e devolve quantos bytes chegaram. */
+const SERVIDOR = `
+const s = require("node:http").createServer((req, res) => {
+  if (req.url.includes("recusa")) { res.writeHead(401); return res.end("nao"); }
+  let n = 0;
+  req.on("data", (d) => (n += d.length));
+  req.on("end", () => res.end("chegaram " + n));
+});
+s.listen(0, "127.0.0.1", () => console.log("porta " + s.address().port + " requestTimeout " + s.requestTimeout));
+`;
+
+function subir(env: Record<string, string>) {
+  const filho = spawn(process.execPath, ["--require", PRELOAD, "-e", SERVIDOR], { env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "inherit"] });
+  let saida = "";
+  const pronto = new Promise<{ porta: number; saida: string }>((resolver) => {
+    filho.stdout.on("data", (d) => {
+      saida += d;
+      const porta = /porta (\d+)/.exec(saida)?.[1];
+      if (porta) resolver({ porta: Number(porta), saida });
+    });
+  });
+  return { filho, pronto };
+}
+
+/** Declara `bytes` e manda um a cada 100 ms. Devolve o que o servidor respondeu e em quanto tempo a resposta terminou ou a conexão caiu. */
+function mandarDevagar(porta: number, caminho: string, bytes: number): Promise<{ resposta: string; ms: number }> {
+  return new Promise((resolver) => {
+    const inicio = Date.now();
+    let resposta = "";
+    let mandados = 0;
+    let relogio: ReturnType<typeof setInterval> | undefined;
+    const socket = connect(porta, "127.0.0.1", () => {
+      socket.write(`PUT ${caminho} HTTP/1.1\r\nHost: localhost\r\nContent-Length: ${bytes}\r\n\r\n`);
+      relogio = setInterval(() => {
+        if (mandados < bytes && socket.writable) {
+          socket.write("x");
+          mandados += 1;
+        }
+      }, 100);
+    });
+    const fim = () => {
+      clearInterval(relogio);
+      socket.destroy();
+      resolver({ resposta, ms: Date.now() - inicio });
+    };
+    socket.on("data", (d) => {
+      resposta += d;
+      // A resposta de quem leu o corpo encerra a conversa; a recusa dada sem ler fica esperando a conexão cair.
+      if (resposta.includes("chegaram")) fim();
+    });
+    socket.on("error", () => undefined);
+    socket.on("close", fim);
+  });
+}
+
+describe("o prazo do envio", () => {
+  let porta: number;
+  let filho: ReturnType<typeof subir>["filho"];
+
+  beforeAll(async () => {
+    const servidor = subir({ PRAZO_DO_PEDIDO_MS: String(PRAZO_COMUM_MS) });
+    filho = servidor.filho;
+    porta = (await servidor.pronto).porta;
+  });
+  afterAll(() => {
+    filho.kill();
+  });
+
+  it.each(["/api/publicar/12/video", "/api/edicao/12/video", "/api/edicao-aba/12/video?x=1"])("%s passa do prazo comum e chega inteiro", async (caminho) => {
+    const r = await mandarDevagar(porta, caminho, 20);
+    expect(r.resposta).toContain("chegaram 20");
+    expect(r.ms).toBeGreaterThan(PRAZO_COMUM_MS * 2);
+  });
+
+  it.each(["/api/saude", "/api/edicao/12/video/extra", "/api/publicar/abc/video", "/outra/api/edicao/12/video"])("%s é cortado no prazo comum, com 408", async (caminho) => {
+    const r = await mandarDevagar(porta, caminho, 100);
+    expect(r.resposta).toContain("408 Request Timeout");
+    expect(r.ms).toBeGreaterThanOrEqual(PRAZO_COMUM_MS - 100);
+    expect(r.ms).toBeLessThan(PRAZO_COMUM_MS * 4);
+  });
+
+  it("a rota de envio que já respondeu sem ler o corpo volta ao prazo comum", async () => {
+    const r = await mandarDevagar(porta, "/api/edicao/12/video?recusa", 100);
+    expect(r.resposta).toContain("401");
+    expect(r.resposta).not.toContain("408");
+    expect(r.ms).toBeLessThan(PRAZO_COMUM_MS * 4);
+  });
+
+  it("sem nada no ambiente: 30 minutos para receber vídeo e 5 nos outros pedidos", async () => {
+    const servidor = subir({ PRAZO_DO_PEDIDO_MS: "", PRAZO_DO_ENVIO_MS: "" });
+    const { saida } = await servidor.pronto;
+    servidor.filho.kill();
+    expect(saida).toContain("prazo do envio: 1800000 ms para receber video, 300000 ms nos outros pedidos");
+    expect(saida).toContain("requestTimeout 1800000");
+  });
+
+  it("a imagem do app sobe com ele", () => {
+    const dockerfile = readFileSync("deploy/Dockerfile", "utf8").replaceAll("\r\n", "\n");
+    expect(dockerfile).toMatch(/^COPY .*deploy\/prazo-do-envio\.cjs \.\/prazo-do-envio\.cjs$/m);
+    expect(dockerfile).toMatch(/^CMD \["node", "--require", "\.\/prazo-do-envio\.cjs", "server\.js"\]$/m);
+  });
+});

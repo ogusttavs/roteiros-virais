@@ -70,6 +70,9 @@ jobs:
       # iniciar o servidor com o que ja foi construido, sem buildar de novo.
       - run: npm run build
 
+      # O servidor standalone subido como no deploy/Dockerfile: o prazo do envio de video tem de valer nele.
+      - run: npm run checar-prazo-do-envio
+
       - run: npx playwright install --with-deps chromium
 
       - run: npm run test:e2e
