@@ -69,6 +69,14 @@ async function criarPessoa(id: string, email: string, nome: string): Promise<voi
   await db().insert(preferenciasUsuario).values({ usuarioId: id, aceitouTermosEm: new Date() });
 }
 
+/** O mesmo MP4 com uma caixa `free` (espaço que todo leitor ignora) no fim: continua válido e fica do tamanho que se quiser. */
+function comCaixaLivre(video: Buffer, bytes: number): Buffer {
+  const caixa = Buffer.alloc(bytes);
+  caixa.writeUInt32BE(bytes, 0);
+  caixa.write("free", 4, "ascii");
+  return Buffer.concat([video, caixa]);
+}
+
 function arquivosDoVolume(): string[] {
   const todos: string[] = [];
   for (const sub of ["bruto", "editado"]) {
@@ -154,6 +162,18 @@ test.describe("Editar o meu vídeo: subir e guardar", () => {
     expect(readFileSync(join(VOLUME, "bruto", `ed-${id}.video`)).byteLength).toBe(bom.byteLength);
   });
 
+  test("um vídeo com mais de 10 MB chega inteiro ao disco (o middleware entregava à rota só o começo)", async ({ page }) => {
+    await entrar(page, DONO_EMAIL);
+    const grande = comCaixaLivre(bom, 11 * 1024 * 1024);
+    const aberta = await page.request.post("/api/edicao", { data: { roteiroId, tamanhoBytes: grande.byteLength, tipoDoArquivo: "video/mp4", nomeDoArquivo: "grande.mp4" } });
+    const { id } = (await aberta.json()) as { id: number };
+
+    const enviada = await page.request.put(`/api/edicao/${id}/video`, { data: grande, headers: { "content-type": "video/mp4" } });
+    expect(await enviada.json()).toEqual({ ok: true });
+    expect(enviada.status()).toBe(200);
+    expect(readFileSync(join(VOLUME, "bruto", `ed-${id}.video`)).equals(grande), "o arquivo guardado não é o que foi enviado").toBe(true);
+  });
+
   test("um vídeo em 4K é recusado com a frase em língua de gente e não fica nada no disco", async ({ page }) => {
     await entrar(page, DONO_EMAIL);
     const aberta = await page.request.post("/api/edicao", { data: { roteiroId, tamanhoBytes: quatroK.byteLength, tipoDoArquivo: "video/mp4", nomeDoArquivo: "4k.mp4" } });
@@ -181,11 +201,11 @@ test.describe("Editar o meu vídeo: subir e guardar", () => {
     expect(arquivosDoVolume()).toEqual([]);
     await contexto.close();
 
-    // Sem cookie de sessão o middleware manda para a entrada (redirecionamento) e a rota, se chegasse a ser chamada, daria 401: nunca 200 nem dado.
+    // Sem cookie de sessão: nas outras rotas o middleware manda para a entrada (redirecionamento) e a rota, se chegasse a ser chamada, daria 401: nunca 200 nem dado. O envio fica fora do middleware: quem responde é a própria rota, com 401.
     const semSessao = await browser.newContext({ baseURL });
     const recusou = (status: number) => status === 401 || (status >= 300 && status < 400);
     expect(recusou((await semSessao.request.get(`/api/edicao/${id}`, { maxRedirects: 0 })).status())).toBe(true);
-    expect(recusou((await semSessao.request.put(`/api/edicao/${id}/video`, { data: bom, maxRedirects: 0 })).status())).toBe(true);
+    expect((await semSessao.request.put(`/api/edicao/${id}/video`, { data: bom, maxRedirects: 0 })).status()).toBe(401);
     expect(recusou((await semSessao.request.post("/api/edicao", { data: { roteiroId, tamanhoBytes: 10, tipoDoArquivo: "video/mp4" }, maxRedirects: 0 })).status())).toBe(true);
     await semSessao.close();
 

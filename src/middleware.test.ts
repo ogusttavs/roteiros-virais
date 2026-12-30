@@ -7,6 +7,7 @@
  * porque o middleware so confere se ela existe, nao se e valida.
  */
 import { getSessionCookie } from "better-auth/cookies";
+import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
 import { describe, expect, it, vi } from "vitest";
 
@@ -208,5 +209,38 @@ describe("middleware", () => {
       expect(passaPeloMiddleware("/api/transcrever")).toBe(true);
       expect(passaPeloMiddleware("/api/meta/conectar")).toBe(true);
     });
+  });
+});
+
+/**
+ * O envio de video: quando o middleware roda, o Next.js clona o corpo do pedido e, passando de 10 MB, a rota recebe so o comeco. Fora do matcher so o caminho EXATO do envio. Aqui vale a mesma
+ * compilacao do matcher que o Next usa (o teste de cima, com `new RegExp`, nao enxerga o que o Next acrescenta ao padrao).
+ */
+describe("matcher: o envio do video fica de fora, e so ele", () => {
+  const passa = (caminho: string) => unstable_doesMiddlewareMatch({ config, url: caminho });
+
+  it("o envio da edicao (PUT /api/edicao/<id>/video) fica de fora", () => {
+    expect(passa("/api/edicao/12/video")).toBe(false);
+  });
+
+  it("os caminhos vizinhos continuam passando pelo middleware", () => {
+    for (const caminho of [
+      "/api/edicao/12/videoX",
+      "/api/edicao/12/video/outra",
+      "/api/edicao/12/video/",
+      "/api/edicao/12/video.json",
+      "/api/edicao//video",
+      "/api/edicao/video",
+      "/api/edicao/1/2/video",
+      "/api/edicao/12/previa",
+      "/api/edicao/12/pronto",
+      "/api/edicao/12/legenda",
+      "/api/edicao/12",
+      "/api/edicao",
+      "/api/edicao-outra/12/video",
+      "/x/api/edicao/12/video",
+    ]) {
+      expect(passa(caminho), caminho).toBe(true);
+    }
   });
 });

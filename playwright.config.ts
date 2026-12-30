@@ -150,6 +150,13 @@ export default defineConfig({
        * caminho inteiro com a chave ligada: `E2E_CADASTRO_ABERTO=1 npx playwright test cadastro-proprio` (sobe um servidor novo com a chave; sem a variável, o mesmo arquivo prova o cadastro fechado).
        */
       CADASTRO_ABERTO: process.env.E2E_CADASTRO_ABERTO === "1" ? "1" : "",
+      /**
+       * PR 8 do plano do editor: a aba Edição fica DESLIGADA na suíte (como em produção hoje). `tests/e2e/edicao-aba.spec.ts` prova a aba inteira com a chave ligada:
+       * `E2E_EDICAO_ABA=1 npx playwright test edicao-aba` (sobe um servidor novo com a chave; sem a variável, o mesmo arquivo prova que nada muda).
+       */
+      EDICAO_ABA_ATIVA: process.env.E2E_EDICAO_ABA === "1" ? "1" : "",
+      // O spec prova a aba com os vídeos de exemplo (vale aqui, no build de produção com MODO_E2E; em produção de verdade a variável nunca vale).
+      EDICAO_ABA_EXEMPLO: process.env.E2E_EDICAO_ABA === "1" ? "1" : "",
       COBRANCA_TESTE_DIAS: "7",
       COBRANCA_TESTE_EXIGE_CARTAO: "0",
       /**

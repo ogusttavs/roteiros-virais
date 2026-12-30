@@ -13,7 +13,14 @@ import { useTecladoAberto } from "./useTeclado";
  *
  * Some inteira com o teclado aberto (V7, item 0c): sem isso, ela ficava por cima do campo em foco perto do fim da tela.
  */
-export function CapsulaAbas() {
+type Props = {
+  /** PR 8 do plano do editor: a chave da aba Edição está ligada. Desligada (o padrão), a barra é a de sempre. */
+  abaEdicao?: boolean;
+  /** Quantos vídeos esperam a pessoa ver a prévia (o ponto da aba Edição). */
+  videosParaVer?: number;
+};
+
+export function CapsulaAbas({ abaEdicao = false, videosParaVer = 0 }: Props) {
   const tecladoAberto = useTecladoAberto();
 
   const classes = [styles.barraInferior, tecladoAberto ? styles.escondidaTeclado : ""].filter(Boolean).join(" ");
@@ -21,7 +28,7 @@ export function CapsulaAbas() {
   return (
     <div className={classes} data-capsula-abas="">
       <div className={styles.capsula}>
-        <CapsulaNav />
+        <CapsulaNav abaEdicao={abaEdicao} videosParaVer={videosParaVer} />
       </div>
     </div>
   );

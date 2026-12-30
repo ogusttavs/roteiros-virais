@@ -1,5 +1,5 @@
 /**
- * A busca da edição pelo id público (R7: o navegador nunca precisa do número sequencial). Nenhuma rota usa ainda; a PR 4 em diante é quem passa a usar.
+ * A busca da edição pelo id público (R7: o navegador nunca precisa do número sequencial). Quem usa: a aba Edição ligada ao banco e as rotas dos arquivos dela (`/api/edicao-aba/[id]/...`).
  *
  * R1: a marca vem da sessão e entra NA MESMA consulta que acha a edição. Id de outra marca, id que não existe e id mal formado dão a mesma resposta (`null`), e o mal formado nem vai ao banco.
  */

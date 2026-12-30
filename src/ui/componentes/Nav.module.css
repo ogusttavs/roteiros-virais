@@ -14,6 +14,16 @@
   height: var(--altura-toque-lg);
 }
 
+/* Com a aba Edição ligada (PR 8 do plano do editor) a cápsula tem cinco lugares: Hoje, Criar, Planejar, Edição e Mais. A 360 px cada um fica com 69 px, e o rótulo mais longo (Planejar) cabe com folga.
+   Só `CapsulaNav.tsx` põe esta classe, e só com a chave ligada: sem ela a cápsula é a de quatro colunas de sempre. */
+.navCinco {
+  grid-template-columns: repeat(5, 1fr);
+}
+
+.navCinco .selecao {
+  width: 20%;
+}
+
 /* A cápsula encolhida (V5, item 5; passo 16): o container (`layout.module.css`, `.barraInferior.encolhida`) encolhe a LARGURA, na mola, e as quatro colunas
    de frações acompanham. Só `CapsulaNav.tsx` usa isto (quatro lugares: Hoje, Criar, Planejar, Mais); `Nav.tsx`, a barra lateral, nunca encolhe. */
 .navEncolhida .item {
@@ -108,6 +118,20 @@
   letter-spacing: 0.01em;
 }
 
+/* O ponto de aviso da aba Edição: há um vídeo esperando a pessoa ver a prévia. Neutro de propósito (a cor de ação do tema, preta no claro e branca no escuro), nunca vermelho: não é alarme. O anel
+   na cor do fundo da barra o separa do ícone. Na cápsula fica no canto de cima do ícone; na barra lateral aberta vai para o fim da linha (abaixo), e recolhida volta para o canto do ícone. */
+.ponto {
+  position: absolute;
+  top: 6px;
+  left: calc(50% + 8px);
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--cor-acao);
+  box-shadow: 0 0 0 2px var(--vidro-solido);
+  pointer-events: none;
+}
+
 /* A cápsula encolhida (V5, item 5): o rótulo some da vista, sem sumir da
    árvore de acessibilidade (`display: none` sumiria dos dois). */
 .escondidoDaVista {
@@ -158,6 +182,14 @@
     font-weight: var(--peso-semibold);
   }
 
+  /* Na barra lateral aberta o ponto fica no fim da linha, sem cobrir o rótulo. */
+  .ponto {
+    position: static;
+    flex: none;
+    margin-left: auto;
+    box-shadow: none;
+  }
+
   /**
    * Passo 13 do Opus (01/10, 23:50): o traço entre o que se faz todo dia
    * (Hoje, Criar, Planejar) e o que é para consultar (Referências,
@@ -202,6 +234,16 @@
     width: 1.5rem;
     margin-inline: auto;
   }
+
+  /* Recolhida só tem o ícone: o ponto vai para o canto de cima dele, como a bolinha de aviso de um aplicativo. */
+  .compactavel .ponto {
+    position: absolute;
+    top: 7px;
+    right: 7px;
+    left: auto;
+    margin: 0;
+    box-shadow: 0 0 0 2px var(--cor-fundo);
+  }
 }
 
 html[data-barra-lateral="recolhida"] .compactavel .item {
@@ -220,6 +262,15 @@ html[data-barra-lateral="recolhida"] .compactavel .divisor {
   margin-inline: auto;
 }
 
+html[data-barra-lateral="recolhida"] .compactavel .ponto {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  left: auto;
+  margin: 0;
+  box-shadow: 0 0 0 2px var(--cor-fundo);
+}
+
 html[data-barra-lateral="aberta"] .compactavel .item {
   width: auto;
   justify-content: flex-start;
@@ -229,4 +280,10 @@ html[data-barra-lateral="aberta"] .compactavel .item {
 
 html[data-barra-lateral="aberta"] .compactavel .rotulo {
   display: inline;
+}
+
+html[data-barra-lateral="aberta"] .compactavel .ponto {
+  position: static;
+  margin: 0 0 0 auto;
+  box-shadow: none;
 }

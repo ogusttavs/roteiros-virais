@@ -1,0 +1,922 @@
+/*
+ * A linha do tempo (desenho aprovado, tela 6): uma camada que cobre a barra de abas no celular, porque a linha precisa de altura. No computador ela é um painel dentro da coluna do conteúdo, ao lado
+ * do menu, com a altura da janela. Dentro dela: o topo (Voltar, o nome e Concluir), a prévia e o controle da linha vertical, o corpo que rola (as três faixas e as ferramentas) e, embaixo, "Peça uma mudança".
+ * O desenho tinha tokens novos e cores soltas; aqui saem dos tokens que já existem, com `color-mix`. As cores da legenda (branco, lima, amarelo) vêm do dado da linha e entram por `style` na tela.
+ */
+.camada {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--cor-fundo);
+  color: var(--cor-texto);
+}
+
+@media (max-width: 767px) {
+  .camada {
+    position: fixed;
+    top: var(--area-topo);
+    right: 0;
+    bottom: 0;
+    left: 0;
+    /* Acima do cabeçalho e da barra de abas, abaixo da faixa do "ver como" (45), das folhas (50) e do aviso (60). */
+    z-index: 44;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    --toast-base: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (min-width: 768px) {
+  .camada {
+    height: calc(100dvh - var(--espaco-10) * 2 - var(--area-topo));
+    min-height: 30rem;
+    border: var(--largura-borda) solid var(--cor-divisor);
+    border-radius: var(--raio-md);
+    overflow: hidden;
+    --toast-base: calc(var(--espaco-10) + 4.5rem);
+  }
+}
+
+/* ------------------------------------------------------------------------------------------------ o topo */
+.topo {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--espaco-2);
+  height: 56px;
+  padding: 0 var(--espaco-3) 0 var(--espaco-2);
+  border-bottom: var(--largura-borda) solid var(--cor-divisor);
+}
+
+.topo h1 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--tamanho-corpo);
+  font-weight: var(--peso-semibold);
+  line-height: 1.2;
+}
+
+.topo h1:focus {
+  outline: none;
+}
+
+.voltar {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--espaco-1);
+  min-height: var(--altura-toque);
+  padding: 0 var(--espaco-3) 0 var(--espaco-2);
+  border: 0;
+  border-radius: var(--raio-pill);
+  background: none;
+  color: var(--cor-texto-suave);
+  font: inherit;
+  font-size: var(--tamanho-secundario);
+  font-weight: var(--peso-medio);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.voltar:hover {
+  background: var(--cor-superficie-hover);
+  color: var(--cor-titulo);
+}
+
+/* ------------------------------------------------------------------------------------------------ a prévia e o controle */
+.fixo {
+  flex: none;
+  width: 100%;
+  max-width: 46rem;
+  margin-inline: auto;
+  padding-top: var(--espaco-2);
+}
+
+.previa {
+  display: grid;
+  place-items: center;
+}
+
+.previaCapa {
+  height: 11rem;
+  width: auto;
+}
+
+.fala {
+  position: absolute;
+  left: 6%;
+  right: 6%;
+  text-align: center;
+  font-weight: 800;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  text-shadow:
+    0 1px 0 color-mix(in srgb, var(--cor-video) 70%, transparent),
+    0 0 10px color-mix(in srgb, var(--cor-video) 55%, transparent);
+}
+
+.tamP {
+  font-size: 0.625rem;
+}
+
+.tamM {
+  font-size: 0.75rem;
+}
+
+.tamG {
+  font-size: 0.9375rem;
+}
+
+.posTopo {
+  top: 14%;
+}
+
+.posMeio {
+  top: 42%;
+}
+
+.posBase {
+  bottom: 22%;
+}
+
+.maiusculas {
+  text-transform: uppercase;
+}
+
+.reprodutor {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: 0;
+  padding: 0 var(--espaco-2);
+}
+
+.tempo {
+  min-width: 2.25rem;
+  color: var(--cor-titulo);
+  font-family: var(--fonte-mono);
+  font-size: var(--tamanho-rodape);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.tempoFim {
+  color: var(--cor-texto-suave);
+}
+
+.botaoIcone {
+  display: grid;
+  place-items: center;
+  width: var(--altura-toque);
+  height: var(--altura-toque);
+  padding: 0;
+  border: 0;
+  border-radius: var(--raio-pill);
+  background: none;
+  color: var(--cor-titulo);
+  cursor: pointer;
+  transition:
+    background var(--duracao-rapida) var(--curva-padrao),
+    transform var(--duracao-soltar) var(--curva-mola);
+}
+
+.botaoIcone:hover {
+  background: var(--cor-superficie-hover);
+}
+
+.botaoIcone:active {
+  transform: scale(var(--escala-toque-pilula));
+  transition-duration: var(--duracao-toque);
+}
+
+.botaoIcone[aria-disabled="true"] {
+  opacity: var(--opacidade-desabilitado);
+  cursor: not-allowed;
+}
+
+.scrub {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: var(--altura-toque);
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.scrub::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--cor-borda-forte);
+}
+
+.scrub::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 22px;
+  height: 22px;
+  margin-top: -9px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--cor-acao);
+  box-shadow: 0 0 0 2px var(--cor-fundo);
+}
+
+.scrub::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--cor-borda-forte);
+}
+
+.scrub::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--cor-acao);
+  box-shadow: 0 0 0 2px var(--cor-fundo);
+}
+
+/* ------------------------------------------------------------------------------------------------ o corpo que rola */
+.corpo {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: 46rem;
+  margin-inline: auto;
+  display: grid;
+  align-content: start;
+  gap: var(--espaco-4);
+  padding: var(--espaco-2) 0 var(--espaco-5);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.corpo::-webkit-scrollbar {
+  display: none;
+}
+
+.comMargem {
+  padding-inline: var(--margem-celular);
+}
+
+/* As três faixas: nomes à esquerda, a linha do tempo que rola de lado à direita. */
+.fiosCaixa {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr);
+}
+
+.fiosNomes {
+  display: grid;
+  gap: var(--espaco-2);
+  align-content: start;
+  padding: 0 0 0 var(--margem-celular);
+}
+
+.fiosNomes > span {
+  display: flex;
+  align-items: center;
+  color: var(--cor-texto-suave);
+  font-size: var(--tamanho-rodape);
+}
+
+.nRegua {
+  height: 18px;
+}
+
+.nVideo {
+  height: 56px;
+}
+
+.nLegenda {
+  height: 44px;
+}
+
+.nSom {
+  height: 36px;
+}
+
+.fios {
+  overflow-x: auto;
+  padding-bottom: var(--espaco-1);
+  scrollbar-width: thin;
+}
+
+.trilha {
+  position: relative;
+  display: grid;
+  gap: var(--espaco-2);
+}
+
+.regua {
+  position: relative;
+  height: 18px;
+}
+
+.marcaTempo {
+  position: absolute;
+  top: 0;
+  color: var(--cor-texto-dica);
+  font-family: var(--fonte-mono);
+  font-size: var(--tamanho-minusculo);
+  line-height: 18px;
+}
+
+.fio {
+  position: relative;
+  border-radius: var(--raio-sm);
+  background: var(--cor-superficie-recuada);
+}
+
+.fioVideo {
+  height: 56px;
+}
+
+.fioLegenda {
+  height: 44px;
+}
+
+.fioSom {
+  height: 36px;
+}
+
+.clipe {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  min-width: 0;
+  padding: 0;
+  border-radius: var(--raio-sm);
+  background: var(--cor-capa);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cor-video-texto) 35%, transparent);
+  overflow: visible;
+}
+
+.clipeSel {
+  z-index: 2;
+  box-shadow:
+    0 0 0 2px var(--cor-foco-forte),
+    0 0 0 4px var(--cor-fundo);
+}
+
+.clipeToque {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  cursor: pointer;
+}
+
+.clipeToque:focus-visible {
+  outline-offset: 2px;
+}
+
+.clipeNome {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  max-width: calc(100% - 8px);
+  overflow: hidden;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--cor-video) 78%, transparent);
+  color: var(--cor-video-texto);
+  font-size: var(--tamanho-rodape);
+  font-weight: var(--peso-semibold);
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.clipeMudo {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--cor-video) 78%, transparent);
+  color: var(--cor-video-texto);
+  pointer-events: none;
+}
+
+.alca {
+  position: absolute;
+  top: 0;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: var(--altura-toque);
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.alcaIni {
+  left: -22px;
+}
+
+.alcaFim {
+  right: -22px;
+}
+
+.alca span {
+  display: block;
+  width: 8px;
+  height: 30px;
+  border-radius: 4px;
+  background: var(--cor-acao);
+  box-shadow: 0 0 0 2px var(--cor-fundo);
+}
+
+.blocoLegenda {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  min-width: 0;
+  padding: 0 var(--espaco-2);
+  border: 0;
+  border-radius: 8px;
+  background: var(--cor-superficie);
+  box-shadow: inset 0 0 0 var(--largura-borda) var(--cor-borda-forte);
+  color: var(--cor-texto);
+  font: inherit;
+  font-size: var(--tamanho-rodape);
+  text-align: left;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.blocoLegenda span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.blocoLegendaSel {
+  box-shadow: inset 0 0 0 2px var(--cor-foco-forte);
+}
+
+.blocoLegenda:focus-visible {
+  outline-offset: 2px;
+}
+
+.onda {
+  position: absolute;
+  top: 0;
+  display: block;
+  height: 100%;
+}
+
+.onda rect {
+  fill: var(--cor-texto-dica);
+}
+
+.ondaVazia {
+  position: absolute;
+  top: 50%;
+  border-top: 2px dashed var(--cor-borda-forte);
+}
+
+/* A linha vertical: a única coisa da tela que leva a luz do Klaki, porque é a única que se move. */
+.agulha {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 4;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--cor-titulo);
+  box-shadow:
+    0 0 0 1px var(--cor-fundo),
+    0 0 12px 2px color-mix(in srgb, var(--luz-a) 55%, transparent);
+  pointer-events: none;
+}
+
+.zoom {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--espaco-1);
+  padding-inline: var(--espaco-2);
+}
+
+/* ------------------------------------------------------------------------------------------------ as ferramentas */
+.painel {
+  display: grid;
+  gap: var(--espaco-3);
+  padding: 0 var(--margem-celular);
+}
+
+.painelTitulo {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--espaco-3);
+}
+
+.painelTitulo h2,
+.secaoTitulo {
+  margin: 0;
+  color: var(--cor-titulo);
+  font-size: var(--tamanho-corpo);
+  font-weight: var(--peso-semibold);
+  line-height: 1.25;
+}
+
+.painelTitulo h2:focus {
+  outline: none;
+}
+
+.passos {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--espaco-2);
+}
+
+.nomeDoTrecho {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  min-width: 0;
+  text-align: center;
+}
+
+.mono {
+  font-family: var(--fonte-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.ajuda {
+  margin: 0;
+  color: var(--cor-texto-suave);
+  font-size: var(--tamanho-rodape);
+}
+
+.grade {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--espaco-2);
+}
+
+.ferr {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 2px;
+  min-height: 3.75rem;
+  padding: var(--espaco-2);
+  border: 0;
+  border-radius: var(--raio-md);
+  background: var(--cor-superficie-recuada);
+  color: var(--cor-titulo);
+  font: inherit;
+  font-size: var(--tamanho-rodape);
+  font-weight: var(--peso-medio);
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+  transition:
+    background var(--duracao-rapida) var(--curva-padrao),
+    transform var(--duracao-soltar) var(--curva-mola);
+}
+
+.ferr:hover {
+  background: var(--cor-superficie-hover);
+}
+
+.ferr:active {
+  transform: scale(var(--escala-toque-pilula));
+  transition-duration: var(--duracao-toque);
+}
+
+.ferr[aria-disabled="true"] {
+  opacity: var(--opacidade-desabilitado);
+  cursor: not-allowed;
+}
+
+.linkBotao {
+  min-height: var(--altura-toque);
+  padding: 0 var(--espaco-3);
+  border: 0;
+  border-radius: var(--raio-pill);
+  background: none;
+  color: var(--cor-titulo);
+  font: inherit;
+  font-size: var(--tamanho-secundario);
+  font-weight: var(--peso-medio);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.passo {
+  display: grid;
+  gap: var(--espaco-2);
+  padding: var(--espaco-3) 0;
+}
+
+.passo + .passo {
+  border-top: var(--largura-borda) solid var(--cor-divisor);
+}
+
+.passoTopo {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--espaco-3);
+}
+
+.passoTopo strong {
+  color: var(--cor-titulo);
+  font-weight: var(--peso-semibold);
+}
+
+.passoBotoes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--espaco-2);
+}
+
+.botaoSecundario {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--espaco-2);
+  min-height: var(--altura-toque);
+  padding: var(--espaco-2) var(--espaco-3);
+  border: var(--largura-borda) solid var(--cor-borda-forte);
+  border-radius: var(--raio-pill);
+  background: none;
+  color: var(--cor-titulo);
+  font: inherit;
+  font-size: var(--tamanho-secundario);
+  font-weight: var(--peso-medio);
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+  transition:
+    background var(--duracao-rapida) var(--curva-padrao),
+    transform var(--duracao-soltar) var(--curva-mola);
+}
+
+.botaoSecundario:hover {
+  background: var(--cor-superficie-hover);
+}
+
+.botaoSecundario:active {
+  transform: scale(var(--escala-toque-pilula));
+  transition-duration: var(--duracao-toque);
+}
+
+.botaoSecundario[aria-disabled="true"] {
+  opacity: var(--opacidade-desabilitado);
+  cursor: not-allowed;
+}
+
+.motivo {
+  display: block;
+  color: var(--cor-texto-suave);
+  font-size: var(--tamanho-rodape);
+  text-align: center;
+}
+
+.campo {
+  display: grid;
+  gap: var(--espaco-2);
+}
+
+.rotuloCampo {
+  color: var(--cor-titulo);
+  font-size: var(--tamanho-secundario);
+  font-weight: var(--peso-medio);
+}
+
+.acoesPar {
+  display: grid;
+  gap: var(--espaco-2);
+}
+
+.tamanhoPasso {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--espaco-2);
+}
+
+.tamanhoPasso output {
+  min-width: 4.5rem;
+  color: var(--cor-titulo);
+  font-weight: var(--peso-semibold);
+  text-align: center;
+}
+
+.grupo {
+  display: grid;
+  gap: var(--espaco-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.grupo > legend {
+  margin-bottom: var(--espaco-2);
+  padding: 0;
+  color: var(--cor-titulo);
+  font-size: var(--tamanho-secundario);
+  font-weight: var(--peso-medio);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espaco-2);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--altura-toque);
+  padding: 0 var(--espaco-4);
+  border: var(--largura-borda) solid var(--cor-borda-forte);
+  border-radius: var(--raio-pill);
+  background: transparent;
+  color: var(--cor-titulo);
+  font: inherit;
+  font-size: var(--tamanho-secundario);
+  font-weight: var(--peso-medio);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--duracao-rapida) var(--curva-padrao),
+    transform var(--duracao-soltar) var(--curva-mola);
+}
+
+.chip:active {
+  transform: scale(var(--escala-toque-pilula));
+  transition-duration: var(--duracao-toque);
+}
+
+.chip[aria-pressed="true"] {
+  border-color: var(--cor-acao);
+  background: var(--cor-acao);
+  color: var(--cor-acao-texto);
+}
+
+.amostra {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--cor-borda-forte);
+}
+
+.chaveLinha {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--espaco-4);
+  min-height: 4.25rem;
+  padding: var(--espaco-3) 0;
+}
+
+.chaveLinha strong {
+  display: block;
+  color: var(--cor-titulo);
+  font-size: var(--tamanho-corpo);
+  font-weight: var(--peso-semibold);
+}
+
+.chaveLinha .ajuda {
+  display: block;
+  margin-top: 2px;
+}
+
+.volumeLinha {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--espaco-3);
+}
+
+.volumeLinha input {
+  width: 100%;
+  min-height: var(--altura-toque);
+  accent-color: var(--cor-acao);
+}
+
+.volumeLinha output {
+  min-width: 3rem;
+  color: var(--cor-titulo);
+  font-size: var(--tamanho-secundario);
+  text-align: right;
+}
+
+.apagado {
+  opacity: var(--opacidade-desabilitado);
+}
+
+/* ------------------------------------------------------------------------------------------------ embaixo e os estados */
+.pe {
+  flex: none;
+  padding: var(--espaco-2) var(--margem-celular);
+  border-top: var(--largura-borda) solid var(--cor-divisor);
+  background: var(--cor-fundo);
+}
+
+.peMiolo {
+  width: 100%;
+  max-width: 46rem;
+  margin-inline: auto;
+}
+
+.pede {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--espaco-3);
+  width: 100%;
+  min-height: 3rem;
+  padding: 0 var(--espaco-4);
+  border: var(--largura-borda) solid var(--cor-borda-forte);
+  border-radius: var(--raio-pill);
+  background: var(--cor-superficie);
+  color: var(--cor-texto-suave);
+  font: inherit;
+  font-size: var(--tamanho-corpo);
+  text-align: left;
+  cursor: pointer;
+}
+
+.pede:hover {
+  background: var(--cor-superficie-hover);
+}
+
+.pede[aria-disabled="true"] {
+  opacity: var(--opacidade-desabilitado);
+  cursor: not-allowed;
+}
+
+.pede svg {
+  color: var(--cor-titulo);
+}
+
+.estadoCentro {
+  display: grid;
+  align-content: start;
+  width: 100%;
+  max-width: 46rem;
+  margin-inline: auto;
+  padding: var(--espaco-6) var(--margem-celular);
+  overflow-y: auto;
+}
+
+.esqueleto {
+  display: grid;
+  gap: var(--espaco-4);
+  padding-inline: var(--margem-celular);
+}
+
+.esqueletoPrevia {
+  justify-self: center;
+}
+
+.soLeitor {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.conteudoDaFolha {
+  display: grid;
+  gap: var(--espaco-4);
+}
+
+.peDaFolha {
+  display: grid;
+  gap: var(--espaco-2);
+}
+
+.aviso {
+  display: grid;
+  gap: var(--espaco-3);
+  padding-inline: var(--margem-celular);
+}

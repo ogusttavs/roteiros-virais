@@ -5,6 +5,8 @@ import { config } from "@/lib/config";
 import { destinoSemMarca } from "@/lib/destino-sem-marca";
 import { lerEstadoVerComo, sessaoDoPainel } from "@/lib/ver-como";
 import { clienteAtivoDoUsuario, marcasDoUsuario } from "@/servicos/clientes";
+import { contarVideosParaVer } from "@/servicos/edicao-aba";
+import { abaEdicaoAtiva } from "@/servicos/edicao-aba/chave";
 import { senhaEhProvisoria } from "@/servicos/senha";
 import { textosNav } from "@/textos/nav";
 import { Nav } from "@/ui/componentes/Nav";
@@ -60,6 +62,11 @@ export default async function LayoutPainel({ children }: { children: ReactNode }
     redirect(destinoSemMarca(sessao.user.role));
   }
 
+  // PR 8 do plano do editor: a aba Edição só existe com a chave EDICAO_ABA_ATIVA ligada. Desligada, o painel não chama nada da aba e as duas barras são as de sempre. Ligada, uma falha ao contar os
+  // vídeos para ver nunca derruba o painel (`contarVideosParaVer` devolve zero e loga).
+  const abaEdicao = abaEdicaoAtiva();
+  const videosParaVer = abaEdicao ? await contarVideosParaVer(marcaAtiva.id) : 0;
+
   return (
     <Conexao usuarioId={sessao.user.id} marcaId={marcaAtiva.id} verComo={sessao.verComo !== null}>
       <FaixaDoModo verComo={sessao.verComo} pessoa={sessao.user.name} conta={marcaAtiva.nome} />
@@ -80,7 +87,7 @@ export default async function LayoutPainel({ children }: { children: ReactNode }
                 {config.appName}
               </span>
             </div>
-            <Nav compactavel />
+            <Nav compactavel abaEdicao={abaEdicao} videosParaVer={videosParaVer} />
             <SeletorMarcaDesktop marcaAtiva={marcaAtiva} marcas={marcas} nomePessoa={sessao.user.name} />
           </aside>
 
@@ -94,7 +101,7 @@ export default async function LayoutPainel({ children }: { children: ReactNode }
             {children}
           </main>
 
-          <CapsulaAbas />
+          <CapsulaAbas abaEdicao={abaEdicao} videosParaVer={videosParaVer} />
         </div>
       </TrocaMarcaProvider>
     </Conexao>

@@ -1,0 +1,440 @@
+/* A tela de um vídeo (desenho aprovado, telas 4 e 5): a Espera (a edição andando) e a Entrega (a prévia, o vídeo pronto, o postado). */
+.leitura {
+  display: grid;
+  align-content: start;
+  gap: var(--espaco-5);
+  width: 100%;
+  max-width: 42rem;
+  min-width: 0;
+  margin-inline: auto;
+}
+
+.voltar {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--espaco-1);
+  min-height: var(--altura-toque);
+  margin-inline-start: calc(var(--espaco-2) * -1);
+  padding: 0 var(--espaco-3) 0 var(--espaco-2);
+  border-radius: var(--raio-pill);
+  color: var(--cor-texto-suave);
+  font-size: var(--tamanho-secundario);
+  font-weight: var(--peso-medio);
+  text-decoration: none;
+}
+
+.voltar:hover {
+  background: var(--cor-superficie-hover);
+  color: var(--cor-titulo);
+}
+
+.secao {
+  display: grid;
+  gap: var(--espaco-3);
+  min-width: 0;
+}
+
+.secao > h2,
+.secaoTitulo {
+  margin: 0;
+  font-size: var(--tamanho-corpo);
+  font-weight: var(--peso-semibold);
+  line-height: 1.25;
+  color: var(--cor-titulo);
+}
+
+.tituloDoVideo {
+  margin: 0;
+  font-size: var(--tamanho-leitura);
+  line-height: 1.2;
+  letter-spacing: var(--espacamento-titulo);
+}
+
+.tituloDoVideo:focus {
+  outline: none;
+}
+
+.ajuda {
+  margin: 0;
+  font-size: var(--tamanho-rodape);
+  color: var(--cor-texto-suave);
+}
+
+.centro {
+  text-align: center;
+}
+
+.numero {
+  font-family: var(--fonte-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.estadoCabeca {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--espaco-2) var(--espaco-3);
+}
+
+.estadoCabeca h2 {
+  margin: 0;
+  font-size: var(--tamanho-corpo);
+  font-weight: var(--peso-semibold);
+}
+
+.etiqueta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px 4px 8px;
+  border-radius: var(--raio-pill);
+  background: var(--cor-superficie-recuada);
+  color: var(--cor-texto);
+  font-size: var(--tamanho-rodape);
+  font-weight: var(--peso-semibold);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.etiquetaDestaque {
+  background: var(--cor-selecao-suave);
+  box-shadow: inset 0 0 0 1px var(--cor-selecao-borda);
+  color: var(--cor-destaque);
+}
+
+/* A lista de etapas da Espera: feito, agora (com o anel) e depois. */
+.etapas {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.etapa {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1.75rem minmax(0, 1fr);
+  gap: var(--espaco-3);
+  padding-bottom: var(--espaco-5);
+}
+
+.etapa:last-child {
+  padding-bottom: 0;
+}
+
+.etapa::before {
+  content: "";
+  position: absolute;
+  left: calc(0.875rem - 1px);
+  top: 2rem;
+  bottom: 0.25rem;
+  width: 2px;
+  background: var(--cor-divisor);
+}
+
+.etapa:last-child::before {
+  display: none;
+}
+
+.etapaFeita::before {
+  background: var(--cor-acao);
+}
+
+.etapaMarca {
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 2px solid var(--cor-texto-dica);
+  border-radius: 50%;
+  background: var(--cor-fundo);
+  color: transparent;
+}
+
+.etapaFeita .etapaMarca {
+  border-color: var(--cor-acao);
+  background: var(--cor-acao);
+  color: var(--cor-acao-texto);
+}
+
+.etapaAgora .etapaMarca {
+  border: 0;
+  background: var(--cor-video);
+}
+
+.etapa strong {
+  display: block;
+  padding-top: 3px;
+  font-size: var(--tamanho-corpo);
+  font-weight: var(--peso-semibold);
+  line-height: 1.25;
+  color: var(--cor-titulo);
+}
+
+.etapaDepois strong {
+  font-weight: var(--peso-medio);
+  color: var(--cor-texto-suave);
+}
+
+.etapaFeita strong {
+  font-weight: var(--peso-medio);
+}
+
+.etapaAjuda {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--tamanho-secundario);
+  color: var(--cor-texto-suave);
+}
+
+.etapaDetalhe {
+  display: grid;
+  gap: var(--espaco-2);
+  margin-top: var(--espaco-3);
+}
+
+.dado {
+  font-size: var(--tamanho-secundario);
+  color: var(--cor-titulo);
+}
+
+.soLeitor {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.painelTira {
+  display: grid;
+  gap: var(--espaco-3);
+  padding: var(--espaco-4);
+  border-radius: var(--raio-md);
+  background: var(--cor-superficie);
+  box-shadow: inset 0 0 0 var(--largura-borda) var(--cor-borda);
+}
+
+.pedidoFeito {
+  display: grid;
+  gap: var(--espaco-1);
+  padding: var(--espaco-4);
+  border-radius: var(--raio-md);
+  background: var(--cor-superficie-recuada);
+}
+
+.pedidoFeito b {
+  font-weight: var(--peso-semibold);
+  color: var(--cor-titulo);
+}
+
+.listaDeLinhas {
+  display: grid;
+}
+
+.listaDeLinhas > * + *:not(p) {
+  border-top: var(--largura-borda) solid var(--cor-divisor);
+}
+
+.chaveLinha {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--espaco-4);
+  min-height: 4.25rem;
+  padding: var(--espaco-3) 0;
+}
+
+.chaveLinha strong {
+  display: block;
+  font-size: var(--tamanho-corpo);
+  font-weight: var(--peso-semibold);
+  color: var(--cor-titulo);
+}
+
+.chaveLinha span span {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--tamanho-rodape);
+  color: var(--cor-texto-suave);
+}
+
+/* A Entrega: o reprodutor, o que vale conferir e os caminhos. */
+.player {
+  position: relative;
+  width: min(60%, 15rem);
+  min-width: 11rem;
+  margin-inline: auto;
+}
+
+.playerCapa {
+  width: 100%;
+}
+
+.playerVideo {
+  display: block;
+  width: 100%;
+  border-radius: var(--raio-md);
+  background: var(--cor-video);
+}
+
+.playerSemArquivo {
+  margin: var(--espaco-2) 0 0;
+  text-align: center;
+  font-size: var(--tamanho-rodape);
+  color: var(--cor-texto-suave);
+}
+
+.caminhos {
+  display: grid;
+  gap: var(--espaco-3);
+}
+
+.valeConferir ul {
+  display: grid;
+  gap: var(--espaco-2);
+  margin: var(--espaco-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.valeConferir li {
+  position: relative;
+  padding-left: var(--espaco-4);
+  color: var(--cor-texto);
+}
+
+.valeConferir li::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 0.6em;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--cor-atencao);
+}
+
+.acoesPar {
+  display: grid;
+  gap: var(--espaco-2);
+}
+
+.linkBotao {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--espaco-2);
+  min-height: var(--altura-toque);
+  padding: 0 var(--espaco-3);
+  border-radius: var(--raio-pill);
+  color: var(--cor-titulo);
+  font-size: var(--tamanho-secundario);
+  font-weight: var(--peso-medio);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.linkBotaoSolto {
+  justify-self: start;
+  margin-inline-start: calc(var(--espaco-3) * -1);
+}
+
+/* Link com cara de botão cheio (o botão principal que leva a outra tela). */
+.botaoLinkPrimario {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--espaco-2);
+  min-height: var(--altura-toque-lg);
+  padding: 0 var(--espaco-6);
+  border-radius: var(--raio-pill);
+  background: var(--cor-acao);
+  color: var(--cor-acao-texto);
+  font-size: var(--tamanho-corpo);
+  font-weight: var(--peso-semibold);
+  line-height: 1.1;
+  text-align: center;
+  text-decoration: none;
+}
+
+.botaoLinkPrimario:hover {
+  background: var(--cor-acao-hover);
+}
+
+.ideias {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espaco-2);
+}
+
+.ideia {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--altura-toque);
+  padding: 0 var(--espaco-4);
+  border: var(--largura-borda) solid var(--cor-borda-forte);
+  border-radius: var(--raio-pill);
+  background: none;
+  color: var(--cor-titulo);
+  font: inherit;
+  font-size: var(--tamanho-secundario);
+  font-weight: var(--peso-medio);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--duracao-rapida) var(--curva-padrao),
+    transform var(--duracao-soltar) var(--curva-mola);
+}
+
+.ideia:hover {
+  background: var(--cor-superficie-hover);
+}
+
+.ideia:active {
+  transform: scale(var(--escala-toque-pilula));
+  transition-duration: var(--duracao-toque);
+}
+
+.cabecaPostar {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--espaco-3);
+  padding: var(--espaco-3) var(--espaco-4);
+  border-radius: var(--raio-md);
+  background: var(--cor-superficie-recuada);
+}
+
+.cabecaPostar strong {
+  display: block;
+  font-weight: var(--peso-semibold);
+  color: var(--cor-titulo);
+}
+
+.avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  background: var(--cor-acao);
+  color: var(--cor-acao-texto);
+  font-family: var(--fonte-mono);
+  font-size: var(--tamanho-secundario);
+  text-transform: uppercase;
+}
+
+.conteudoDaFolha {
+  display: grid;
+  gap: var(--espaco-5);
+  min-width: 0;
+}
+
+.peDaFolha {
+  display: grid;
+  gap: var(--espaco-2);
+}
