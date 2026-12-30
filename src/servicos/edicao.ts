@@ -21,7 +21,7 @@ import { db } from "@/db";
 import { edicoes, type Edicao, type EstadoDaEdicao } from "@/db/schema";
 import { apagarArquivoDaEdicao, ErroDoArquivoDeEdicao, caminhoNoVolume, guardarBruto, primeirosBytesDoArquivoDaEdicao } from "@/edicao/arquivos";
 import { comecaComoMp4OuMov } from "@/edicao/entrada-segura";
-import { abrirRecebimento } from "@/edicao/recebimentos";
+import { abrirRecebimento, temRecebimentoDaEdicao } from "@/edicao/recebimentos";
 import { ErroDeSondagem, recusaDaSondagem, sondarVideo, type Sondagem } from "@/edicao/sondagem";
 import { boss, FILAS, garantirBossPronto } from "@/jobs/fila";
 import { config } from "@/lib/config";
@@ -234,6 +234,15 @@ async function falhar(edicaoId: number, clienteId: number, codigo: CodigoDaEdica
     .update(edicoes)
     .set({ estado: "falhou", motivo: fraseDaEdicao(codigo), caminhoBruto: null, atualizadaEm: agora })
     .where(and(eq(edicoes.id, edicaoId), eq(edicoes.clienteId, clienteId), inArray(edicoes.estado, estados)));
+}
+
+/**
+ * Para a tela de hoje: o envio recusado ANTES de receber (teto de envios abertos, disco cheio) deixaria a edição `subindo`, sem botão para mandar de novo até o envio ser dado por parado (45 minutos).
+ * Ela falha na hora, com a frase da recusa: a vaga do mês volta e o formulário reaparece. A aba não usa: lá a tela repete o envio com o mesmo id. Não mexe se outro envio desta edição já chegou.
+ */
+export async function desistirDoEnvioRecusado(clienteId: number, edicaoId: number, codigo: "envios-demais" | "disco-cheio", agora: Date = new Date()): Promise<void> {
+  if (temRecebimentoDaEdicao(clienteId, edicaoId)) return;
+  await falhar(edicaoId, clienteId, codigo, agora, ["subindo"]);
 }
 
 /**

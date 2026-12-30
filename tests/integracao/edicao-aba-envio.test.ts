@@ -16,6 +16,7 @@ const estado = vi.hoisted(() => ({
   sessao: null as null | { user: { id: string; email: string; role: string; name: string }; session: { userId: string }; verComo: null | object },
   verComo: false,
   barrada: false,
+  discoCheio: false,
   enfileirados: [] as { fila: string; dados: unknown }[],
 }));
 
@@ -33,6 +34,16 @@ vi.mock("node:fs", async (importOriginal) => {
 });
 vi.mock("next/headers", () => ({ cookies: async () => ({ set: () => undefined, get: () => undefined, delete: () => undefined }), headers: async () => new Headers() }));
 vi.mock("@/lib/sessao", () => ({ sessaoAtual: async () => estado.sessao }));
+vi.mock("@/servicos/disco", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/servicos/disco")>();
+  const { fraseDaEdicao } = await import("@/textos/edicao");
+  return {
+    ...original,
+    // O disco de verdade, a não ser que o teste diga que está cheio.
+    recusaPorDiscoCritico: async (...args: Parameters<typeof original.recusaPorDiscoCritico>) =>
+      estado.discoCheio ? { status: 503 as const, codigo: "disco-cheio" as const, frase: fraseDaEdicao("disco-cheio") } : original.recusaPorDiscoCritico(...args),
+  };
+});
 vi.mock("@/lib/ver-como", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/lib/ver-como")>();
   return { ...original, sessaoDoPainel: async () => estado.sessao, modoVerComoLigado: async () => estado.verComo };
@@ -55,7 +66,7 @@ import { LIMITES_DA_EDICAO } from "@/config/edicao";
 import { db, getPool } from "@/db";
 import { clientes, edicoes, membrosMarca, nichos, preferenciasUsuario, roteiros, user, type EstadoDaEdicao } from "@/db/schema";
 import { nomeRelativoDoBruto } from "@/edicao/arquivos";
-import { recebimentosDaMarca } from "@/edicao/recebimentos";
+import { abrirRecebimento, recebimentosDaMarca } from "@/edicao/recebimentos";
 import { FILAS } from "@/jobs/fila";
 import { hojeISO } from "@/lib/config";
 import { usoDoMes } from "@/servicos/edicao";
@@ -232,6 +243,7 @@ beforeEach(async () => {
   entrar("envio-a");
   estado.verComo = false;
   estado.barrada = false;
+  estado.discoCheio = false;
   estado.enfileirados.length = 0;
   enfileirarDecisao.mockClear();
 });
@@ -631,7 +643,7 @@ describe("cancelar para o que está chegando, e o teto de envios abertos por mar
     expect((await usoDoMes(marcaA)).usadas).toBe(0);
   });
 
-  it("no máximo dois vídeos chegando por marca, somando as duas portas; a recusa não mexe na edição; outra marca passa; cancelar abre a vaga", async () => {
+  it("no máximo dois vídeos chegando por marca, somando as duas portas; pela aba a recusa não mexe na edição; outra marca passa; cancelar abre a vaga", async () => {
     const [um, dois, tres] = [await criarRoteiro(marcaA, "um"), await criarRoteiro(marcaA, "dois"), await criarRoteiro(marcaA, "três")];
     const primeiro = await abrir(marcaA, um);
     const segundo = await abrir(marcaA, dois);
@@ -646,10 +658,9 @@ describe("cancelar para o que está chegando, e o teto de envios abertos por mar
     expect(recebimentosDaMarca(marcaA)).toBe(2);
 
     const { id: numeroDoTerceiro } = await linha(terceiro);
-    for (const resposta of [await mandar(terceiro, videoBom, videoBom.length), await mandarPelaTelaDeHoje(numeroDoTerceiro, videoBom)]) {
-      expect([resposta.status, await resposta.json()]).toEqual([429, { erro: fraseDaEdicao("envios-demais"), codigo: "envios-demais" }]);
-      expect(resposta.headers.get("retry-after")).toBe("60");
-    }
+    const recusada = await mandar(terceiro, videoBom, videoBom.length);
+    expect([recusada.status, await recusada.json()]).toEqual([429, { erro: fraseDaEdicao("envios-demais"), codigo: "envios-demais" }]);
+    expect(recusada.headers.get("retry-after")).toBe("60");
     expect(await linha(terceiro)).toMatchObject({ estado: "subindo", motivo: null });
     expect((await arquivosNoBruto()).filter((n) => n.startsWith(`ed-${numeroDoTerceiro}.`))).toEqual([]);
     expect((await usoDoMes(marcaA)).usadas).toBe(3);
@@ -667,6 +678,63 @@ describe("cancelar para o que está chegando, e o teto de envios abertos por mar
     naTelaDeHoje.controle.error(new Error("a rede caiu"));
     expect((await envioDaTelaDeHoje).status).toBe(400);
     expect(recebimentosDaMarca(marcaA)).toBe(0);
+  });
+
+  it("pela tela de hoje, o envio recusado antes de receber dá a edição por falha: a vaga do mês volta e a pessoa manda de novo", async () => {
+    const [um, dois, tres] = [await criarRoteiro(marcaA, "um"), await criarRoteiro(marcaA, "dois"), await criarRoteiro(marcaA, "três")];
+    const parados = [await envioParado(await abrir(marcaA, um)), await envioParado(await abrir(marcaA, dois))];
+    const terceiro = await abrir(marcaA, tres);
+    const { id: numero } = await linha(terceiro);
+    expect((await usoDoMes(marcaA)).usadas).toBe(3);
+
+    const demais = await mandarPelaTelaDeHoje(numero, videoBom);
+
+    expect([demais.status, await demais.json()]).toEqual([429, { erro: fraseDaEdicao("envios-demais"), codigo: "envios-demais" }]);
+    expect(await linha(terceiro)).toMatchObject({ estado: "falhou", motivo: fraseDaEdicao("envios-demais") });
+    expect((await usoDoMes(marcaA)).usadas).toBe(2);
+    for (const parado of parados) parado.controle.error(new Error("a rede caiu"));
+    for (const parado of parados) await parado.envio;
+
+    // Disco cheio: a mesma coisa, e o mesmo roteiro aceita outra edição na hora.
+    const outra = await abrir(marcaA, tres);
+    expect(outra).not.toBe(terceiro);
+    estado.discoCheio = true;
+    const cheio = await mandarPelaTelaDeHoje((await linha(outra)).id, videoBom);
+    expect(cheio.status).toBe(503);
+    expect(await linha(outra)).toMatchObject({ estado: "falhou", motivo: fraseDaEdicao("disco-cheio") });
+    // Pela aba, disco cheio não mexe: a tela repete o envio com o mesmo id.
+    estado.discoCheio = false;
+    const daAba = await abrir(marcaA, tres);
+    estado.discoCheio = true;
+    expect((await mandar(daAba, videoBom, videoBom.length)).status).toBe(503);
+    expect(await linha(daAba)).toMatchObject({ estado: "subindo", motivo: null });
+  });
+
+  it("o 429 não derruba a edição que já tem um envio chegando (o segundo toque, entre a reserva e a gravação)", async () => {
+    const id = await abrir(marcaA, await criarRoteiro(marcaA));
+    const { id: numero } = await linha(id);
+    // O primeiro PUT desta edição já reservou o recebimento e ainda não passou a `enviando`; outro vídeo da marca ocupa a segunda vaga.
+    const reservas = [abrirRecebimento(marcaA, numero)!, abrirRecebimento(marcaA, numero + 1_000_000)!];
+    try {
+      expect((await mandarPelaTelaDeHoje(numero, videoBom)).status).toBe(429);
+      expect(await linha(id)).toMatchObject({ estado: "subindo", motivo: null });
+    } finally {
+      for (const reserva of reservas) reserva.fechar();
+    }
+  });
+
+  it("três PUT juntos no mesmo id (dois pela aba, um pela tela de hoje), dez vezes: sempre um guarda e a edição fica inteira", async () => {
+    for (let volta = 1; volta <= 10; volta++) {
+      const id = await abrir(marcaA, await criarRoteiro(marcaA, `volta ${volta}`));
+      const { id: numero } = await linha(id);
+
+      const respostas = await Promise.all([mandar(id, videoBom, videoBom.length), mandar(id, videoBom, videoBom.length), mandarPelaTelaDeHoje(numero, videoBom)]);
+
+      expect(respostas.filter((r) => r.status === 200), `volta ${volta}: ${respostas.map((r) => r.status).join(",")}`).toHaveLength(1);
+      expect(await linha(id), `volta ${volta}`).toMatchObject({ estado: "guardado" });
+      // Sai do caminho para a volta seguinte não bater no teto do mês.
+      await db().delete(edicoes);
+    }
   });
 
   it("cancelar a edição de outra marca não interrompe o envio dela", async () => {

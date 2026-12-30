@@ -32,6 +32,12 @@ export function abrirRecebimento(clienteId: number, edicaoId: number): Recebimen
   return { sinal: este.aborto.signal, fechar: () => void abertos().delete(este) };
 }
 
+/** Há um recebimento aberto desta edição (um envio dela já chegou até aqui, gravando ou prestes a gravar)? */
+export function temRecebimentoDaEdicao(clienteId: number, edicaoId: number): boolean {
+  for (const r of abertos()) if (r.clienteId === clienteId && r.edicaoId === edicaoId) return true;
+  return false;
+}
+
 /** Manda parar o que estiver chegando para esta edição. Não fecha nada aqui: quem está recebendo fecha o arquivo e só então sai da conta. */
 export function interromperRecebimentos(clienteId: number, edicaoId: number): void {
   for (const r of abertos()) if (r.clienteId === clienteId && r.edicaoId === edicaoId) r.aborto.abort();
