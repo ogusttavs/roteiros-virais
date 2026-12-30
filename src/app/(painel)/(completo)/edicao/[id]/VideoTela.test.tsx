@@ -22,7 +22,8 @@ const mocks = vi.hoisted(() => ({
   postarAction: vi.fn(),
 }));
 
-vi.mock("next/navigation", () => ({
+vi.mock("next/navigation", async (original) => ({
+  ...(await original<typeof import("next/navigation")>()),
   useRouter: () => ({ replace: mocks.replace, refresh: mocks.refresh, push: mocks.push }),
   usePathname: () => "/edicao/x",
   useSearchParams: () => new URLSearchParams(),
@@ -377,5 +378,60 @@ describe("o vídeo que não deu", () => {
     const t = textosEdicaoAba.falha.sairDoServidor;
     expect(screen.getByText(t.titulo)).toBeTruthy();
     expect(screen.getByRole("link", { name: t.enviarDeNovo }).getAttribute("href")).toBe("/edicao?novo=1");
+  });
+});
+
+describe("sem internet, nada fica carregando", () => {
+  const semRede = () => new TypeError("Failed to fetch");
+  const botao = (nome: string | RegExp) => screen.getByRole("button", { name: nome }) as HTMLButtonElement;
+
+  it("cancelar o envio: diz que não há conexão, o botão volta, e tentar de novo funciona", async () => {
+    mocks.cancelarAction.mockRejectedValueOnce(semRede()).mockResolvedValue({ ok: true, dado: null });
+    abrir(await exemplo(1));
+    fireEvent.click(botao(textosEdicaoAba.espera.cancelarEnvio));
+
+    expect(await screen.findByText(textosEdicaoAba.entrega.semConexao)).toBeTruthy();
+    await waitFor(() => expect(botao(textosEdicaoAba.espera.cancelarEnvio).disabled).toBe(false));
+    expect(mocks.replace).not.toHaveBeenCalled();
+
+    fireEvent.click(botao(textosEdicaoAba.espera.cancelarEnvio));
+    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/edicao"));
+  });
+
+  it("aprovar: a prévia continua e o botão volta", async () => {
+    mocks.aprovarAction.mockRejectedValue(semRede());
+    abrir(await exemplo(3));
+    fireEvent.click(botao(textosEdicaoAba.entrega.aprovar));
+
+    expect(await screen.findByText(textosEdicaoAba.entrega.semConexao)).toBeTruthy();
+    await waitFor(() => expect(botao(textosEdicaoAba.entrega.aprovar).disabled).toBe(false));
+  });
+
+  it("um erro que não é de rede não vira \"sem conexão\"", async () => {
+    mocks.aprovarAction.mockRejectedValue(new Error("quebrou no servidor"));
+    abrir(await exemplo(3));
+    fireEvent.click(botao(textosEdicaoAba.entrega.aprovar));
+
+    expect(await screen.findByText(textosEdicaoAba.entrega.erroGenerico)).toBeTruthy();
+    expect(screen.queryByText(textosEdicaoAba.entrega.semConexao)).toBeNull();
+  });
+
+  it("pedir uma mudança: o que foi escrito continua, e tentar de novo manda", async () => {
+    const previa = await exemplo(3);
+    mocks.pedirMudancaAction
+      .mockRejectedValueOnce(semRede())
+      .mockResolvedValue({ ok: true, dado: { ...previa, estado: "editando", etapa: "refazendo", pedido: { texto: "Tirar o começo", feito: null, manual: false } } });
+    abrir(previa);
+    fireEvent.click(botao(new RegExp(textosEdicaoAba.entrega.caminhos.pedir.nome)));
+    fireEvent.change(await screen.findByLabelText(textosEdicaoAba.pedir.rotulo), { target: { value: "Tirar o começo" } });
+    fireEvent.click(botao(textosEdicaoAba.pedir.enviar));
+
+    expect(await screen.findByText(textosEdicaoAba.entrega.semConexao)).toBeTruthy();
+    expect((screen.getByLabelText(textosEdicaoAba.pedir.rotulo) as HTMLTextAreaElement).value).toBe("Tirar o começo");
+    await waitFor(() => expect(botao(textosEdicaoAba.pedir.enviar).disabled).toBe(false));
+
+    fireEvent.click(botao(textosEdicaoAba.pedir.enviar));
+    await waitFor(() => expect(mocks.pedirMudancaAction).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText(textosEdicaoAba.espera.refazendo[1].titulo)).toBeTruthy();
   });
 });
