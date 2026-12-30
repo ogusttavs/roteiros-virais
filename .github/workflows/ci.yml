@@ -88,6 +88,12 @@ jobs:
           PLAYWRIGHT_SEM_BUILD: "1"
           E2E_EDICAO_ABA: "1"
 
+      # O envio de um arquivo de verdade pela tela da aba, com a chave ligada e o servidor de verdade (sem o servico de exemplo).
+      - run: npx playwright test edicao-aba-tela-envio
+        env:
+          PLAYWRIGHT_SEM_BUILD: "1"
+          E2E_EDICAO_ABA_SERVIDOR: "1"
+
       # Sempre, nao so quando o job falha (item 0c, 29/09/2026): com retries em
       # CI, um teste que reprova na primeira tentativa e passa na segunda deixa
       # o job verde e o rastro da falha (error-context.md, trace) morria aqui.
