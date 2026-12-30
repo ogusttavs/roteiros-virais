@@ -112,6 +112,12 @@ describe("a Espera", () => {
     expect(screen.queryByText("Seus vídeos chegaram")).toBeNull();
   });
 
+  it("depois de pedir uma mudança, um vídeo só continua no singular", async () => {
+    abrir({ ...(await exemplo(3)), quantidadeDeVideos: 1, estado: "editando", etapa: "refazendo", pedido: { texto: "Tirar o começo", feito: null, manual: false } });
+    expect(screen.getByText("Seu vídeo já está aqui")).toBeTruthy();
+    expect(screen.queryByText("Seus vídeos já estão aqui")).toBeNull();
+  });
+
   it("com vários vídeos, fala no plural e diz em qual está", async () => {
     abrir({ ...(await exemplo(1)), quantidadeDeVideos: 3 });
     expect(screen.getByText("Enviando seus vídeos")).toBeTruthy();
