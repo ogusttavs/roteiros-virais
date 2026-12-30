@@ -26,6 +26,7 @@ import { criarContainerDeVideo, enderecoDaMidia, enviarVideo, ErroDeEnvioDoVideo
 import { ErroTokenCifrado } from "@/lib/meta-token";
 import { reservarEnvioPorTrava } from "@/lib/reserva-de-envio";
 import { descartarVideo, enderecoPublicoDoVideo, guardarVideo, varrerVideosVelhos } from "@/lib/video-temporario";
+import { vigiarCorpo } from "@/lib/vigia-do-envio";
 import { contaLigadaDaMarca, contaParaPublicar, ehDonoDaMarca, erroDaContaPara, ligacaoDisponivel, registrarErroDaConta, type RecusaDePublicar } from "@/servicos/conta-conectada";
 import { corpoDoRoteiro, marcarPostado, roteiroPorId, type RoteiroLinha } from "@/servicos/roteiro";
 import { textosLigacao } from "@/textos/conta-conectada";
@@ -440,14 +441,24 @@ async function receberVideoReservado(
   // Via do Facebook: o contêiner de envio retomável já foi aberto ao começar.
   if (!linha.containerId) return semStatus("em-andamento", 409, linha.tipo);
 
+  const vigiado = vigiarCorpo(entrada.corpo, { prazoSemBytesMs: deps.prazoSemBytesMs });
   try {
-    await enviarVideo({ containerId: linha.containerId, token: conta.token, tamanho: linha.tamanhoBytes, corpo: entrada.corpo.pipeThrough(contador(linha.tamanhoBytes)) });
+    await enviarVideo({ containerId: linha.containerId, token: conta.token, tamanho: linha.tamanhoBytes, corpo: vigiado.corpo.pipeThrough(contador(linha.tamanhoBytes)) });
   } catch (erro) {
+    const motivo = vigiado.motivo();
+    if (motivo) {
+      // Quem parou foi o navegador, não a Meta: a conta ligada não leva a culpa.
+      logger.warn({ clienteId, publicacaoId, motivo }, "publicar: o video nao chegou inteiro");
+      await falhar(linha, { codigo: "envio-interrompido" }, agora);
+      return semStatus("envio-interrompido", 400, linha.tipo);
+    }
     const falha = classificarFalha(erro);
     logger.warn({ clienteId, publicacaoId, codigo: falha.codigoMeta, subcodigo: falha.subcodigoMeta }, "publicar: o envio do video falhou");
     await falhar(linha, falha, agora);
     await registrarFalhaNaConta(conta.id, falha, agora);
     return semStatus(falha.codigo, 502, linha.tipo);
+  } finally {
+    vigiado.encerrar();
   }
 
   await db()

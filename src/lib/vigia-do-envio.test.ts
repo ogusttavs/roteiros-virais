@@ -1,0 +1,81 @@
+import { describe, expect, it } from "vitest";
+
+import { MOTIVO_PARADO, vigiarCorpo } from "./vigia-do-envio";
+
+const dormir = (ms: number) => new Promise((resolver) => setTimeout(resolver, ms));
+
+/** Um bloco a cada `cada` ms; depois do último, termina ou fica parado. */
+function navegador(blocos: number[][], { cada = 0, fim = "termina" as "termina" | "para" | "erra" } = {}) {
+  const estado = { cancelado: false, entregues: 0 };
+  const corpo = new ReadableStream<Uint8Array>(
+    {
+      async pull(c) {
+        if (cada) await dormir(cada);
+        const bloco = blocos[estado.entregues];
+        if (bloco) {
+          estado.entregues += 1;
+          c.enqueue(new Uint8Array(bloco));
+          return;
+        }
+        if (fim === "termina") c.close();
+        else if (fim === "erra") c.error(new Error("a conexao caiu"));
+        else await new Promise<void>(() => undefined);
+      },
+      cancel() {
+        estado.cancelado = true;
+      },
+    },
+    { highWaterMark: 0 },
+  );
+  return { corpo, estado };
+}
+
+const tudo = async (corpo: ReadableStream<Uint8Array>) => [...new Uint8Array(await new Response(corpo).arrayBuffer())];
+
+describe("o corpo vigiado", () => {
+  it("passa os blocos inteiros e na ordem", async () => {
+    const vigiado = vigiarCorpo(navegador([[1, 2], [], [3]]).corpo, { prazoSemBytesMs: 500 });
+    expect(await tudo(vigiado.corpo)).toEqual([1, 2, 3]);
+    expect(vigiado.motivo()).toBeUndefined();
+  });
+
+  it("navegador parado: quem lê recebe o erro, o motivo fica anotado e o corpo não é cancelado", async () => {
+    const origem = navegador([[1]], { fim: "para" });
+    const vigiado = vigiarCorpo(origem.corpo, { prazoSemBytesMs: 100 });
+    await expect(tudo(vigiado.corpo)).rejects.toThrow(MOTIVO_PARADO);
+    expect(vigiado.motivo()).toBe(MOTIVO_PARADO);
+    expect(origem.estado.cancelado).toBe(false);
+  });
+
+  it("a demora de quem consome não conta: o relógio só corre enquanto se espera o navegador", async () => {
+    const vigiado = vigiarCorpo(navegador([[1], [2], [3]]).corpo, { prazoSemBytesMs: 100 });
+    const leitor = vigiado.corpo.getReader();
+    const lidos = [];
+    for (;;) {
+      await dormir(250);
+      const { done, value } = await leitor.read();
+      if (done) break;
+      lidos.push(...value);
+    }
+    expect(lidos).toEqual([1, 2, 3]);
+    expect(vigiado.motivo()).toBeUndefined();
+  });
+
+  it("quem consome desiste: o resto é lido até o fim e jogado fora, sem cancelar", async () => {
+    const origem = navegador([[1], [2], [3], [4]], { cada: 10 });
+    const vigiado = vigiarCorpo(origem.corpo, { prazoSemBytesMs: 500 });
+    const leitor = vigiado.corpo.getReader();
+    await leitor.read();
+    await leitor.cancel();
+    await dormir(200);
+    expect(origem.estado.entregues).toBe(4);
+    expect(origem.estado.cancelado).toBe(false);
+    expect(vigiado.motivo()).toBeUndefined();
+  });
+
+  it("a conexão que cai chega como erro, sem motivo do relógio", async () => {
+    const vigiado = vigiarCorpo(navegador([[1]], { fim: "erra" }).corpo, { prazoSemBytesMs: 500 });
+    await expect(tudo(vigiado.corpo)).rejects.toThrow("a conexao caiu");
+    expect(vigiado.motivo()).toBeUndefined();
+  });
+});

@@ -10,7 +10,7 @@ import { createWriteStream } from "node:fs";
 import { rename, rm } from "node:fs/promises";
 import { finished } from "node:stream/promises";
 
-import { PRAZO_SEM_BYTES_DO_ENVIO_MS } from "@/config/publicacao";
+import { criarVigiaDoEnvio, type LimitesDoEnvio } from "@/lib/vigia-do-envio";
 
 /** A mensagem é técnica e não leva nada da pessoa: quem chama a repete no erro dele. */
 export class ErroAoGravarFluxo extends Error {
@@ -22,7 +22,7 @@ export class ErroAoGravarFluxo extends Error {
 
 /**
  * O corpo vai para `parcial` e só vira `destino` (por `rename`) quando chega inteiro, com exatamente o tamanho declarado. O `sinal` interrompe na hora, mesmo com o navegador parado sem mandar nada.
- * Navegador que para de mandar: passado o prazo sem chegar nenhum byte, o envio termina como interrompido (não depende do corte do servidor).
+ * Navegador que para de mandar: o relógio de `vigia-do-envio.ts` encerra o envio como interrompido (não depende do corte do servidor).
  * Quando a função termina, bem ou mal, o arquivo está FECHADO; em qualquer falha o parcial é apagado.
  */
 export async function gravarFluxoNoDisco(entrada: {
@@ -32,9 +32,9 @@ export async function gravarFluxoNoDisco(entrada: {
   tamanho: number;
   sinal?: AbortSignal;
   /** Só os testes encurtam. */
-  prazoSemBytesMs?: number;
+  prazoSemBytesMs?: LimitesDoEnvio["prazoSemBytesMs"];
 }): Promise<void> {
-  const { corpo, parcial, destino, tamanho, sinal, prazoSemBytesMs = PRAZO_SEM_BYTES_DO_ENVIO_MS } = entrada;
+  const { corpo, parcial, destino, tamanho, sinal, prazoSemBytesMs } = entrada;
   const saida = createWriteStream(parcial);
   const leitor = corpo.getReader();
 
@@ -56,26 +56,22 @@ export async function gravarFluxoNoDisco(entrada: {
   if (sinal?.aborted) aoCancelar();
 
   // O relógio do navegador parado: corre só enquanto se espera a leitura (a do disco não é culpa da pessoa) e zera quando chegam bytes.
-  let relogio: ReturnType<typeof setTimeout> | undefined;
-  const desarmar = () => {
-    clearTimeout(relogio);
-    relogio = undefined;
-  };
+  const vigia = criarVigiaDoEnvio((motivo) => parar(new ErroAoGravarFluxo(motivo)), { prazoSemBytesMs });
   let contados = 0;
   try {
     for (;;) {
       // Com o navegador rápido a leitura já vem pronta e ganharia do aviso: por isso a conferência a cada volta.
       if (falha) throw falha;
-      relogio ??= setTimeout(() => parar(new ErroAoGravarFluxo("o envio ficou parado sem mandar nada")), prazoSemBytesMs);
+      vigia.esperar();
       const { done, value } = await ouParar(leitor.read());
       if (done) break;
+      vigia.chegou(value.byteLength);
       if (value.byteLength === 0) continue;
-      desarmar();
       contados += value.byteLength;
       if (contados > tamanho) throw new ErroAoGravarFluxo("o video e maior do que o declarado");
       if (!saida.write(value)) await ouParar(once(saida, "drain"));
     }
-    desarmar();
+    vigia.encerrar();
     if (contados !== tamanho) throw new ErroAoGravarFluxo("o video e menor do que o declarado");
     // Espera o arquivo FECHAR (não basta ter sido escrito): a conta dos envios abertos só baixa depois disto.
     saida.end();
@@ -93,7 +89,7 @@ export async function gravarFluxoNoDisco(entrada: {
     await rm(parcial, { force: true }).catch(() => undefined);
     throw erro instanceof ErroAoGravarFluxo ? erro : new ErroAoGravarFluxo("nao foi possivel guardar o video");
   } finally {
-    desarmar();
+    vigia.encerrar();
     sinal?.removeEventListener("abort", aoCancelar);
     // Sem `leitor.cancel()`: no Node, cancelar com uma leitura pendente e o envio terminar depois vira uma exceção solta no processo. Quem fecha a conexão é a resposta (`lib/envio-da-edicao.ts`).
     leitor.releaseLock?.();
