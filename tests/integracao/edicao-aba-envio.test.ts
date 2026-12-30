@@ -46,9 +46,9 @@ import { pedidoDeNovoVideoSchema } from "@/app/(painel)/(completo)/edicao/valida
 import { nomeRelativoDoBruto } from "@/edicao/arquivos";
 import { FILAS } from "@/jobs/fila";
 import { hojeISO } from "@/lib/config";
+import { usoDoMes } from "@/servicos/edicao";
 import type { PedidoDeNovoVideo } from "@/servicos/edicao-aba/contrato";
 import { criarServicoDoServidor, type DepsDoServicoDaAba } from "@/servicos/edicao-aba/servidor";
-import { usoDoMes } from "@/servicos/edicao";
 import { fraseDaEdicao } from "@/textos/edicao";
 import { frasesDoEnvioAindaNaoLigado } from "@/textos/edicao-aba";
 import { VERSAO_TERMOS_EM } from "@/textos/termos";
@@ -398,6 +398,17 @@ describe("criar pela aba: o que se manda", () => {
       .from(edicoes)
       .where(and(eq(edicoes.clienteId, marcaA), ne(edicoes.estado, "falhou")));
     expect(contadas).toHaveLength(LIMITES_DA_EDICAO.edicoesPorMes);
+  });
+
+  it("na última vaga do mês, o pedido repetido devolve o mesmo vídeo em vez de dizer que o mês acabou", async () => {
+    const usado = await criarRoteiro(marcaA);
+    for (let i = 0; i < LIMITES_DA_EDICAO.edicoesPorMes - 1; i++) await inserirEdicao(marcaA, usado, "pronta");
+    const roteiro = await criarRoteiro(marcaA);
+    const id = await abrir(marcaA, roteiro);
+
+    expect(await abrir(marcaA, roteiro)).toBe(id);
+
+    expect((await usoDoMes(marcaA)).usadas).toBe(LIMITES_DA_EDICAO.edicoesPorMes);
   });
 });
 
