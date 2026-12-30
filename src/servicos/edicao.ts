@@ -14,18 +14,20 @@
  */
 import { and, eq, gte, inArray, ne, sql } from "drizzle-orm";
 
+import { TETO_DO_TESTE } from "@/config/cadastro";
 import { GUARDA_DO_BRUTO_MS, DESLOCAMENTO_DE_BRASILIA_H, ENVIO_DA_EDICAO_PARADO_APOS_MS, LIMITES_DA_EDICAO } from "@/config/edicao";
 import { tipoDeVideoAceito } from "@/config/publicacao";
 import { db } from "@/db";
 import { edicoes, type Edicao, type EstadoDaEdicao } from "@/db/schema";
 import { apagarArquivoDaEdicao, ErroDoArquivoDeEdicao, caminhoNoVolume, guardarBruto, primeirosBytesDoArquivoDaEdicao } from "@/edicao/arquivos";
 import { comecaComoMp4OuMov } from "@/edicao/entrada-segura";
-import { abrirRecebimento } from "@/edicao/recebimentos";
+import { abrirRecebimento, temRecebimentoDaEdicao } from "@/edicao/recebimentos";
 import { ErroDeSondagem, recusaDaSondagem, sondarVideo, type Sondagem } from "@/edicao/sondagem";
 import { boss, FILAS, garantirBossPronto } from "@/jobs/fila";
 import { config } from "@/lib/config";
 import { logger } from "@/lib/log";
 import { avisarTetoDaEdicao } from "@/servicos/aviso-do-teto-da-edicao";
+import { edicoesNoTetoDoTeste, valemOsTetosDoTeste } from "@/servicos/cadastro-travas";
 import { clientePorId } from "@/servicos/clientes";
 import { roteiroPorId } from "@/servicos/roteiro";
 import { fraseDaEdicao, type CodigoDaEdicao } from "@/textos/edicao";
@@ -39,6 +41,8 @@ export type DepsDaEdicao = {
   enfileirar?: (edicaoId: number) => Promise<void>;
   /** Quem lê o cabeçalho do vídeo (o padrão é o `ffprobe`). Os testes de recusa trocam por uma resposta pronta. */
   sondar?: (caminho: string) => Promise<Sondagem>;
+  /** Quanto o envio pode ficar sem chegar byte (o padrão está em `config/publicacao.ts`). Só os testes encurtam. */
+  prazoSemBytesMs?: number;
 };
 
 function relogio(deps: DepsDaEdicao): Date {
@@ -163,6 +167,9 @@ export async function iniciarEdicao(entrada: EntradaDeIniciarEdicao, deps: DepsD
   if (!Number.isInteger(entrada.tamanhoBytes) || entrada.tamanhoBytes <= 0) return recusa("arquivo-vazio");
   if (entrada.tamanhoBytes > LIMITES_DA_EDICAO.bytesMax) return recusa("arquivo-grande");
 
+  // Antes da transação: estas perguntas pegam conexões próprias, e pedir outra conexão com a da trava na mão trava o pool quando muitos pedidos chegam juntos.
+  const noTeste = await valemOsTetosDoTeste(clienteId, (await clientePorId(clienteId))?.cortesia ?? false, agora);
+
   let avisarDoTeto: (() => Promise<void>) | null = null;
   const resultado = await db().transaction(async (tx) => {
     // A trava vale até o fim da transação: dois pedidos da mesma marca ao mesmo tempo se enfileiram aqui e o segundo já enxerga a linha do primeiro.
@@ -181,6 +188,9 @@ export async function iniciarEdicao(entrada: EntradaDeIniciarEdicao, deps: DepsD
         .set({ estado: "falhou", motivo: fraseDaEdicao("envio-parado"), atualizadaEm: agora })
         .where(and(eq(edicoes.id, viva.id), inArray(edicoes.estado, ["subindo", "enviando"])));
     }
+
+    // O teto do teste grátis de novo AQUI, com a marca travada: o portão conta antes e fora da trava, e pedidos juntos passam por ele todos de uma vez.
+    if (noTeste && (await edicoesNoTetoDoTeste(clienteId, tx)) >= TETO_DO_TESTE.edicoes) return recusa("teto-do-teste");
 
     const usadas = await contarDoMes(tx, clienteId, agora);
     if (usadas >= LIMITES_DA_EDICAO.edicoesPorMes) return recusa("limite-do-mes");
@@ -228,6 +238,24 @@ async function falhar(edicaoId: number, clienteId: number, codigo: CodigoDaEdica
     .where(and(eq(edicoes.id, edicaoId), eq(edicoes.clienteId, clienteId), inArray(edicoes.estado, estados)));
 }
 
+/** A pessoa cancelou esta edição? A marca é a frase do motivo (`textos/edicao.ts`, congelada por teste). */
+async function foiCancelada(clienteId: number, edicaoId: number): Promise<boolean> {
+  const [linha] = await db()
+    .select({ estado: edicoes.estado, motivo: edicoes.motivo })
+    .from(edicoes)
+    .where(and(eq(edicoes.id, edicaoId), eq(edicoes.clienteId, clienteId)));
+  return linha?.estado === "falhou" && linha.motivo === fraseDaEdicao("envio-cancelado");
+}
+
+/**
+ * Para a tela de hoje: o envio recusado ANTES de receber (teto de envios abertos, disco cheio) deixaria a edição `subindo`, sem botão para mandar de novo até o envio ser dado por parado (45 minutos).
+ * Ela falha na hora, com a frase da recusa: a vaga do mês volta e o formulário reaparece. A aba não usa: lá a tela repete o envio com o mesmo id. Não mexe se outro envio desta edição já chegou.
+ */
+export async function desistirDoEnvioRecusado(clienteId: number, edicaoId: number, codigo: "envios-demais" | "disco-cheio", agora: Date = new Date()): Promise<void> {
+  if (temRecebimentoDaEdicao(clienteId, edicaoId)) return;
+  await falhar(edicaoId, clienteId, codigo, agora, ["subindo"]);
+}
+
 /**
  * Recebe o vídeo do navegador e o guarda no volume, em fluxo (nunca inteiro na memória). Só vale para uma edição desta marca que esteja `subindo` (passa a `enviando` enquanto o corpo chega), com o tamanho igual ao que foi declarado ao
  * abrir. Depois de guardar, o `ffprobe` confere o vídeo; o que não serve é apagado na hora e a edição falha com a frase. O que serve passa a `guardado`, com a data em que o bruto sai (48 horas),
@@ -239,7 +267,11 @@ export async function receberVideoDaEdicao(entrada: EntradaDoVideoDaEdicao, deps
   const recebimento = abrirRecebimento(entrada.clienteId, entrada.edicaoId);
   if (!recebimento) return { ...recusa("envios-demais"), status: 429 };
   try {
-    return await receberComVaga(entrada, recebimento.sinal, deps);
+    const resultado = await receberComVaga(entrada, recebimento.sinal, deps);
+    // Quem cancelou recebe sempre a mesma resposta, onde quer que o cancelamento o tenha pego (o arquivo apagado antes da conferência saía como "não abriu"). Vale o sinal e vale a linha: o
+    // cancelar grava a linha antes de avisar quem está recebendo.
+    if (!resultado.ok && (recebimento.sinal.aborted || (await foiCancelada(entrada.clienteId, entrada.edicaoId)))) return { ...recusa("envio-cancelado"), status: 409 };
+    return resultado;
   } finally {
     recebimento.fechar();
   }
@@ -272,12 +304,12 @@ async function receberComVaga(entrada: EntradaDoVideoDaEdicao, sinal: AbortSigna
 
   let relativo: string;
   try {
-    relativo = await guardarBruto(edicaoId, entrada.corpo, linha.tamanhoBytes, sinal);
+    relativo = await guardarBruto(edicaoId, entrada.corpo, linha.tamanhoBytes, sinal, deps.prazoSemBytesMs);
   } catch (erro) {
     logger.warn({ clienteId, edicaoId, motivo: erro instanceof ErroDoArquivoDeEdicao ? erro.message : "erro" }, "edicao: o video nao chegou inteiro");
+    // Quem cancelou já tirou a edição de `enviando`: o `falhar` não passa por cima do cancelado.
     await falhar(edicaoId, clienteId, "envio-interrompido", agora);
-    // Quem cancelou já tirou a edição de `enviando`: o `falhar` acima não passa por cima do cancelado.
-    return sinal.aborted ? semStatus("envio-cancelado", 409) : semStatus("envio-interrompido", 400);
+    return semStatus("envio-interrompido", 400);
   }
 
   // O que o navegador declarou não vale (achado A2 de 26/11/2026): o arquivo tem de começar como MP4 ou MOV, pelos bytes, antes de qualquer ffprobe ou ffmpeg encostar nele.
@@ -321,7 +353,7 @@ async function receberComVaga(entrada: EntradaDoVideoDaEdicao, sinal: AbortSigna
     .returning({ id: edicoes.id });
   if (!seguiu) {
     await apagarArquivoDaEdicao(relativo);
-    return semStatus(sinal.aborted ? "envio-cancelado" : "envio-interrompido", 409);
+    return semStatus("envio-interrompido", 409);
   }
 
   try {

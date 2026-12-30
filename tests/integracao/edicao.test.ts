@@ -1021,13 +1021,13 @@ describe("alarme do disco do servidor (29/10/2026)", () => {
     expect(r.headers.get("retry-after")).toBe("300");
     expect(await r.json()).toEqual({ erro: "O envio de vídeos está pausado por alguns minutos. Tente de novo mais tarde.", codigo: "disco-cheio" });
     expect(await arquivosDoVolume()).toEqual([]);
-    // A edição segue aberta: quando o disco voltar, o mesmo envio funciona.
-    expect((await linha(id)).estado).toBe("subindo");
+    // A tela de hoje não sabe repetir o envio de uma edição aberta: ela falha com a frase, a vaga do mês volta e o botão de enviar reaparece.
+    expect(await linha(id)).toMatchObject({ estado: "falhou", motivo: "O envio de vídeos está pausado por alguns minutos. Tente de novo mais tarde." });
     expect(estado.enfileirados.map((e) => e.fila)).toContain("limpar-edicoes");
     expect(estado.enfileirados.map((e) => e.fila)).not.toContain("transcrever-edicao");
   });
 
-  it("quando o disco volta ao normal o mesmo envio passa e a transcrição entra na fila", async () => {
+  it("quando o disco volta ao normal, mandar de novo abre outra edição, o envio passa e a transcrição entra na fila", async () => {
     entrar("ed-dono-a");
     const id = await abrir(roteiroA, videos.bom);
     discoCritico();
@@ -1035,10 +1035,12 @@ describe("alarme do disco do servidor (29/10/2026)", () => {
 
     config.disco.atencaoPercentual = limitesDeAntes.atencaoPercentual;
     config.disco.criticoPercentual = limitesDeAntes.criticoPercentual;
-    const r = await enviarRota(...pedidoVideo(id, videos.bom));
+    const outra = await abrir(roteiroA, videos.bom);
+    const r = await enviarRota(...pedidoVideo(outra, videos.bom));
 
+    expect(outra).not.toBe(id);
     expect(r.status).toBe(200);
-    expect((await linha(id)).estado).toBe("guardado");
+    expect((await linha(outra)).estado).toBe("guardado");
     expect(estado.enfileirados.map((e) => e.fila)).toContain("transcrever-edicao");
   });
 

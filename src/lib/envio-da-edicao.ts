@@ -6,29 +6,41 @@ import { NextResponse } from "next/server";
 
 import { logger } from "@/lib/log";
 import { recusaPorDiscoCritico } from "@/servicos/disco";
-import { receberVideoDaEdicao } from "@/servicos/edicao";
+import { desistirDoEnvioRecusado, receberVideoDaEdicao } from "@/servicos/edicao";
 import { fraseDaEdicao, type CodigoDaEdicao } from "@/textos/edicao";
 
 const SEM_CACHE = { "Cache-Control": "private, no-store" };
 
 function cabecalhosDaRecusa(codigo: CodigoDaEdicao): Record<string, string> {
-  // Cancelado com o arquivo ainda chegando: fecha a conexão, senão o resto do vídeo continua vindo para ninguém.
-  if (codigo === "envio-cancelado") return { Connection: "close" };
+  // Cancelado ou interrompido com o arquivo ainda chegando: fecha a conexão, senão o resto do vídeo continua vindo para ninguém (ou o envio parado segura a conexão).
+  if (codigo === "envio-cancelado" || codigo === "envio-interrompido") return { Connection: "close" };
   if (codigo === "envios-demais") return { "Retry-After": "60" };
   return {};
 }
 
-export async function receberEnvioDaEdicao(request: Request, clienteId: number, edicaoId: number): Promise<NextResponse> {
+/** `falharSeRecusarAntes`: só a tela de hoje, que não sabe repetir o envio de uma edição aberta (`desistirDoEnvioRecusado`). */
+export async function receberEnvioDaEdicao(request: Request, clienteId: number, edicaoId: number, opcoes: { falharSeRecusarAntes?: boolean } = {}): Promise<NextResponse> {
+  const desistir = async (codigo: "envios-demais" | "disco-cheio") => {
+    if (!opcoes.falharSeRecusarAntes) return;
+    await desistirDoEnvioRecusado(clienteId, edicaoId, codigo).catch((erro) => logger.warn({ err: erro, clienteId, edicaoId }, "edicao: nao foi possivel dar por falha o envio recusado"));
+  };
+
   // Alarme do disco (29/10/2026): com o disco crítico o envio para editar fica pausado e a limpeza roda na hora. Só a edição; publicar no Instagram não passa por aqui.
   const discoCheio = await recusaPorDiscoCritico();
-  if (discoCheio) return NextResponse.json({ erro: discoCheio.frase, codigo: discoCheio.codigo }, { status: discoCheio.status, headers: { ...SEM_CACHE, "Retry-After": "300" } });
+  if (discoCheio) {
+    await desistir("disco-cheio");
+    return NextResponse.json({ erro: discoCheio.frase, codigo: discoCheio.codigo }, { status: discoCheio.status, headers: { ...SEM_CACHE, "Retry-After": "300" } });
+  }
 
   const bruto = request.headers.get("content-length");
   const tamanhoDoPedido = bruto !== null && /^\d+$/.test(bruto) ? Number(bruto) : null;
 
   try {
     const resultado = await receberVideoDaEdicao({ clienteId, edicaoId, corpo: request.body, tamanhoDoPedido });
-    if (!resultado.ok) return NextResponse.json({ erro: resultado.frase, codigo: resultado.codigo }, { status: resultado.status, headers: { ...SEM_CACHE, ...cabecalhosDaRecusa(resultado.codigo) } });
+    if (!resultado.ok) {
+      if (resultado.codigo === "envios-demais") await desistir("envios-demais");
+      return NextResponse.json({ erro: resultado.frase, codigo: resultado.codigo }, { status: resultado.status, headers: { ...SEM_CACHE, ...cabecalhosDaRecusa(resultado.codigo) } });
+    }
     return NextResponse.json({ ok: true }, { headers: SEM_CACHE });
   } catch (erro) {
     logger.error({ err: erro, clienteId, edicaoId }, "edicao: o envio do video quebrou");

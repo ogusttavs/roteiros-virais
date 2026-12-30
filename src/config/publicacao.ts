@@ -19,6 +19,11 @@ export const LIMITES_DA_LEGENDA = { caracteres: 2200, hashtags: 30, marcacoes: 2
 
 /** Quanto tempo um envio sem fim fica reservando o roteiro antes de a próxima tentativa poder passar por cima dele (um vídeo de 300 MB num celular lento leva muito). */
 export const ENVIO_PARADO_APOS_MS = 45 * 60 * 1000;
+/**
+ * Quanto um envio de vídeo (para editar ou publicar) pode ficar sem chegar NENHUM byte antes de ser encerrado como interrompido (`lib/gravar-fluxo.ts`): o arquivo fecha e a vaga volta. Conta só a espera
+ * pelo navegador, nunca a do disco.
+ */
+export const PRAZO_SEM_BYTES_DO_ENVIO_MS = 2 * 60 * 1000;
 /** Depois de mandar publicar, a resposta da Meta não pode demorar mais que isto; passou, o resultado é tratado como "não confirmado" (nunca se tenta publicar de novo sozinho). */
 export const PUBLICANDO_PARADO_APOS_MS = 3 * 60 * 1000;
 /**

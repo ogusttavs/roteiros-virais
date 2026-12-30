@@ -35,7 +35,9 @@ export async function PUT(request: Request, contexto: { params: Promise<{ id: st
 
   try {
     const resultado = await receberVideo({ usuarioId: sessao.user.id, clienteId: cliente.id, publicacaoId, corpo: request.body, tamanhoDoPedido });
-    if (!resultado.ok) return NextResponse.json({ erro: resultado.frase, codigo: resultado.codigo }, { status: resultado.status, headers: { "Cache-Control": "private, no-store" } });
+    // Interrompido com o arquivo ainda chegando (ou o navegador parado): fecha a conexão junto com a resposta.
+    const fechar: Record<string, string> = resultado.ok || resultado.codigo !== "envio-interrompido" ? {} : { Connection: "close" };
+    if (!resultado.ok) return NextResponse.json({ erro: resultado.frase, codigo: resultado.codigo }, { status: resultado.status, headers: { "Cache-Control": "private, no-store", ...fechar } });
     return NextResponse.json({ ok: true }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (erro) {
     logger.error({ err: erro, clienteId: cliente.id, publicacaoId }, "publicar: o envio do video quebrou");
