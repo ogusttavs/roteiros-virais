@@ -1,0 +1,569 @@
+/**
+ * O envio pela aba Edição, contra o Postgres local, o ffmpeg e o ffprobe de verdade (vídeos sintéticos gerados aqui): criar (o que se aceita, o que se recusa antes de gastar e a cota sem corrida),
+ * mandar o arquivo pela rota do id público, cancelar (antes, no meio e depois de o navegador abortar) e pedir mudança na prévia. A fila do pg-boss é um espião e a porta da cobrança, uma chave do
+ * teste. O isolamento entre marcas com a prova do contrato está em `edicao-aba-servidor.test.ts`.
+ */
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { and, eq, ne } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+const estado = vi.hoisted(() => ({
+  sessao: null as null | { user: { id: string; email: string; role: string; name: string }; session: { userId: string }; verComo: null | object },
+  verComo: false,
+  barrada: false,
+  enfileirados: [] as { fila: string; dados: unknown }[],
+}));
+
+vi.mock("next/headers", () => ({ cookies: async () => ({ set: () => undefined, get: () => undefined, delete: () => undefined }), headers: async () => new Headers() }));
+vi.mock("@/lib/sessao", () => ({ sessaoAtual: async () => estado.sessao }));
+vi.mock("@/lib/ver-como", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/lib/ver-como")>();
+  return { ...original, sessaoDoPainel: async () => estado.sessao, modoVerComoLigado: async () => estado.verComo };
+});
+vi.mock("@/lib/portao-cobranca", async () => {
+  const { NextResponse } = await import("next/server");
+  return { recusaDaCobranca: async () => (estado.barrada ? NextResponse.json({ erro: "assinatura" }, { status: 402 }) : null) };
+});
+vi.mock("@/lib/log", () => ({ logger: { info: () => undefined, warn: () => undefined, error: () => undefined, debug: () => undefined, trace: () => undefined, fatal: () => undefined } }));
+vi.mock("@/jobs/fila", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/jobs/fila")>();
+  return {
+    ...original,
+    garantirBossPronto: async () => undefined,
+    boss: () => ({ send: async (fila: string, dados: unknown) => void estado.enfileirados.push({ fila, dados }) }),
+  };
+});
+
+import { LIMITES_DA_EDICAO } from "@/config/edicao";
+import { db, getPool } from "@/db";
+import { clientes, edicoes, membrosMarca, nichos, preferenciasUsuario, roteiros, user, type EstadoDaEdicao } from "@/db/schema";
+import { nomeRelativoDoBruto } from "@/edicao/arquivos";
+import { FILAS } from "@/jobs/fila";
+import { hojeISO } from "@/lib/config";
+import type { PedidoDeNovoVideo } from "@/servicos/edicao-aba/contrato";
+import { criarServicoDoServidor, type DepsDoServicoDaAba } from "@/servicos/edicao-aba/servidor";
+import { usoDoMes } from "@/servicos/edicao";
+import { fraseDaEdicao } from "@/textos/edicao";
+import { frasesDoEnvioAindaNaoLigado } from "@/textos/edicao-aba";
+import { VERSAO_TERMOS_EM } from "@/textos/termos";
+
+import { resetarSchema } from "../../scripts/resetar-schema";
+
+const { PUT: enviarRota } = await import("@/app/api/edicao-aba/[id]/video/route");
+
+let pasta: string;
+let volume: string;
+const anteriorEdicaoPasta = process.env.EDICAO_PASTA;
+let videoBom: Buffer;
+let video4k: Buffer;
+let marcaA: number;
+let marcaB: number;
+
+const enfileirarDecisao = vi.fn(async () => undefined);
+/** O serviço como o app o usa: quem cria é a pessoa da sessão do painel. */
+const servico = (deps: DepsDoServicoDaAba = {}) => criarServicoDoServidor({ enfileirarDecisao, ...deps });
+
+// ---------------------------------------------------------------------------
+// Fixtures
+// ---------------------------------------------------------------------------
+
+function ffmpeg(...args: string[]): void {
+  execFileSync("ffmpeg", ["-nostdin", "-y", "-v", "error", ...args], { stdio: "pipe" });
+}
+
+async function criarPessoa(id: string, clienteId: number): Promise<void> {
+  await db().insert(user).values({ id, name: id, email: `${id}@exemplo.teste`, role: "cliente" });
+  await db().insert(membrosMarca).values({ usuarioId: id, clienteId, papel: "dono" });
+  await db().insert(preferenciasUsuario).values({ usuarioId: id, aceitouTermosEm: new Date() });
+}
+
+function entrar(id: string | null, verComo: object | null = null): void {
+  estado.sessao = id ? { user: { id, email: `${id}@exemplo.teste`, role: "cliente", name: id }, session: { userId: id }, verComo } : null;
+}
+
+async function criarRoteiro(clienteId: number, titulo = "Roteiro", data = hojeISO()): Promise<number> {
+  const [r] = await db()
+    .insert(roteiros)
+    .values({
+      clienteId,
+      data,
+      tema: `tema de ${titulo}`,
+      origem: "sugerido",
+      objetivo: "alcance",
+      conteudo: { titulo, duracaoS: 40, gancho: "g", corpo: "c", fechamento: "f", chamadaFinal: "salve", cartoes: null, porQueAssim: [], cenas: [], ondeGravar: "aqui", edicao: { textoNaTela: [], ritmoDeCorte: "moderado", recursos: [], audio: null, referencia: null }, evidencias: [], semEvidencia: false, forcaEvidencia: null },
+    })
+    .returning({ id: roteiros.id });
+  return r.id;
+}
+
+async function inserirEdicao(clienteId: number, roteiroId: number, estadoDaEdicao: EstadoDaEdicao, extra: Partial<typeof edicoes.$inferInsert> = {}) {
+  const [e] = await db()
+    .insert(edicoes)
+    .values({ clienteId, roteiroId, estado: estadoDaEdicao, tamanhoBytes: 1000, tipoDoArquivo: "video/mp4", ...extra })
+    .returning({ id: edicoes.id, idPublico: edicoes.idPublico });
+  return e;
+}
+
+/** Uma edição com a prévia pronta e tudo o que o motor precisa para refazer: o bruto no volume, a fala e a energia. */
+async function edicaoNaPrevia(clienteId: number, roteiroId: number) {
+  const e = await inserirEdicao(clienteId, roteiroId, "previa_pronta", { palavras: [{ texto: "oi", inicio: 0, fim: 1 }], energia: { db: [-20], duracao: 6 } });
+  const relativo = nomeRelativoDoBruto(e.id);
+  await mkdir(join(volume, "bruto"), { recursive: true });
+  await writeFile(join(volume, ...relativo.split("/")), "bruto");
+  await db().update(edicoes).set({ caminhoBruto: relativo }).where(eq(edicoes.id, e.id));
+  return e;
+}
+
+const arquivo = (bytes: number, extra: Partial<PedidoDeNovoVideo["videos"][number]> = {}) => ({ nome: "take.mp4", duracaoS: 6, bytes, ...extra });
+const pedido = (roteiroId: number | null, extra: Partial<PedidoDeNovoVideo> = {}): PedidoDeNovoVideo => ({ videos: [arquivo(videoBom.length)], roteiroId, pedido: { jeito: "nada" }, ...extra });
+
+async function linha(idPublico: string) {
+  const [e] = await db().select().from(edicoes).where(eq(edicoes.idPublico, idPublico));
+  return e;
+}
+
+/** Cria pela aba e devolve o id público. Falha o teste se for recusado. */
+async function abrir(clienteId: number, roteiroId: number, bytes = videoBom.length): Promise<string> {
+  const r = await servico().criar(clienteId, pedido(roteiroId, { videos: [arquivo(bytes)] }));
+  expect(r).toMatchObject({ ok: true });
+  if (!r.ok) throw new Error(r.codigo);
+  return r.dado.videoId;
+}
+
+const DA_PAGINA: Record<string, string> = { host: "localhost", origin: "http://localhost" };
+
+function mandar(idPublico: string, corpo: Buffer | ReadableStream<Uint8Array>, tamanho: number, cabecalhos: Record<string, string> = DA_PAGINA) {
+  return enviarRota(
+    new Request(`http://localhost/api/edicao-aba/${idPublico}/video`, {
+      method: "PUT",
+      headers: { "content-type": "video/mp4", "content-length": String(tamanho), ...cabecalhos },
+      body: corpo as BodyInit,
+      duplex: "half",
+    } as RequestInit & { duplex: "half" }),
+    { params: Promise.resolve({ id: idPublico }) },
+  );
+}
+
+async function arquivosNoBruto(): Promise<string[]> {
+  return (await readdir(join(volume, "bruto")).catch(() => [])).sort();
+}
+
+/** Um corpo que o teste alimenta aos poucos, para cancelar no meio do envio. */
+function corpoControlado() {
+  let controle!: ReadableStreamDefaultController<Uint8Array>;
+  const corpo = new ReadableStream<Uint8Array>({ start: (c) => void (controle = c) });
+  return { corpo, controle };
+}
+
+/** Espera o arquivo parcial do envio desta edição aparecer com pelo menos `bytes`. */
+async function esperarParcial(edicaoId: number, bytes: number): Promise<void> {
+  await vi.waitFor(
+    async () => {
+      const nome = (await arquivosNoBruto()).find((n) => n.startsWith(`ed-${edicaoId}.`) && n.endsWith(".parte"));
+      expect(nome).toBeDefined();
+      expect((await stat(join(volume, "bruto", nome!))).size).toBeGreaterThanOrEqual(bytes);
+    },
+    { timeout: 10_000, interval: 25 },
+  );
+}
+
+beforeAll(async () => {
+  pasta = await mkdtemp(join(tmpdir(), "aba-envio-videos-"));
+  volume = await mkdtemp(join(tmpdir(), "aba-envio-volume-"));
+  process.env.EDICAO_PASTA = volume;
+  const imagem = (tamanho: string, taxa: number) => ["-f", "lavfi", "-i", `testsrc2=size=${tamanho}:rate=${taxa}`];
+  const som = ["-f", "lavfi", "-i", "sine=frequency=300:sample_rate=16000"];
+  const codecs = ["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest"];
+  ffmpeg(...imagem("360x640", 15), ...som, "-t", "6", ...codecs, join(pasta, "bom.mp4"));
+  ffmpeg(...imagem("2160x3840", 2), ...som, "-t", "4", ...codecs, join(pasta, "quatro-k.mp4"));
+  videoBom = await readFile(join(pasta, "bom.mp4"));
+  video4k = await readFile(join(pasta, "quatro-k.mp4"));
+
+  await resetarSchema(db());
+  const [nicho] = await db().insert(nichos).values({ slug: "aba-envio", nome: "Aba envio", termos: [] }).returning();
+  const perfis = { instagram: null, tiktok: null, youtube: null };
+  const marcas = await db()
+    .insert(clientes)
+    .values([
+      { nome: "[teste] Marca do envio A", nichoId: nicho.id, perfis },
+      { nome: "[teste] Marca do envio B", nichoId: nicho.id, perfis },
+    ])
+    .returning({ id: clientes.id });
+  [marcaA, marcaB] = marcas.map((m) => m.id);
+  await criarPessoa("envio-a", marcaA);
+  await criarPessoa("envio-a2", marcaA);
+  await criarPessoa("envio-b", marcaB);
+}, 180_000);
+
+afterAll(async () => {
+  if (anteriorEdicaoPasta === undefined) delete process.env.EDICAO_PASTA;
+  else process.env.EDICAO_PASTA = anteriorEdicaoPasta;
+  await rm(pasta, { recursive: true, force: true });
+  await rm(volume, { recursive: true, force: true });
+  vi.unstubAllEnvs();
+  await getPool().end();
+});
+
+beforeEach(async () => {
+  await db().delete(edicoes);
+  await db().delete(roteiros);
+  await db().update(preferenciasUsuario).set({ aceitouTermosEm: new Date() });
+  await rm(join(volume, "bruto"), { recursive: true, force: true });
+  vi.stubEnv("EDICAO_ABA_ATIVA", "1");
+  entrar("envio-a");
+  estado.verComo = false;
+  estado.barrada = false;
+  estado.enfileirados.length = 0;
+  enfileirarDecisao.mockClear();
+});
+
+// ---------------------------------------------------------------------------
+
+describe("criar pela aba: o que se manda", () => {
+  it("um vídeo com o roteiro de hoje e 'deixar com a gente' abre a edição da marca, em nome da pessoa, e gasta uma edição do mês", async () => {
+    const roteiro = await criarRoteiro(marcaA, "O de hoje");
+
+    const id = await abrir(marcaA, roteiro);
+
+    expect(await linha(id)).toMatchObject({ clienteId: marcaA, roteiroId: roteiro, criadaPor: "envio-a", estado: "subindo", tamanhoBytes: videoBom.length });
+    expect(await servico().listar(marcaA)).toMatchObject([{ id, titulo: "O de hoje", estado: "enviando" }]);
+    expect((await usoDoMes(marcaA)).usadas).toBe(1);
+  });
+
+  it("o .MOV do iPhone, com a extensão em maiúsculas e sem tipo, é aceito", async () => {
+    const roteiro = await criarRoteiro(marcaA);
+
+    expect(await servico().criar(marcaA, pedido(roteiro, { videos: [arquivo(1000, { nome: "IMG_1234.MOV" })] }))).toMatchObject({ ok: true });
+  });
+
+  it.each([
+    ["nenhum vídeo", { videos: [] }, "sem-videos", null],
+    ["dois vídeos", { videos: [arquivo(10), arquivo(10)] }, "videos-demais", frasesDoEnvioAindaNaoLigado.umVideoPorVez],
+    ["sem roteiro", { roteiroId: null }, "sem-roteiro", frasesDoEnvioAindaNaoLigado.semRoteiro],
+    ["pedido escrito", { pedido: { jeito: "escrever" as const, texto: "curtinho" } }, "ainda-nao-ligado", frasesDoEnvioAindaNaoLigado.pedidoPorTexto],
+    ["pedido falado", { pedido: { jeito: "falar" as const, texto: "curtinho" } }, "ainda-nao-ligado", frasesDoEnvioAindaNaoLigado.pedidoPorTexto],
+    ["referência do setor", { pedido: { jeito: "referencia" as const, origem: { tipo: "setor" as const, referenciaId: "1" } } }, "ainda-nao-ligado", frasesDoEnvioAindaNaoLigado.referencia],
+    ["referência por link", { pedido: { jeito: "referencia" as const, origem: { tipo: "link" as const, url: "https://exemplo.invalido/v" } } }, "ainda-nao-ligado", frasesDoEnvioAindaNaoLigado.referencia],
+  ])("%s: recusado com o motivo, sem abrir edição nem gastar", async (_nome, extra, codigo, frase) => {
+    const roteiro = await criarRoteiro(marcaA);
+
+    const r = await servico().criar(marcaA, pedido(roteiro, extra));
+
+    expect(r).toMatchObject({ ok: false, codigo, ...(frase ? { frase } : {}) });
+    expect(await db().select().from(edicoes)).toEqual([]);
+    expect((await usoDoMes(marcaA)).usadas).toBe(0);
+  });
+
+  it("o roteiro tem de ser de hoje e desta marca: o de ontem, o da outra marca e um inventado respondem igual", async () => {
+    const ontem = await criarRoteiro(marcaA, "Ontem", "2020-01-01");
+    const daOutra = await criarRoteiro(marcaB, "Da outra");
+
+    const respostas = [await servico().criar(marcaA, pedido(ontem)), await servico().criar(marcaA, pedido(daOutra)), await servico().criar(marcaA, pedido(2_000_000_000))];
+
+    expect(respostas[0]).toMatchObject({ ok: false, codigo: "sem-roteiro" });
+    expect(respostas[1]).toEqual(respostas[0]);
+    expect(respostas[2]).toEqual(respostas[0]);
+    expect(await db().select().from(edicoes)).toEqual([]);
+  });
+
+  it("sem os termos em vigor aceitos não cria nada", async () => {
+    const roteiro = await criarRoteiro(marcaA);
+    const recusa = async () => expect(await servico().criar(marcaA, pedido(roteiro))).toMatchObject({ ok: false, codigo: "termos-pendentes" });
+
+    await db().update(preferenciasUsuario).set({ aceitouTermosEm: new Date(VERSAO_TERMOS_EM.getTime() - 1000) }).where(eq(preferenciasUsuario.usuarioId, "envio-a"));
+    await recusa();
+    await db().update(preferenciasUsuario).set({ aceitouTermosEm: null }).where(eq(preferenciasUsuario.usuarioId, "envio-a"));
+    await recusa();
+    expect(await db().select().from(edicoes)).toEqual([]);
+  });
+
+  it("no 'ver como' e sem sessão não há em nome de quem criar", async () => {
+    const roteiro = await criarRoteiro(marcaA);
+
+    entrar("envio-a", { pessoa: "outra" });
+    expect(await servico().criar(marcaA, pedido(roteiro))).toMatchObject({ ok: false, codigo: "video-nao-achado" });
+    entrar(null);
+    expect(await servico().criar(marcaA, pedido(roteiro))).toMatchObject({ ok: false, codigo: "video-nao-achado" });
+    expect(await db().select().from(edicoes)).toEqual([]);
+  });
+
+  it("disco crítico, tipo errado, vazio e grande demais não abrem edição", async () => {
+    const roteiro = await criarRoteiro(marcaA);
+    const limparAgora = vi.fn(async () => undefined);
+    const comDiscoCheio = servico({ disco: { medir: async () => ({ usadoPercentual: 95 }), limites: { atencao: 80, critico: 90 }, limparAgora } });
+
+    expect(await comDiscoCheio.criar(marcaA, pedido(roteiro))).toMatchObject({ ok: false, codigo: "disco-cheio" });
+    expect(limparAgora).toHaveBeenCalled();
+    for (const [video, codigo] of [
+      [arquivo(1000, { nome: "planilha.avi" }), "arquivo-tipo"],
+      [arquivo(1000, { nome: "take.mp4", tipo: "image/png" }), "arquivo-tipo"],
+      [arquivo(0), "arquivo-vazio"],
+      [arquivo(LIMITES_DA_EDICAO.bytesMax + 1), "arquivo-grande"],
+    ] as const) {
+      expect(await servico().criar(marcaA, pedido(roteiro, { videos: [video] })), codigo).toMatchObject({ ok: false, codigo });
+    }
+    expect(await db().select().from(edicoes)).toEqual([]);
+  });
+
+  it("o teto de 30 do mês e o teto de gasto valem", async () => {
+    const roteiro = await criarRoteiro(marcaA);
+    const outro = await criarRoteiro(marcaA);
+    await inserirEdicao(marcaA, outro, "falhou", { custoIaUsd: "100" });
+
+    expect(await servico().criar(marcaA, pedido(roteiro))).toMatchObject({ ok: false, codigo: "teto-do-mes" });
+
+    await db().delete(edicoes);
+    for (let i = 0; i < LIMITES_DA_EDICAO.edicoesPorMes; i++) await inserirEdicao(marcaA, outro, "pronta");
+    expect(await servico().criar(marcaA, pedido(roteiro))).toMatchObject({ ok: false, codigo: "limite-do-mes" });
+  });
+
+  it("duplo toque: os dois pedidos voltam com o mesmo id e gastam uma edição só", async () => {
+    const roteiro = await criarRoteiro(marcaA);
+
+    const [um, dois] = await Promise.all([servico().criar(marcaA, pedido(roteiro)), servico().criar(marcaA, pedido(roteiro))]);
+
+    expect(um).toMatchObject({ ok: true });
+    expect(dois).toEqual(um);
+    expect(await db().select().from(edicoes)).toHaveLength(1);
+  });
+
+  it("pedir de novo antes de o arquivo começar devolve o mesmo id; outro arquivo, outra pessoa ou o envio já começado, não", async () => {
+    const roteiro = await criarRoteiro(marcaA);
+    const id = await abrir(marcaA, roteiro);
+
+    expect(await abrir(marcaA, roteiro)).toBe(id);
+    expect(await servico().criar(marcaA, pedido(roteiro, { videos: [arquivo(videoBom.length + 1)] }))).toMatchObject({ ok: false, codigo: "em-andamento" });
+    entrar("envio-a2");
+    expect(await servico().criar(marcaA, pedido(roteiro))).toMatchObject({ ok: false, codigo: "em-andamento" });
+    entrar("envio-a");
+    await db().update(edicoes).set({ estado: "enviando" });
+    expect(await servico().criar(marcaA, pedido(roteiro))).toMatchObject({ ok: false, codigo: "em-andamento" });
+    expect(await db().select().from(edicoes)).toHaveLength(1);
+  });
+
+  it("na última vaga do mês, dois pedidos ao mesmo tempo: um entra e o outro ouve que o mês acabou", async () => {
+    const usado = await criarRoteiro(marcaA);
+    for (let i = 0; i < LIMITES_DA_EDICAO.edicoesPorMes - 1; i++) await inserirEdicao(marcaA, usado, "pronta");
+    const [um, dois] = [await criarRoteiro(marcaA, "um"), await criarRoteiro(marcaA, "dois")];
+
+    const respostas = await Promise.all([servico().criar(marcaA, pedido(um)), servico().criar(marcaA, pedido(dois))]);
+
+    expect(respostas.filter((r) => r.ok)).toHaveLength(1);
+    expect(respostas.find((r) => !r.ok)).toMatchObject({ codigo: "limite-do-mes" });
+    const contadas = await db()
+      .select({ id: edicoes.id })
+      .from(edicoes)
+      .where(and(eq(edicoes.clienteId, marcaA), ne(edicoes.estado, "falhou")));
+    expect(contadas).toHaveLength(LIMITES_DA_EDICAO.edicoesPorMes);
+  });
+});
+
+describe("o envio do arquivo pelo id público", () => {
+  it("confere os bytes, guarda no volume, põe na fila da transcrição e o vídeo passa a editando", async () => {
+    const id = await abrir(marcaA, await criarRoteiro(marcaA));
+
+    const resposta = await mandar(id, videoBom, videoBom.length);
+
+    expect([resposta.status, await resposta.json()]).toEqual([200, { ok: true }]);
+    const e = await linha(id);
+    expect(e).toMatchObject({ estado: "guardado", caminhoBruto: nomeRelativoDoBruto(e.id), largura: 360, altura: 640 });
+    expect((await readFile(join(volume, ...nomeRelativoDoBruto(e.id).split("/")))).equals(videoBom)).toBe(true);
+    expect(estado.enfileirados).toEqual([{ fila: FILAS.transcreverEdicao, dados: { edicaoId: e.id } }]);
+    expect(await servico().listar(marcaA)).toMatchObject([{ id, estado: "editando", etapa: "ouvindo" }]);
+  });
+
+  it("um vídeo que não serve é recusado com a frase, não fica no disco nem conta no mês, e aparece como falha", async () => {
+    const id = await abrir(marcaA, await criarRoteiro(marcaA), video4k.length);
+
+    const resposta = await mandar(id, video4k, video4k.length);
+
+    expect([resposta.status, await resposta.json()]).toEqual([422, { erro: fraseDaEdicao("qualidade-alta"), codigo: "qualidade-alta" }]);
+    expect(await arquivosNoBruto()).toEqual([]);
+    expect((await usoDoMes(marcaA)).usadas).toBe(0);
+    expect(await servico().listar(marcaA)).toMatchObject([{ id, estado: "falhou", falha: "qualidade-alta" }]);
+  });
+
+  it("outra marca, sem sessão, 'ver como', origem de fora, chave desligada e assinatura vencida: nada é gravado", async () => {
+    const id = await abrir(marcaA, await criarRoteiro(marcaA));
+    const status = async (cabecalhos?: Record<string, string>) => (await mandar(id, videoBom, videoBom.length, cabecalhos)).status;
+
+    entrar("envio-b");
+    expect(await status()).toBe(404);
+    entrar(null);
+    expect(await status()).toBe(401);
+    entrar("envio-a");
+    estado.verComo = true;
+    expect(await status()).toBe(403);
+    estado.verComo = false;
+    expect(await status({ host: "localhost", origin: "https://outro.exemplo.teste" })).toBe(403);
+    vi.stubEnv("EDICAO_ABA_ATIVA", "");
+    expect(await status()).toBe(404);
+    vi.stubEnv("EDICAO_ABA_ATIVA", "1");
+    estado.barrada = true;
+    expect(await status()).toBe(402);
+
+    expect((await linha(id)).estado).toBe("subindo");
+    expect(await arquivosNoBruto()).toEqual([]);
+  });
+});
+
+describe("cancelar o envio", () => {
+  const CANCELADO = fraseDaEdicao("envio-cancelado");
+
+  it("antes de o arquivo chegar: some da aba, não conta no mês, cancelar de novo não é erro e dá para mandar outro", async () => {
+    const roteiro = await criarRoteiro(marcaA);
+    const id = await abrir(marcaA, roteiro);
+
+    expect(await servico().cancelar(marcaA, id)).toEqual({ ok: true, dado: null });
+
+    expect(await linha(id)).toMatchObject({ estado: "falhou", motivo: CANCELADO, caminhoBruto: null });
+    expect(await servico().listar(marcaA)).toEqual([]);
+    expect(await servico().obter(marcaA, id)).toBeNull();
+    expect((await usoDoMes(marcaA)).usadas).toBe(0);
+    expect(await servico().cancelar(marcaA, id)).toEqual({ ok: true, dado: null });
+    expect(await abrir(marcaA, roteiro)).not.toBe(id);
+    // O envio que chega depois do cancelamento não entra na edição cancelada.
+    expect((await mandar(id, videoBom, videoBom.length)).status).toBe(409);
+    expect(await arquivosNoBruto()).toEqual([]);
+  });
+
+  it("no meio do envio: o que chegava não fica no disco, o envio termina recusado e a edição fica cancelada", async () => {
+    const id = await abrir(marcaA, await criarRoteiro(marcaA));
+    const { id: numero } = await linha(id);
+    const { corpo, controle } = corpoControlado();
+    const metade = Math.floor(videoBom.length / 2);
+    const envio = mandar(id, corpo, videoBom.length);
+    controle.enqueue(new Uint8Array(videoBom.subarray(0, metade)));
+    await esperarParcial(numero, metade);
+
+    expect(await servico().cancelar(marcaA, id)).toEqual({ ok: true, dado: null });
+    controle.enqueue(new Uint8Array(videoBom.subarray(metade)));
+    controle.close();
+
+    expect((await envio).status).toBeGreaterThanOrEqual(400);
+    expect(await arquivosNoBruto()).toEqual([]);
+    expect(await linha(id)).toMatchObject({ estado: "falhou", motivo: CANCELADO, caminhoBruto: null, recebidaEm: null });
+    expect(estado.enfileirados).toEqual([]);
+  });
+
+  it("no meio de um envio que depois quebra: a falha do envio não passa por cima do cancelado", async () => {
+    const id = await abrir(marcaA, await criarRoteiro(marcaA));
+    const { id: numero } = await linha(id);
+    const { corpo, controle } = corpoControlado();
+    const envio = mandar(id, corpo, videoBom.length);
+    controle.enqueue(new Uint8Array(videoBom.subarray(0, 1000)));
+    await esperarParcial(numero, 1000);
+
+    expect(await servico().cancelar(marcaA, id)).toEqual({ ok: true, dado: null });
+    controle.error(new Error("a rede caiu"));
+
+    expect((await envio).status).toBe(400);
+    expect(await arquivosNoBruto()).toEqual([]);
+    expect(await linha(id)).toMatchObject({ estado: "falhou", motivo: CANCELADO });
+  });
+
+  it("o navegador aborta antes de pedir o cancelamento: o envio dado como interrompido vira cancelado", async () => {
+    const id = await abrir(marcaA, await criarRoteiro(marcaA));
+    const { corpo, controle } = corpoControlado();
+    const envio = mandar(id, corpo, videoBom.length);
+    controle.enqueue(new Uint8Array(videoBom.subarray(0, 1000)));
+    controle.error(new Error("abortado"));
+    expect((await envio).status).toBe(400);
+    expect(await linha(id)).toMatchObject({ estado: "falhou", motivo: fraseDaEdicao("envio-interrompido") });
+
+    expect(await servico().cancelar(marcaA, id)).toEqual({ ok: true, dado: null });
+
+    expect(await linha(id)).toMatchObject({ estado: "falhou", motivo: CANCELADO });
+    expect(await servico().listar(marcaA)).toEqual([]);
+  });
+
+  it("só apaga o que é do envio desta edição", async () => {
+    const id = await abrir(marcaA, await criarRoteiro(marcaA));
+    const { id: numero } = await linha(id);
+    const desta = [`ed-${numero}.video`, `ed-${numero}.0123456789ab.parte`];
+    const alheios = [`ed-${numero}1.0123456789ab.parte`, `ed-${numero}1.video`, `ed-${numero}.anotacao`, `ed-${numero + 1000}.video`];
+    await mkdir(join(volume, "bruto"), { recursive: true });
+    for (const nome of [...desta, ...alheios]) await writeFile(join(volume, "bruto", nome), "x");
+
+    await servico().cancelar(marcaA, id);
+
+    expect(await arquivosNoBruto()).toEqual(alheios.sort());
+    for (const nome of desta) expect(existsSync(join(volume, "bruto", nome))).toBe(false);
+  });
+
+  it("só o que está sendo enviado se cancela, e só pela própria marca", async () => {
+    const roteiro = await criarRoteiro(marcaA);
+    const outros: [EstadoDaEdicao, Partial<typeof edicoes.$inferInsert>][] = [
+      ["guardado", {}],
+      ["previa_pronta", {}],
+      ["pronta", {}],
+      ["falhou", { motivo: fraseDaEdicao("arquivo-tipo") }],
+      // Interrompido só vale se o arquivo nunca chegou inteiro.
+      ["falhou", { motivo: fraseDaEdicao("envio-interrompido"), recebidaEm: new Date() }],
+    ];
+    for (const [estadoDaEdicao, extra] of outros) {
+      const e = await inserirEdicao(marcaA, roteiro, estadoDaEdicao, extra);
+      const antes = await linha(e.idPublico);
+      expect(await servico().cancelar(marcaA, e.idPublico), estadoDaEdicao).toMatchObject({ ok: false, codigo: "nao-e-a-hora" });
+      expect(await linha(e.idPublico)).toEqual(antes);
+    }
+    const enviando = await inserirEdicao(marcaA, roteiro, "enviando");
+    expect(await servico().cancelar(marcaB, enviando.idPublico)).toMatchObject({ ok: false, codigo: "video-nao-achado" });
+    expect((await linha(enviando.idPublico)).estado).toBe("enviando");
+  });
+});
+
+describe("pedir mudança na prévia", () => {
+  it("o pedido, limpo, entra na decisão seguinte e o vídeo passa a refazendo", async () => {
+    const e = await edicaoNaPrevia(marcaA, await criarRoteiro(marcaA));
+
+    const r = await servico().pedirMudanca(marcaA, e.idPublico, "  tirar   o começo\ne deixar a legenda maior ");
+
+    expect(r).toMatchObject({ ok: true, dado: { id: e.idPublico, estado: "editando", etapa: "refazendo", ajustesRestantes: 2, pedido: null } });
+    expect(await linha(e.idPublico)).toMatchObject({ estado: "transcrito", refeitas: 1, pedidosDeAjuste: ["tirar o começo e deixar a legenda maior"] });
+    expect(enfileirarDecisao).toHaveBeenCalledExactlyOnceWith(e.id, 1);
+  });
+
+  it("até três pedidos: o quarto é recusado e o botão apaga", async () => {
+    const e = await edicaoNaPrevia(marcaA, await criarRoteiro(marcaA));
+    const voltar = () => db().update(edicoes).set({ estado: "previa_pronta" }).where(eq(edicoes.id, e.id));
+
+    for (const n of [1, 2, 3]) {
+      expect(await servico().pedirMudanca(marcaA, e.idPublico, `pedido ${n}`), `pedido ${n}`).toMatchObject({ ok: true });
+      await voltar();
+    }
+
+    expect(await servico().pedirMudanca(marcaA, e.idPublico, "mais um")).toMatchObject({ ok: false, codigo: "refazer-demais" });
+    expect((await servico().obter(marcaA, e.idPublico))?.acoes.pedirMudanca).toEqual({ disponivel: false, motivo: "ajustes-esgotados" });
+    expect((await linha(e.idPublico)).pedidosDeAjuste).toHaveLength(3);
+    expect(enfileirarDecisao).toHaveBeenCalledTimes(3);
+  });
+
+  it("vazio, longo demais e fora da hora não gastam nada; 300 letras ainda cabem", async () => {
+    const roteiro = await criarRoteiro(marcaA);
+    const e = await edicaoNaPrevia(marcaA, roteiro);
+    const enviando = await inserirEdicao(marcaA, roteiro, "enviando");
+
+    expect(await servico().pedirMudanca(marcaA, e.idPublico, " \n ")).toMatchObject({ ok: false, codigo: "motivo-vazio" });
+    expect(await servico().pedirMudanca(marcaA, e.idPublico, "a".repeat(301))).toMatchObject({ ok: false, codigo: "pedido-grande" });
+    expect(await servico().pedirMudanca(marcaA, enviando.idPublico, "x")).toMatchObject({ ok: false, codigo: "nao-e-a-hora" });
+    expect(await linha(e.idPublico)).toMatchObject({ estado: "previa_pronta", refeitas: 0, pedidosDeAjuste: null });
+    expect(enfileirarDecisao).not.toHaveBeenCalled();
+
+    expect(await servico().pedirMudanca(marcaA, e.idPublico, "a".repeat(300))).toMatchObject({ ok: true });
+  });
+
+  it("sem o bruto ou sem a fala guardados, o motor não refaz", async () => {
+    const e = await edicaoNaPrevia(marcaA, await criarRoteiro(marcaA));
+    await db().update(edicoes).set({ palavras: null }).where(eq(edicoes.id, e.id));
+
+    expect((await servico().obter(marcaA, e.idPublico))?.acoes.pedirMudanca).toEqual({ disponivel: false, motivo: "arquivo-saiu" });
+    expect(await servico().pedirMudanca(marcaA, e.idPublico, "x")).toMatchObject({ ok: false, codigo: "arquivo-saiu" });
+    expect(enfileirarDecisao).not.toHaveBeenCalled();
+  });
+});
