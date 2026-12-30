@@ -43,7 +43,8 @@ import { cancelarAction, criarAction, lerVideoAction } from "./acoes";
 import { enviarVideos, lerDuracaoDoVideo, type ArquivoParaEnviar, type ResultadoDoEnvio } from "./enviar-videos";
 import { enviarVideosDeExemplo } from "./enviar-videos-de-exemplo";
 import styles from "./NovoVideo.module.css";
-import { avisoDaRecusaDoEnvio, avisoDaRecusaDoPedido, type AvisoDeErro } from "./recusa-do-envio";
+import { avisoDaRecusaDoEnvio, avisoDaRecusaDoPedido, avisoSemSessao, type AvisoDeErro } from "./recusa-do-envio";
+import { sessaoAcabou } from "./sessao-acabou";
 
 type Props = {
   aberto: boolean;
@@ -328,7 +329,9 @@ export function NovoVideo({ aberto, aoFechar, fecharENavegar, aoMudarOcupado, co
     } catch (falha) {
       unstable_rethrow(falha);
       setFase("preencher");
-      setErro({ frase: tratarFalha(falha, t.envio.falhou, t.envio.caiu) });
+      const frase = tratarFalha(falha, t.envio.falhou, t.envio.caiu);
+      // Um erro que não é de rede pode ser a sessão que acabou: o middleware barra a ação antes de ela responder.
+      setErro(frase === t.envio.falhou && (await sessaoAcabou()) ? avisoSemSessao() : { frase });
     } finally {
       emCurso.current = false;
       setCriando(false);

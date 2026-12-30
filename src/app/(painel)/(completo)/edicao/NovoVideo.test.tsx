@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   enviarVideos: vi.fn(),
   enviarDeExemplo: vi.fn(),
   lerDuracaoDoVideo: vi.fn(),
+  getSession: vi.fn(),
 }));
 
 vi.mock("next/navigation", async (original) => ({
@@ -39,6 +40,9 @@ vi.mock("./acoes", () => ({
 vi.mock("./enviar-videos", () => ({
   enviarVideos: (...args: unknown[]) => mocks.enviarVideos(...args),
   lerDuracaoDoVideo: (...args: unknown[]) => mocks.lerDuracaoDoVideo(...args),
+}));
+vi.mock("@/lib/auth-client", () => ({
+  authClient: { getSession: (...args: unknown[]) => mocks.getSession(...args) },
 }));
 vi.mock("./enviar-videos-de-exemplo", () => ({
   enviarVideosDeExemplo: (...args: unknown[]) => mocks.enviarDeExemplo(...args),
@@ -99,6 +103,7 @@ function jeito(nome: string) {
 beforeEach(() => {
   for (const m of Object.values(mocks)) m.mockReset();
   mocks.lerDuracaoDoVideo.mockResolvedValue(40);
+  mocks.getSession.mockResolvedValue({ data: { user: { id: "u" } }, error: null });
 });
 
 afterEach(() => {
@@ -367,6 +372,29 @@ describe("enviar", () => {
     await tocar(botaoEnviar());
     expect(screen.getByRole("alert").textContent).toContain(t.recusa.semSessao);
     expect(screen.getByRole("link", { name: t.recusa.entrar }).getAttribute("href")).toBe("/entrar");
+  });
+
+  it("sem o cookie, o middleware manda a ação para /entrar e só chega um erro: a tela confere o login e manda entrar de novo", async () => {
+    mocks.criarAction.mockRejectedValue(new Error("An unexpected response was received from the server."));
+    mocks.getSession.mockResolvedValue({ data: null, error: null });
+    await prontoParaEnviar();
+    await tocar(botaoEnviar());
+    expect(screen.getByRole("alert").textContent).toContain(t.recusa.semSessao);
+    expect(screen.getByRole("link", { name: t.recusa.entrar }).getAttribute("href")).toBe("/entrar");
+    expect(botaoEnviar().disabled).toBe(false);
+    expect(mocks.enviarDeExemplo).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["com a sessão de pé", () => mocks.getSession.mockResolvedValue({ data: { user: { id: "u" } }, error: null })],
+    ["sem conseguir conferir", () => mocks.getSession.mockRejectedValue(new Error("AbortError"))],
+    ["com o login respondendo erro", () => mocks.getSession.mockResolvedValue({ data: null, error: { status: 500 } })],
+  ])("um erro do servidor %s continua com a frase de sempre", async (_caso, preparar) => {
+    mocks.criarAction.mockRejectedValue(new Error("An unexpected response was received from the server."));
+    preparar();
+    await prontoParaEnviar();
+    await tocar(botaoEnviar());
+    expect(screen.getByRole("alert").textContent).toBe(t.envio.falhou);
   });
 
   it("quando a ação redireciona (cobrança), nada é mostrado nem enviado", async () => {
