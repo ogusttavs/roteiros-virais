@@ -176,7 +176,7 @@ describe("o portão da cobrança", () => {
 
   it("mandar um vídeo novo gasta uma edição; as outras ações usam o portão comum", async () => {
     await criarAction(PEDIDO_VALIDO);
-    expect(mocks.exigirAssinaturaValida).toHaveBeenLastCalledWith({ gasto: "edicao" });
+    expect(mocks.exigirAssinaturaValida).toHaveBeenLastCalledWith({ gasto: "edicao", repetido: expect.any(Function) });
 
     await aprovarAction("ex-11-3");
     expect(mocks.exigirAssinaturaValida.mock.calls.at(-1)).toEqual([]);

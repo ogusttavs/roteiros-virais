@@ -299,6 +299,11 @@ export interface ServicoDaAbaEdicao {
    *  - mais de um vídeo: o teto de tamanho, quantidade e duração somada vale sobre os bytes que chegam, não sobre o que o pedido declara.
    */
   criar(marcaId: MarcaId, pedido: PedidoDeNovoVideo): Promise<Resultado<{ videoId: IdDoVideo }>>;
+  /**
+   * O pedido repete um envio já aberto e ainda não começado (a resposta de `criar` se perdeu no caminho)? Sim quer dizer que `criar` devolve o mesmo id sem abrir edição nova, e é o que o portão do
+   * teste usa para não barrar quem está na última vaga. Só lê.
+   */
+  repeteEnvioAberto(marcaId: MarcaId, pedido: PedidoDeNovoVideo): Promise<boolean>;
   /** Só enquanto o vídeo está "enviando". */
   cancelar(marcaId: MarcaId, videoId: IdDoVideo): Promise<Resultado<null>>;
   /** De "para ver" para a montagem do vídeo final. */

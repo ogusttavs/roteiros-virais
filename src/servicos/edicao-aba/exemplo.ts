@@ -368,6 +368,11 @@ export function criarServicoDeExemplo(opcoes: { agora?: () => number } = {}): Se
       };
     },
 
+    // No exemplo nada é gravado, então nada conta no teto do teste.
+    async repeteEnvioAberto() {
+      return false;
+    },
+
     async criar(marca, pedido): Promise<Resultado<{ videoId: IdDoVideo }>> {
       const loja = lojaDa(marca);
       if (pedido.videos.length === 0) return recusar("sem-videos");

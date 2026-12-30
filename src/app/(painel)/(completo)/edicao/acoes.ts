@@ -72,7 +72,15 @@ export async function criarAction(pedido: unknown): Promise<RespostaDaAcao<{ vid
   if (!abaEdicaoAtiva()) return recusar("video-nao-achado");
   const recusaVerComo = await recusaDoVerComo();
   if (recusaVerComo) return { ok: false, erro: recusaVerComo };
-  await exigirAssinaturaValida({ gasto: "edicao" });
+  await exigirAssinaturaValida({
+    gasto: "edicao",
+    // Teto do teste: quem repete o pedido cuja resposta se perdeu recebe o mesmo vídeo, em vez de ouvir que os vídeos do teste acabaram.
+    repetido: async () => {
+      const repetido = pedidoDeNovoVideoSchema.safeParse(pedido);
+      const daSessao = await marcaDaSessao();
+      return repetido.success && daSessao !== null && servicoDaAba().repeteEnvioAberto(daSessao, repetido.data);
+    },
+  });
   const lido = pedidoDeNovoVideoSchema.safeParse(pedido);
   const marca = await marcaDaSessao();
   if (marca === null) return recusar("video-nao-achado");

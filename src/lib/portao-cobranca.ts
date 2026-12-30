@@ -21,8 +21,11 @@ import { sessaoDoPainel } from "@/lib/ver-como";
 import { marcaPrecisaAssinar } from "@/servicos/assinatura";
 import { briefingCompleto, clienteAtivoDoUsuario } from "@/servicos/clientes";
 
-/** `gasto` (E63): a ação cria um roteiro ou manda um vídeo para editar; o teto do teste de quem criou a conta sozinho confere o tanto de cada um. */
-export type OpcoesDoPortao = { soDepoisDoBriefing?: boolean; gasto?: GastoQueConta };
+/**
+ * `gasto` (E63): a ação cria um roteiro ou manda um vídeo para editar; o teto do teste de quem criou a conta sozinho confere o tanto de cada um. `repetido` (só com `gasto: "edicao"`): perguntado quando o
+ * teto de vídeos barraria, para quem só repete um envio já aberto não ficar de fora.
+ */
+export type OpcoesDoPortao = { soDepoisDoBriefing?: boolean; gasto?: GastoQueConta; repetido?: () => Promise<boolean> };
 
 export const FRASE_ASSINATURA_NECESSARIA = "Para continuar, a conta precisa de uma assinatura ativa.";
 
