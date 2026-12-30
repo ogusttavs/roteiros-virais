@@ -59,6 +59,7 @@ const CONTROLES: { arquivo: string; classe: string; propriedades: Propriedade[];
   { arquivo: "./[id]/VideoTela.module.css", classe: "ideia", propriedades: ["min-height"], descricao: "a ideia de pedido" },
 
   { arquivo: "./NovoVideo.module.css", classe: "remover", propriedades: ["height", "width"], descricao: "o botão de tirar um vídeo" },
+  { arquivo: "./NovoVideo.module.css", classe: "linkDoAviso", propriedades: ["min-height"], descricao: "o caminho para resolver um aviso" },
   { arquivo: "./NovoVideo.module.css", classe: "jeitoCorpo", propriedades: ["min-height"], descricao: "cada jeito de pedir" },
 
   { arquivo: "./[id]/linha-do-tempo/LinhaDoTempoTela.module.css", classe: "voltar", propriedades: ["min-height"], descricao: "o Voltar da linha do tempo" },

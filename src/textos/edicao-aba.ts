@@ -173,14 +173,31 @@ export const textosEdicaoAba = {
       adicionar: "Adicionar mais um vídeo",
       lendo: "Lendo o vídeo",
     },
+    /** Quando o servidor aceita um vídeo por vez: os mesmos textos, no singular. */
+    um: {
+      titulo: "Seu vídeo",
+      escolher: "Escolher o vídeo",
+      escolherAjuda: "Mande um vídeo gravado no celular. A gente corta e monta.",
+      regras: `Grave em pé, em HD (1080p). Um vídeo de até ${minutosNoTotal} minutos e ${megasPorVideo} MB. Fale perto do microfone.`,
+      nomeDoVideo: () => "Seu vídeo",
+      tirar: () => "Tirar o vídeo",
+      adicionar: "Trocar o vídeo",
+      envioTitulo: "Enviando seu vídeo",
+      progresso: "Envio do vídeo",
+    },
     roteiro: {
       titulo: "Usar o roteiro de hoje",
       ajuda: (titulo: string) => `${titulo}. A gente edita seguindo o que você escreveu: a fala, o que entra na tela e o ritmo.`,
       qual: "Qual roteiro",
+      deHoje: "O roteiro de hoje",
+      semHoje: "Você ainda não tem o roteiro de hoje. Gere o roteiro em Hoje e volte para enviar o vídeo.",
+      irParaHoje: "Ir para Hoje",
     },
     jeitos: {
       grupo: "Como você quer pedir",
       titulo: "O que você quer do vídeo?",
+      /** Quando o servidor só aceita um jeito, não há o que escolher. */
+      tituloSemEscolha: "Como vamos editar",
       referencia: { nome: "Um vídeo como referência", ajuda: "Mostre um vídeo de que você gostou e a gente copia o jeito de editar." },
       falar: { nome: "Falar o que você quer", ajuda: "Grave um áudio curto contando o que quer." },
       escrever: { nome: "Escrever o que você quer", ajuda: "Conte em poucas linhas." },
@@ -227,6 +244,7 @@ export const textosEdicaoAba = {
       semArquivoDeReferencia: "Escolha o vídeo de referência, ou escolha Deixar com a gente.",
       semReferenciaDoSetor: "Escolha uma referência da lista, ou escolha Deixar com a gente.",
       aindaLendo: "Espere a gente ler os vídeos que você escolheu.",
+      semRoteiro: "Gere o roteiro de hoje para continuar.",
     },
     envio: {
       titulo: "Enviando seus vídeos",
@@ -237,10 +255,19 @@ export const textosEdicaoAba = {
       naoFechar: tela.naoFechar,
       cancelar: tela.cancelarEnvio,
       falhou: "Não deu para enviar agora. Veja se a internet está funcionando e tente de novo.",
+      /** A rede caiu: o vídeo continua escolhido e tentar de novo não gasta outra edição (o servidor aceita o pedido repetido). */
+      caiu: "A conexão caiu antes de terminar. Seu vídeo continua escolhido: quando a internet voltar, toque em Enviar para editar de novo. Isso não gasta outra edição.",
       cancelado: "O envio foi cancelado.",
       // Quando desfazer o pedido também não dá (ou a resposta se perde), ele pode ter ficado no servidor: a frase não pode dizer que foi desfeito.
-      falhouSemDesfazer: "Não deu para enviar agora, e o pedido pode ter ficado em Seus vídeos. Abra lá para ver.",
       canceladoSemDesfazer: "O envio parou, mas o pedido pode ter ficado em Seus vídeos. Abra lá para ver.",
+    },
+    /** As recusas do servidor que chegam sem frase própria para a pessoa. */
+    recusa: {
+      semSessao: "Sua sessão acabou. Entre de novo para enviar o vídeo.",
+      entrar: "Entrar de novo",
+      semAssinatura: "Para continuar, a conta precisa de uma assinatura ativa.",
+      assinar: "Ver a assinatura",
+      semPermissao: "Não deu para enviar com esta conta agora. Atualize a página e tente de novo.",
     },
     avisoDoExemplo: "Nada é enviado de verdade nesta versão de exemplo.",
   },

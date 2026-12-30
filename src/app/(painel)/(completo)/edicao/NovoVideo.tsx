@@ -1,8 +1,9 @@
 "use client";
 
 import { Check, Link2, Mic, Plus, Sparkles, Type, Upload, X } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import Link from "next/link";
+import { unstable_rethrow, useRouter } from "next/navigation";
+import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 
 import type { ContextoDoNovoVideo } from "@/servicos/edicao-aba/contrato";
 import { LIMITES_DA_ABA } from "@/servicos/edicao-aba/limites";
@@ -11,9 +12,9 @@ import {
   avaliarArquivo,
   montarPedido,
   motivoDoBotao,
-  passouDosMinutos,
   rascunhoInicial,
   registrarDuracao,
+  roteiroDoPedido,
   somaDasDuracoes,
   tirarVideo,
   type ArquivoEscolhido,
@@ -30,6 +31,7 @@ import { CampoComFala } from "@/ui/componentes/CampoComFala";
 import { ChaveLiga } from "@/ui/componentes/ChaveLiga";
 import { Chips } from "@/ui/componentes/Chips";
 import { Folha } from "@/ui/componentes/Folha";
+import { useTratarFalha } from "@/ui/ConexaoContext";
 
 import { Aviso } from "./_pecas/Aviso";
 import { Barra } from "./_pecas/Barra";
@@ -37,8 +39,10 @@ import { BotaoComMotivo } from "./_pecas/BotaoComMotivo";
 import { CampoDoPedido } from "./_pecas/CampoDoPedido";
 import { Capa } from "./_pecas/Capa";
 import { corDaCapa } from "./_pecas/capa-cor";
-import { cancelarAction, criarAction } from "./acoes";
-import { enviarVideos, lerDuracaoDoVideo } from "./enviar-videos";
+import { cancelarAction, criarAction, lerVideoAction } from "./acoes";
+import { enviarVideos, lerDuracaoDoVideo, type ArquivoParaEnviar, type ResultadoDoEnvio } from "./enviar-videos";
+import { enviarVideosDeExemplo } from "./enviar-videos-de-exemplo";
+import { avisoDaRecusaDoEnvio, avisoDaRecusaDoPedido, type AvisoDeErro } from "./recusa-do-envio";
 import styles from "./NovoVideo.module.css";
 
 type Props = {
@@ -67,10 +71,16 @@ function frasePorQueApagado(motivo: MotivoDoBotao): string {
   const m = textosEdicaoAba.novo.motivo;
   if (motivo.tipo === "servidor") return frasesDeIndisponivel[motivo.motivo];
   switch (motivo.falta) {
+    case "roteiro":
+      return m.semRoteiro;
     case "videos":
       return m.semVideos;
     case "lendo":
       return m.aindaLendo;
+    case "curto":
+      return fraseDaEdicao("curto");
+    case "longo":
+      return fraseDaEdicao("longo");
     case "minutos":
       return fraseDeRecusa("minutos-demais");
     case "texto":
@@ -89,20 +99,43 @@ function frasePorQueApagado(motivo: MotivoDoBotao): string {
 export function NovoVideo({ aberto, aoFechar, fecharENavegar, aoMudarOcupado, contexto, agora, deExemplo }: Props) {
   const t = textosEdicaoAba.novo;
   const router = useRouter();
+  const tratarFalha = useTratarFalha();
   const [rascunho, setRascunho] = useState<Rascunho>(() => rascunhoInicial(contexto));
   const [fase, setFase] = useState<"preencher" | "enviando">("preencher");
   const [criando, setCriando] = useState(false);
-  const [erro, setErro] = useState<string | null>(null);
+  const [subindo, setSubindo] = useState(false);
+  const [erro, setErro] = useState<AvisoDeErro | null>(null);
   const [progresso, setProgresso] = useState<number[]>([]);
   const arquivos = useRef(new Map<string, File>());
   const contador = useRef(0);
   const aborto = useRef<AbortController | null>(null);
   const entradaDosVideos = useRef<HTMLInputElement>(null);
   const entradaDaReferencia = useRef<HTMLInputElement>(null);
+  /** Trava o clique duplo: o estado só muda na próxima pintura, e o segundo toque pode chegar antes. */
+  const emCurso = useRef(false);
+  const tentativa = useRef(0);
+  /** O pedido da tentativa anterior que ninguém confirmou desfeito (a rede caiu, a pessoa cancelou): é resolvido antes de pedir outro. */
+  const pendente = useRef<{ videoId: string; arquivo: File | undefined } | null>(null);
 
-  function ocupar(ocupado: boolean) {
-    aoMudarOcupado(ocupado);
-  }
+  // O que o servidor de verdade aceita hoje vem no contexto, e a tela só oferece isso.
+  const { videosPorEdicao, roteiroObrigatorio, jeitos: jeitosLigados } = contexto.ligado;
+  const um = videosPorEdicao === 1;
+  const dosVideos = um ? { ...t.videos, ...t.um } : t.videos;
+  const tituloDoEnvio = um ? t.um.envioTitulo : t.envio.titulo;
+
+  // Fechar ou recarregar a página com o pedido indo ou o arquivo subindo pergunta antes.
+  const ocupadoNoServidor = criando || subindo;
+  useEffect(() => {
+    if (!ocupadoNoServidor) return;
+    function avisar(evento: BeforeUnloadEvent) {
+      evento.preventDefault();
+      evento.returnValue = "";
+    }
+    window.addEventListener("beforeunload", avisar);
+    return () => window.removeEventListener("beforeunload", avisar);
+  }, [ocupadoNoServidor]);
+  // Saiu da tela com o envio andando: ele para.
+  useEffect(() => () => aborto.current?.abort(), []);
 
   /** Lê os arquivos que a pessoa escolheu: recusa o que não serve, guarda o que serve e pergunta ao navegador quanto cada um dura. */
   function escolheuVideos(evento: ChangeEvent<HTMLInputElement>) {
@@ -121,15 +154,18 @@ export function NovoVideo({ aberto, aoFechar, fecharENavegar, aoMudarOcupado, co
       contador.current += 1;
       const chave = `v${contador.current}`;
       arquivos.current.set(chave, arquivo);
-      novos.push({ chave, nome: arquivo.name, bytes: arquivo.size, duracaoS: null, lendo: true });
+      novos.push({ chave, nome: arquivo.name, bytes: arquivo.size, duracaoS: null, lendo: true, tipo: arquivo.type });
     }
 
-    const { rascunho: seguinte, recusa: recusaDoLimite } = adicionarVideos(rascunho, novos);
-    for (const v of novos) {
-      if (!seguinte.videos.some((x) => x.chave === v.chave)) arquivos.current.delete(v.chave);
+    const { rascunho: seguinte, recusa: recusaDoLimite } = adicionarVideos(rascunho, novos, videosPorEdicao);
+    // O que ficou de fora (além do limite, ou trocado por outro) não precisa mais do arquivo.
+    const ficam = new Set(seguinte.videos.map((v) => v.chave));
+    for (const v of [...rascunho.videos, ...novos]) {
+      if (!ficam.has(v.chave)) arquivos.current.delete(v.chave);
     }
     setRascunho(seguinte);
-    setErro(recusaDoLimite ? fraseDeRecusa(recusaDoLimite) : recusa);
+    const frase = recusaDoLimite ? fraseDeRecusa(recusaDoLimite) : recusa;
+    setErro(frase ? { frase } : null);
 
     for (const v of novos) {
       const arquivo = arquivos.current.get(v.chave);
@@ -144,7 +180,7 @@ export function NovoVideo({ aberto, aoFechar, fecharENavegar, aoMudarOcupado, co
     if (!arquivo) return;
     const codigo = avaliarArquivo(arquivo);
     if (codigo) {
-      setErro(fraseDaEdicao(codigo));
+      setErro({ frase: fraseDaEdicao(codigo) });
       return;
     }
     contador.current += 1;
@@ -160,68 +196,144 @@ export function NovoVideo({ aberto, aoFechar, fecharENavegar, aoMudarOcupado, co
     setRascunho((atual) => tirarVideo(atual, chave));
   }
 
-  async function enviar() {
-    const pedido = montarPedido(rascunho, contexto);
-    if (!pedido || criando || fase !== "preencher") return;
-    setErro(null);
-    setCriando(true);
-    ocupar(true);
-    const resposta = await criarAction(pedido);
-    setCriando(false);
-    if (!resposta.ok) {
-      ocupar(false);
-      setErro(resposta.erro);
-      return;
-    }
+  function abrirVideo(videoId: string) {
+    pendente.current = null;
+    aoMudarOcupado(false);
+    fecharENavegar(() => router.replace(`/edicao/${encodeURIComponent(videoId)}`));
+  }
 
-    const videoId = resposta.dado.videoId;
+  /** Desfaz o pedido sem a tela esperar (sem internet ele só falha): o que não confirmar fica para a próxima tentativa. */
+  function desfazerDepois(videoId: string, arquivo: File | undefined, aoNaoConfirmar?: () => void) {
+    pendente.current = { videoId, arquivo };
+    void cancelarAction(videoId)
+      .then((resposta) => {
+        if (!resposta?.ok) return aoNaoConfirmar?.();
+        if (pendente.current?.videoId === videoId) pendente.current = null;
+      })
+      .catch(() => aoNaoConfirmar?.());
+  }
+
+  /**
+   * Antes de pedir de novo, resolve o que ficou da tentativa anterior. Devolve o id quando o vídeo daquela tentativa já tinha chegado ao servidor (foi a resposta que se perdeu) e é o mesmo
+   * arquivo de agora: aí é só abrir, sem pedir outro.
+   */
+  async function resolverPendente(arquivoAtual: File | undefined): Promise<string | null> {
+    const anterior = pendente.current;
+    if (!anterior) return null;
+    let desfeito;
+    try {
+      desfeito = await cancelarAction(anterior.videoId);
+    } catch (falha) {
+      unstable_rethrow(falha);
+      // Sem rede o pedido que vem a seguir também falha, e a tela diz isso.
+      return null;
+    }
+    if (!desfeito) return null;
+    if (desfeito.ok || desfeito.codigo === "video-nao-achado") {
+      pendente.current = null;
+      return null;
+    }
+    if (desfeito.codigo !== "nao-e-a-hora") return null;
+    const lido = await lerVideoAction(anterior.videoId);
+    pendente.current = null;
+    if (!lido?.ok || lido.dado.video.estado === "falhou") return null;
+    return anterior.arquivo === arquivoAtual ? anterior.videoId : null;
+  }
+
+  async function tratarRecusa(videoId: string, arquivo: File | undefined, recusa: Extract<ResultadoDoEnvio, { motivo: "recusado" }>) {
+    // Um envio anterior já chegou: o vídeo saiu da fase de envio, então é só abrir.
+    if (recusa.codigo === "em-andamento") {
+      const lido = await lerVideoAction(videoId);
+      if (lido?.ok && lido.dado.video.estado !== "falhou") return abrirVideo(videoId);
+    }
+    // O proxy barrou o tamanho, ou o servidor falhou sem dizer por quê: o pedido pode ter ficado à espera do arquivo. Nas outras recusas o servidor já o encerrou (e um 409 é outro envio andando).
+    if (recusa.status === 413 || recusa.status >= 500) desfazerDepois(videoId, arquivo);
+    setErro(avisoDaRecusaDoEnvio(recusa));
+  }
+
+  async function subir(videoId: string, lista: ArquivoParaEnviar[]) {
     const controle = new AbortController();
     aborto.current = controle;
-    setProgresso(rascunho.videos.map(() => 0));
+    setProgresso(lista.map(() => 0));
+    setCriando(false);
+    setSubindo(true);
     setFase("enviando");
 
-    const lista = rascunho.videos.flatMap((v) => {
-      const arquivo = arquivos.current.get(v.chave);
-      return arquivo ? [{ chave: v.chave, arquivo }] : [];
-    });
-    const resultado = await enviarVideos({
+    const mandar = deExemplo ? enviarVideosDeExemplo : enviarVideos;
+    const resultado = await mandar({
       videoId,
       arquivos: lista,
       aoProgredir: (indice, porcento) => setProgresso((atual) => atual.map((p, i) => (i < indice ? 100 : i === indice ? porcento : p))),
       sinal: controle.signal,
     });
     aborto.current = null;
+    setSubindo(false);
 
-    if (!resultado.ok) {
-      // O pedido já existe no servidor: sem o envio ele não anda, então é desfeito e a pessoa volta ao que tinha preenchido.
-      // Sem internet a chamada estoura em vez de responder, e a folha não pode ficar presa no envio por isso.
-      let desfeito = false;
-      try {
-        desfeito = (await cancelarAction(videoId)).ok;
-      } catch {
-        // Fica como não desfeito: a frase avisa que o pedido pode ter ficado.
-      }
-      setFase("preencher");
-      ocupar(false);
-      if (resultado.motivo === "cancelado") setErro(desfeito ? t.envio.cancelado : t.envio.canceladoSemDesfazer);
-      else setErro(desfeito ? t.envio.falhou : t.envio.falhouSemDesfazer);
-      return;
+    if (resultado.ok) return abrirVideo(videoId);
+    setFase("preencher");
+    const arquivo = lista[0]?.arquivo;
+    if (resultado.motivo === "recusado") return tratarRecusa(videoId, arquivo, resultado);
+    if (resultado.motivo === "rede") {
+      setErro({ frase: tratarFalha(new TypeError("Failed to fetch"), t.envio.falhou, t.envio.caiu) });
+      return desfazerDepois(videoId, arquivo);
     }
-    ocupar(false);
-    fecharENavegar(() => router.replace(`/edicao/${encodeURIComponent(videoId)}`));
+    const desta = tentativa.current;
+    setErro({ frase: t.envio.cancelado });
+    desfazerDepois(videoId, arquivo, () => {
+      if (tentativa.current === desta) setErro({ frase: t.envio.canceladoSemDesfazer });
+    });
+  }
+
+  async function enviar() {
+    if (emCurso.current || fase !== "preencher") return;
+    const pedido = montarPedido(rascunho, contexto);
+    if (!pedido) return;
+    emCurso.current = true;
+    tentativa.current += 1;
+    // O que sobe é o que está escolhido agora, mesmo que algo mude enquanto o pedido é aberto.
+    const lista = rascunho.videos.flatMap((v) => {
+      const arquivo = arquivos.current.get(v.chave);
+      return arquivo ? [{ chave: v.chave, arquivo }] : [];
+    });
+    setErro(null);
+    setCriando(true);
+    aoMudarOcupado(true);
+    try {
+      const jaChegou = await resolverPendente(lista[0]?.arquivo);
+      if (jaChegou) return abrirVideo(jaChegou);
+      const resposta = await criarAction(pedido);
+      // Quando a ação redireciona (cobrança), não vem resposta: o Next já está levando a pessoa.
+      if (!resposta) return;
+      if (!resposta.ok) return setErro(avisoDaRecusaDoPedido(resposta));
+      await subir(resposta.dado.videoId, lista);
+    } catch (falha) {
+      unstable_rethrow(falha);
+      setFase("preencher");
+      setErro({ frase: tratarFalha(falha, t.envio.falhou, t.envio.caiu) });
+    } finally {
+      emCurso.current = false;
+      setCriando(false);
+      setSubindo(false);
+      aoMudarOcupado(false);
+    }
   }
 
   const apagado = motivoDoBotao(rascunho, contexto);
   const motivo = apagado ? frasePorQueApagado(apagado) : null;
-  const passou = passouDosMinutos(rascunho.videos);
-  const cheio = rascunho.videos.length >= LIMITES_DA_ABA.videosPorEdicao;
+  // Vídeo curto, longo ou juntos demais aparece também junto do vídeo, não só embaixo do botão.
+  const problemaDaDuracao = apagado?.tipo === "falta" && (apagado.falta === "curto" || apagado.falta === "longo" || apagado.falta === "minutos") ? motivo : null;
+  const cheio = rascunho.videos.length >= videosPorEdicao;
+  const semRoteiroDeHoje = roteiroObrigatorio && contexto.roteiros.length === 0;
+  // Sem vaga no mês ou sem o roteiro que é obrigatório, escolher vídeo não adianta.
+  const bloqueado = !contexto.podeEnviar.disponivel || semRoteiroDeHoje;
   const roteiro = contexto.roteiros.find((r) => r.id === rascunho.roteiroId) ?? contexto.roteiros[0] ?? null;
+  const escolheRoteiro = contexto.roteiros.length > 1 && (roteiroObrigatorio || rascunho.usarRoteiro);
   const atualizar = (parte: Partial<Rascunho>) => setRascunho((atual) => ({ ...atual, ...parte }));
   // No exemplo não há como falar: o áudio iria para a transcrição de verdade, e o exemplo não envia nada.
-  const jeitos = deExemplo ? JEITOS.filter((j) => j.id !== "falar") : JEITOS;
+  const jeitos = JEITOS.filter((j) => jeitosLigados.includes(j.id) && !(deExemplo && j.id === "falar"));
 
   const entradaDeVideos = (
-    <input ref={entradaDosVideos} type="file" accept="video/*" multiple className={styles.arquivoOculto} tabIndex={-1} aria-hidden="true" onChange={escolheuVideos} data-entrada-de-videos />
+    <input ref={entradaDosVideos} type="file" accept="video/*" multiple={!um} className={styles.arquivoOculto} tabIndex={-1} aria-hidden="true" onChange={escolheuVideos} data-entrada-de-videos />
   );
 
   const rodape =
@@ -233,6 +345,19 @@ export function NovoVideo({ aberto, aoFechar, fecharENavegar, aoMudarOcupado, co
       </div>
     ) : (
       <div className={styles.pe}>
+        {erro ? (
+          <p className={styles.erro} role="alert">
+            {erro.frase}
+            {erro.link ? (
+              <>
+                {" "}
+                <Link href={erro.link.href} className={styles.linkDoAviso}>
+                  {erro.link.rotulo}
+                </Link>
+              </>
+            ) : null}
+          </p>
+        ) : null}
         <BotaoComMotivo variante="primario" tamanho="lg" motivo={motivo} carregando={criando} onClick={() => void enviar()}>
           {t.enviar}
         </BotaoComMotivo>
@@ -241,14 +366,14 @@ export function NovoVideo({ aberto, aoFechar, fecharENavegar, aoMudarOcupado, co
     );
 
   return (
-    <Folha titulo={fase === "enviando" ? t.envio.titulo : t.titulo} aberto={aberto} aoFechar={aoFechar} rodape={rodape}>
+    <Folha titulo={fase === "enviando" ? tituloDoEnvio : t.titulo} aberto={aberto} aoFechar={aoFechar} rodape={rodape}>
       <div className={styles.corpoDaFolha}>
         {deExemplo ? <Aviso>{t.avisoDoExemplo}</Aviso> : null}
 
         {fase === "enviando" ? (
           <section className={styles.secao} aria-labelledby="novo-envio">
             <h3 id="novo-envio" className={styles.soLeitor}>
-              {t.envio.titulo}
+              {tituloDoEnvio}
             </h3>
             <ul className={styles.envioLista}>
               {rascunho.videos.map((v, i) => {
@@ -259,12 +384,12 @@ export function NovoVideo({ aberto, aoFechar, fecharENavegar, aoMudarOcupado, co
                   <li key={v.chave} className={styles.envioItem}>
                     <Capa capaUrl={null} cor={corDaCapa(v.chave)} className={styles.miniCapa} />
                     <span>
-                      <strong>{t.videos.nomeDoVideo(i + 1)}</strong>
+                      <strong>{dosVideos.nomeDoVideo(i + 1)}</strong>
                       <span className={styles.estadoDoEnvio}>
                         {p >= 100 ? <Check size={16} strokeWidth={2.5} aria-hidden="true" /> : null}
                         {estado}
                       </span>
-                      {p < 100 ? <Barra valor={p} rotulo={t.envio.progresso(i + 1)} /> : null}
+                      {p < 100 ? <Barra valor={p} rotulo={um ? t.um.progresso : t.envio.progresso(i + 1)} /> : null}
                     </span>
                   </li>
                 );
@@ -274,19 +399,28 @@ export function NovoVideo({ aberto, aoFechar, fecharENavegar, aoMudarOcupado, co
           </section>
         ) : (
           <>
+            {semRoteiroDeHoje ? (
+              <Aviso tom="atencao">
+                {t.roteiro.semHoje}{" "}
+                <Link href="/hoje" className={styles.linkDoAviso}>
+                  {t.roteiro.irParaHoje}
+                </Link>
+              </Aviso>
+            ) : null}
+
             <section className={styles.secao} aria-labelledby="novo-videos">
-              <h3 id="novo-videos">{t.videos.titulo}</h3>
+              <h3 id="novo-videos">{dosVideos.titulo}</h3>
               {entradaDeVideos}
               {rascunho.videos.length === 0 ? (
                 <>
-                  <button type="button" className={styles.escolher} onClick={() => entradaDosVideos.current?.click()}>
+                  <button type="button" className={styles.escolher} disabled={bloqueado} onClick={() => entradaDosVideos.current?.click()}>
                     <span className={styles.escolherIcone} aria-hidden="true">
                       <Upload size={22} strokeWidth={1.5} />
                     </span>
-                    <strong>{t.videos.escolher}</strong>
-                    <span className={styles.ajuda}>{t.videos.escolherAjuda}</span>
+                    <strong>{dosVideos.escolher}</strong>
+                    <span className={styles.ajuda}>{dosVideos.escolherAjuda}</span>
                   </button>
-                  <p className={styles.ajuda}>{t.videos.regras}</p>
+                  <p className={styles.ajuda}>{dosVideos.regras}</p>
                 </>
               ) : (
                 <>
@@ -295,42 +429,43 @@ export function NovoVideo({ aberto, aoFechar, fecharENavegar, aoMudarOcupado, co
                       <li key={v.chave} className={styles.videoItem}>
                         <Capa capaUrl={null} cor={corDaCapa(v.chave)} className={styles.miniCapa} />
                         <span>
-                          <strong>{t.videos.nomeDoVideo(i + 1)}</strong>
+                          <strong>{dosVideos.nomeDoVideo(i + 1)}</strong>
                           <span>{v.lendo ? t.videos.lendo : t.videos.detalhe(v.duracaoS ? duracaoCurta(v.duracaoS) : "", (v.bytes / 1_000_000).toFixed(0))}</span>
                         </span>
-                        <button type="button" className={styles.remover} aria-label={t.videos.tirar(i + 1)} onClick={() => tirar(v.chave)}>
+                        <button type="button" className={styles.remover} aria-label={dosVideos.tirar(i + 1)} disabled={criando} onClick={() => tirar(v.chave)}>
                           <X size={20} strokeWidth={1.5} aria-hidden="true" />
                         </button>
                       </li>
                     ))}
                   </ul>
-                  {cheio ? null : (
-                    <button type="button" className={[styles.escolher, styles.escolherPequeno].join(" ")} onClick={() => entradaDosVideos.current?.click()}>
+                  {um || !cheio ? (
+                    <button type="button" className={[styles.escolher, styles.escolherPequeno].join(" ")} disabled={criando || bloqueado} onClick={() => entradaDosVideos.current?.click()}>
                       <span className={styles.escolherIcone} aria-hidden="true">
-                        <Plus size={20} strokeWidth={1.5} />
+                        {um ? <Upload size={20} strokeWidth={1.5} /> : <Plus size={20} strokeWidth={1.5} />}
                       </span>
-                      <strong>{t.videos.adicionar}</strong>
+                      <strong>{dosVideos.adicionar}</strong>
                     </button>
-                  )}
-                  {rascunho.videos.length > 1 && !passou ? <p className={styles.ajuda}>{t.videos.juntos(duracaoCurta(somaDasDuracoes(rascunho.videos)))}</p> : null}
+                  ) : null}
+                  {rascunho.videos.length > 1 && !problemaDaDuracao ? <p className={styles.ajuda}>{t.videos.juntos(duracaoCurta(somaDasDuracoes(rascunho.videos)))}</p> : null}
                 </>
               )}
-              {passou ? (
+              {problemaDaDuracao ? (
                 <p className={styles.erro} role="alert">
-                  {fraseDeRecusa("minutos-demais")}
-                </p>
-              ) : null}
-              {erro ? (
-                <p className={styles.erro} role="alert">
-                  {erro}
+                  {problemaDaDuracao}
                 </p>
               ) : null}
             </section>
 
             <section className={styles.secao} aria-labelledby="novo-quer">
-              <h3 id="novo-quer">{t.jeitos.titulo}</h3>
+              <h3 id="novo-quer">{jeitos.length > 1 ? t.jeitos.titulo : t.jeitos.tituloSemEscolha}</h3>
 
-              {roteiro ? (
+              {roteiro && roteiroObrigatorio ? (
+                <div className={styles.roteiroDeHoje}>
+                  <strong>{t.roteiro.deHoje}</strong>
+                  <span>{t.roteiro.ajuda(roteiro.titulo)}</span>
+                </div>
+              ) : null}
+              {roteiro && !roteiroObrigatorio ? (
                 <div className={styles.chaveLinha}>
                   <span>
                     <strong id="novo-roteiro">{t.roteiro.titulo}</strong>
@@ -339,30 +474,48 @@ export function NovoVideo({ aberto, aoFechar, fecharENavegar, aoMudarOcupado, co
                   <ChaveLiga ligada={rascunho.usarRoteiro} rotuladaPor="novo-roteiro" aoTrocar={(ligada) => atualizar({ usarRoteiro: ligada, roteiroId: roteiro.id })} />
                 </div>
               ) : null}
+              {roteiro && escolheRoteiro ? (
+                <fieldset className={styles.jeitos}>
+                  <legend className={styles.legenda}>{t.roteiro.qual}</legend>
+                  {contexto.roteiros.map((r) => (
+                    <label key={r.id} className={styles.jeito}>
+                      <input type="radio" name="novo-qual-roteiro" value={r.id} checked={r.id === roteiro.id} onChange={() => atualizar({ roteiroId: r.id })} />
+                      <span className={[styles.jeitoCorpo, styles.qualRoteiro].join(" ")}>
+                        <strong>{r.titulo}</strong>
+                        <span className={styles.jeitoMarca} aria-hidden="true">
+                          <Check size={14} strokeWidth={3} />
+                        </span>
+                      </span>
+                    </label>
+                  ))}
+                </fieldset>
+              ) : null}
 
-              <fieldset className={styles.jeitos}>
-                <legend className={styles.soLeitor}>{t.jeitos.grupo}</legend>
-                {jeitos.map(({ id, icone }) => (
-                  <label key={id} className={styles.jeito}>
-                    <input type="radio" name="novo-jeito" value={id} checked={rascunho.jeito === id} onChange={() => atualizar({ jeito: id })} />
-                    <span className={styles.jeitoCorpo}>
-                      <span className={styles.jeitoIcone} aria-hidden="true">
-                        {icone}
+              {jeitos.length > 1 ? (
+                <fieldset className={styles.jeitos}>
+                  <legend className={styles.soLeitor}>{t.jeitos.grupo}</legend>
+                  {jeitos.map(({ id, icone }) => (
+                    <label key={id} className={styles.jeito}>
+                      <input type="radio" name="novo-jeito" value={id} checked={rascunho.jeito === id} onChange={() => atualizar({ jeito: id })} />
+                      <span className={styles.jeitoCorpo}>
+                        <span className={styles.jeitoIcone} aria-hidden="true">
+                          {icone}
+                        </span>
+                        <span>
+                          <strong>{t.jeitos[id].nome}</strong>
+                          <span>{t.jeitos[id].ajuda}</span>
+                        </span>
+                        <span className={styles.jeitoMarca} aria-hidden="true">
+                          <Check size={14} strokeWidth={3} />
+                        </span>
                       </span>
-                      <span>
-                        <strong>{t.jeitos[id].nome}</strong>
-                        <span>{t.jeitos[id].ajuda}</span>
-                      </span>
-                      <span className={styles.jeitoMarca} aria-hidden="true">
-                        <Check size={14} strokeWidth={3} />
-                      </span>
-                    </span>
-                  </label>
-                ))}
-              </fieldset>
+                    </label>
+                  ))}
+                </fieldset>
+              ) : null}
 
               <div className={styles.painelJeito}>
-                {rascunho.jeito === "nada" ? <Aviso>{t.nada.texto(rascunho.usarRoteiro && roteiro !== null)}</Aviso> : null}
+                {rascunho.jeito === "nada" ? <Aviso>{t.nada.texto(roteiroDoPedido(rascunho, contexto) !== null)}</Aviso> : null}
 
                 {rascunho.jeito === "escrever" ? (
                   <CampoDoPedido
