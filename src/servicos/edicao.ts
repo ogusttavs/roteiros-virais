@@ -14,6 +14,7 @@
  */
 import { and, eq, gte, inArray, ne, sql } from "drizzle-orm";
 
+import { TETO_DO_TESTE } from "@/config/cadastro";
 import { GUARDA_DO_BRUTO_MS, DESLOCAMENTO_DE_BRASILIA_H, ENVIO_DA_EDICAO_PARADO_APOS_MS, LIMITES_DA_EDICAO } from "@/config/edicao";
 import { tipoDeVideoAceito } from "@/config/publicacao";
 import { db } from "@/db";
@@ -26,6 +27,7 @@ import { boss, FILAS, garantirBossPronto } from "@/jobs/fila";
 import { config } from "@/lib/config";
 import { logger } from "@/lib/log";
 import { avisarTetoDaEdicao } from "@/servicos/aviso-do-teto-da-edicao";
+import { edicoesNoTetoDoTeste, valemOsTetosDoTeste } from "@/servicos/cadastro-travas";
 import { clientePorId } from "@/servicos/clientes";
 import { roteiroPorId } from "@/servicos/roteiro";
 import { fraseDaEdicao, type CodigoDaEdicao } from "@/textos/edicao";
@@ -163,6 +165,9 @@ export async function iniciarEdicao(entrada: EntradaDeIniciarEdicao, deps: DepsD
   if (!Number.isInteger(entrada.tamanhoBytes) || entrada.tamanhoBytes <= 0) return recusa("arquivo-vazio");
   if (entrada.tamanhoBytes > LIMITES_DA_EDICAO.bytesMax) return recusa("arquivo-grande");
 
+  // Antes da transação: estas perguntas pegam conexões próprias, e pedir outra conexão com a da trava na mão trava o pool quando muitos pedidos chegam juntos.
+  const noTeste = await valemOsTetosDoTeste(clienteId, (await clientePorId(clienteId))?.cortesia ?? false, agora);
+
   let avisarDoTeto: (() => Promise<void>) | null = null;
   const resultado = await db().transaction(async (tx) => {
     // A trava vale até o fim da transação: dois pedidos da mesma marca ao mesmo tempo se enfileiram aqui e o segundo já enxerga a linha do primeiro.
@@ -181,6 +186,9 @@ export async function iniciarEdicao(entrada: EntradaDeIniciarEdicao, deps: DepsD
         .set({ estado: "falhou", motivo: fraseDaEdicao("envio-parado"), atualizadaEm: agora })
         .where(and(eq(edicoes.id, viva.id), inArray(edicoes.estado, ["subindo", "enviando"])));
     }
+
+    // O teto do teste grátis de novo AQUI, com a marca travada: o portão conta antes e fora da trava, e pedidos juntos passam por ele todos de uma vez.
+    if (noTeste && (await edicoesNoTetoDoTeste(clienteId, tx)) >= TETO_DO_TESTE.edicoes) return recusa("teto-do-teste");
 
     const usadas = await contarDoMes(tx, clienteId, agora);
     if (usadas >= LIMITES_DA_EDICAO.edicoesPorMes) return recusa("limite-do-mes");

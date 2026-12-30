@@ -14,6 +14,7 @@ export type CodigoDaEdicao =
   | "arquivo-grande"
   | "limite-do-mes"
   | "teto-do-mes"
+  | "teto-do-teste"
   | "em-andamento"
   | "envio-em-curso"
   | "envios-demais"
@@ -52,6 +53,8 @@ export const textosEdicao = {
     "arquivo-grande": `O vídeo passa de ${LIMITES_DA_EDICAO.megasMax} MB. Grave um vídeo mais curto ou em qualidade HD (1080p) e tente de novo.`,
     "limite-do-mes": `Você já usou as ${LIMITES_DA_EDICAO.edicoesPorMes} edições deste mês. Elas voltam no primeiro dia do mês que vem.`,
     "teto-do-mes": "As edições deste mês acabaram para a sua conta. Elas voltam no primeiro dia do mês que vem.",
+    // A mesma frase do portão (`textosCadastro.limiteDoTesteCurto`), repetida aqui porque este arquivo vai para o navegador e o do cadastro lê a configuração do servidor.
+    "teto-do-teste": "Você chegou ao limite do teste. Para continuar, assine o plano.",
     "em-andamento": "Já tem um vídeo seu sendo enviado ou editado para este roteiro. Espere ele ficar pronto.",
     "envio-em-curso": "Este vídeo já está sendo enviado. Espere ele terminar.",
     "envios-demais": `Já há ${RECEBIMENTOS_ABERTOS_POR_MARCA} vídeos da sua conta sendo enviados. Espere um deles terminar e tente de novo.`,

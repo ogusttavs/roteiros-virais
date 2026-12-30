@@ -1,7 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 
+import { destinoDaBarreira } from "@/lib/portao-cadastro";
 import { exigirAssinaturaValida } from "@/lib/portao-cobranca";
 import { recusaDoVerComo, sessaoDoPainel } from "@/lib/ver-como";
 import { clienteAtivoDoUsuario } from "@/servicos/clientes";
@@ -85,7 +87,10 @@ export async function criarAction(pedido: unknown): Promise<RespostaDaAcao<{ vid
   const marca = await marcaDaSessao();
   if (marca === null) return recusar("video-nao-achado");
   if (!lido.success) return recusar("dados-invalidos");
-  return mudou(await servicoDaAba().criar(marca, lido.data));
+  const resultado = await servicoDaAba().criar(marca, lido.data);
+  // Pedidos juntos passam pelo portão e o teto do teste só barra na hora de abrir: a pessoa vai para o mesmo lugar.
+  if (!resultado.ok && resultado.codigo === "teto-do-teste") redirect(destinoDaBarreira({ tipo: "teto", qual: "edicoes" }));
+  return mudou(resultado);
 }
 
 /** Cancela o envio. Só enquanto o vídeo está sendo enviado. */

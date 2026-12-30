@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { textosCadastro } from "./cadastro";
 import { fraseDaEdicao } from "./edicao";
 
 describe("frases que o banco guarda", () => {
@@ -7,5 +8,10 @@ describe("frases que o banco guarda", () => {
   // os cancelados antigos reaparecerem como "Não deu". Antes de mudar, migrar as linhas (ou dar ao cancelado um lugar próprio no banco).
   it("a do envio cancelado não muda sem migração", () => {
     expect(fraseDaEdicao("envio-cancelado")).toBe("O envio foi cancelado.");
+  });
+
+  // `edicao.ts` vai para o navegador e não importa `cadastro.ts` (que lê a configuração do servidor): a frase é repetida lá.
+  it("a recusa pelo teto do teste é a mesma frase do portão", () => {
+    expect(fraseDaEdicao("teto-do-teste")).toBe(textosCadastro.limiteDoTesteCurto);
   });
 });
