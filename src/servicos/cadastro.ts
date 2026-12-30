@@ -19,6 +19,7 @@ import { db } from "@/db";
 import { account, cadastrosProprios, clientes, confirmacoesDeEmail, membrosMarca, preferenciasUsuario, user } from "@/db/schema";
 import { config } from "@/lib/config";
 import { enviarEmail } from "@/lib/email";
+import { emailServeParaEntrar } from "@/lib/formato-do-email";
 import { criarLimitador, type Limitador } from "@/lib/limite-de-taxa";
 import { logger } from "@/lib/log";
 import { conferirSenhaNova } from "@/lib/senha-regras";
@@ -50,8 +51,6 @@ export function limparTexto(valor: unknown): string {
     .trim();
 }
 
-export const FORMATO_EMAIL = /^[^\s@<>()[\]\\,;:"]+@[^\s@<>()[\]\\,;:"]+\.[^\s@<>()[\]\\,;:"]{2,}$/;
-
 export function validarCadastro(bruto: unknown): { ok: true; dados: DadosDoCadastro } | { ok: false; erros: ErrosDoCadastro } {
   const entrada = typeof bruto === "object" && bruto !== null ? (bruto as Record<string, unknown>) : {};
   const erros: ErrosDoCadastro = {};
@@ -63,7 +62,7 @@ export function validarCadastro(bruto: unknown): { ok: true; dados: DadosDoCadas
   if (negocio.length < 2 || negocio.length > TAMANHO_DO_CADASTRO.negocioMax) erros.negocio = textosCadastro.erros.negocio;
 
   const email = limparTexto(entrada.email).toLowerCase();
-  if (email.length > TAMANHO_DO_CADASTRO.emailMax || !FORMATO_EMAIL.test(email)) erros.email = textosCadastro.erros.email;
+  if (email.length > TAMANHO_DO_CADASTRO.emailMax || !emailServeParaEntrar(email)) erros.email = textosCadastro.erros.email;
   else if (emailEhDescartavel(email)) erros.email = textosCadastro.erros.emailDescartavel;
 
   // A senha não é aparada nem limpa: espaço faz parte dela.
@@ -289,7 +288,7 @@ export type ResultadoDaTroca = { ok: true } | { ok: false; motivo: "email" | "de
  */
 export async function trocarEmailDoCadastro(usuarioId: string, bruto: unknown, agora: Date = new Date()): Promise<ResultadoDaTroca> {
   const email = limparTexto(bruto).toLowerCase();
-  if (email.length > TAMANHO_DO_CADASTRO.emailMax || !FORMATO_EMAIL.test(email)) return { ok: false, motivo: "email" };
+  if (email.length > TAMANHO_DO_CADASTRO.emailMax || !emailServeParaEntrar(email)) return { ok: false, motivo: "email" };
   if (emailEhDescartavel(email)) return { ok: false, motivo: "descartavel" };
 
   const [pessoa] = await db()

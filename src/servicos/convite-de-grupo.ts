@@ -21,10 +21,11 @@ import { db } from "@/db";
 import { account, clientes, configuracaoAdmin, convitesDeGrupo, marcasDoGrupo, membrosMarca, nichos, preferenciasUsuario, user } from "@/db/schema";
 import { config } from "@/lib/config";
 import { enviarEmail } from "@/lib/email";
+import { emailServeParaEntrar } from "@/lib/formato-do-email";
 import { criarLimitador, type Limitador } from "@/lib/limite-de-taxa";
 import { logger } from "@/lib/log";
 import { destinatariosDoAviso } from "@/servicos/aviso-de-leitura";
-import { FORMATO_EMAIL, limparTexto, validarCadastro, type ErrosDoCadastro } from "@/servicos/cadastro";
+import { limparTexto, validarCadastro, type ErrosDoCadastro } from "@/servicos/cadastro";
 import { criarUsuarioComSenhaGerada, emailNaoConfirmadoDeConta, NOME_SEM_NOME_AINDA, tirarAcesso } from "@/servicos/clientes";
 import { gerarLinkDeConvite } from "@/servicos/convite";
 import { pedirFiltroDeNoticias } from "@/servicos/filtro-de-noticias";
@@ -102,7 +103,7 @@ export function convidadoValido(bruto: { nome: unknown; email: unknown }): { ok:
   const nome = limparTexto(bruto.nome);
   if (nome.length < 2 || nome.length > TAMANHO_DO_CADASTRO.nomeMax) return { ok: false, motivo: `o nome do convidado precisa ter de 2 a ${TAMANHO_DO_CADASTRO.nomeMax} caracteres.` };
   const email = limparTexto(bruto.email).toLowerCase();
-  if (email.length > TAMANHO_DO_CADASTRO.emailMax || !FORMATO_EMAIL.test(email)) return { ok: false, motivo: "o e-mail do convidado nao parece certo." };
+  if (email.length > TAMANHO_DO_CADASTRO.emailMax || !emailServeParaEntrar(email)) return { ok: false, motivo: "o e-mail do convidado nao parece certo." };
   if (emailEhDescartavel(email)) return { ok: false, motivo: "o e-mail do convidado e de um servico de e-mail descartavel." };
   return { ok: true, convidado: { nome, email } };
 }
@@ -454,7 +455,7 @@ async function acessosDadosPeloDonoHoje(usuarioId: string, agora: Date): Promise
 export async function darAcessoNaEmpresa(donoId: string, clienteId: number, emailBruto: unknown, agora: Date = new Date()): Promise<{ email: string }> {
   await exigirDonoDeEmpresaDoGrupo(donoId, clienteId);
   const email = limparTexto(emailBruto).toLowerCase();
-  if (email.length > 254 || !FORMATO_EMAIL.test(email)) throw new ErroConviteDeGrupo("emailInvalido");
+  if (email.length > 254 || !emailServeParaEntrar(email)) throw new ErroConviteDeGrupo("emailInvalido");
   if (!limitadorDePedidosDeAcesso.tentar(donoId, agora.getTime())) throw new ErroConviteDeGrupo("limite");
   if ((await acessosDadosPeloDonoHoje(donoId, agora)) >= LIMITES_DO_CONVITE_DE_GRUPO.acessosPorDia) throw new ErroConviteDeGrupo("limite");
 
