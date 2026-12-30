@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { MOTIVO_PARADO, vigiarCorpo } from "./vigia-do-envio";
+import { criarVigiaDoEnvio, MOTIVO_LENTO, MOTIVO_PARADO, vigiarCorpo } from "./vigia-do-envio";
 
 const dormir = (ms: number) => new Promise((resolver) => setTimeout(resolver, ms));
 
@@ -34,21 +34,21 @@ const tudo = async (corpo: ReadableStream<Uint8Array>) => [...new Uint8Array(awa
 
 describe("o corpo vigiado", () => {
   it("passa os blocos inteiros e na ordem", async () => {
-    const vigiado = vigiarCorpo(navegador([[1, 2], [], [3]]).corpo, { prazoSemBytesMs: 500 });
+    const vigiado = vigiarCorpo(navegador([[1, 2], [], [3]]).corpo, 3, { prazoSemBytesMs: 500 });
     expect(await tudo(vigiado.corpo)).toEqual([1, 2, 3]);
     expect(vigiado.motivo()).toBeUndefined();
   });
 
   it("navegador parado: quem lê recebe o erro, o motivo fica anotado e o corpo não é cancelado", async () => {
     const origem = navegador([[1]], { fim: "para" });
-    const vigiado = vigiarCorpo(origem.corpo, { prazoSemBytesMs: 100 });
+    const vigiado = vigiarCorpo(origem.corpo, 9, { prazoSemBytesMs: 100 });
     await expect(tudo(vigiado.corpo)).rejects.toThrow(MOTIVO_PARADO);
     expect(vigiado.motivo()).toBe(MOTIVO_PARADO);
     expect(origem.estado.cancelado).toBe(false);
   });
 
   it("a demora de quem consome não conta: o relógio só corre enquanto se espera o navegador", async () => {
-    const vigiado = vigiarCorpo(navegador([[1], [2], [3]]).corpo, { prazoSemBytesMs: 100 });
+    const vigiado = vigiarCorpo(navegador([[1], [2], [3]]).corpo, 3, { prazoSemBytesMs: 100 });
     const leitor = vigiado.corpo.getReader();
     const lidos = [];
     for (;;) {
@@ -63,7 +63,7 @@ describe("o corpo vigiado", () => {
 
   it("quem consome desiste: o resto é lido até o fim e jogado fora, sem cancelar", async () => {
     const origem = navegador([[1], [2], [3], [4]], { cada: 10 });
-    const vigiado = vigiarCorpo(origem.corpo, { prazoSemBytesMs: 500 });
+    const vigiado = vigiarCorpo(origem.corpo, 9, { prazoSemBytesMs: 500 });
     const leitor = vigiado.corpo.getReader();
     await leitor.read();
     await leitor.cancel();
@@ -74,8 +74,80 @@ describe("o corpo vigiado", () => {
   });
 
   it("a conexão que cai chega como erro, sem motivo do relógio", async () => {
-    const vigiado = vigiarCorpo(navegador([[1]], { fim: "erra" }).corpo, { prazoSemBytesMs: 500 });
+    const vigiado = vigiarCorpo(navegador([[1]], { fim: "erra" }).corpo, 9, { prazoSemBytesMs: 500 });
     await expect(tudo(vigiado.corpo)).rejects.toThrow("a conexao caiu");
+    expect(vigiado.motivo()).toBeUndefined();
+  });
+});
+
+describe("o ritmo mínimo, com os números de verdade (relógio de mentira)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** O navegador manda `bytes` a cada `cadaS` segundos; devolve aos quantos segundos o relógio desistiu (ou `null`) e por quê. */
+  function simular(bytes: number, cadaS: number, { minutos = 30, tamanho = 300 * 1024 * 1024 } = {}) {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    let desistiu: { aosS: number; motivo: string } | null = null;
+    let passados = 0;
+    const vigia = criarVigiaDoEnvio(tamanho, (motivo) => (desistiu ??= { aosS: Math.round(passados), motivo }));
+    let chegaram = 0;
+    while (passados < minutos * 60 && !desistiu && chegaram < tamanho) {
+      vigia.esperar();
+      passados += cadaS;
+      vi.advanceTimersByTime(cadaS * 1000);
+      if (desistiu) break;
+      chegaram += bytes;
+      vigia.chegou(bytes);
+    }
+    vigia.encerrar();
+    return desistiu as { aosS: number; motivo: string } | null;
+  }
+
+  it("um byte a cada segundo cai ao fim da segunda janela (2 minutos)", () => {
+    expect(simular(1, 1)).toEqual({ aosS: 120, motivo: MOTIVO_LENTO });
+  });
+
+  it("um byte a cada 100 segundos (escapa do prazo sem bytes) também cai", () => {
+    expect(simular(1, 100)).toEqual({ aosS: 200, motivo: MOTIVO_LENTO });
+  });
+
+  it("sem byte nenhum cai pelo prazo de 2 minutos", () => {
+    expect(simular(1, 121)).toEqual({ aosS: 121, motivo: MOTIVO_PARADO });
+  });
+
+  it("40 kB/s, rede fraca de verdade, segue os 30 minutos; 20 kB/s cai", () => {
+    expect(simular(40_000, 1)).toBeNull();
+    expect(simular(20_000, 1)).toEqual({ aosS: 120, motivo: MOTIVO_LENTO });
+  });
+
+  it("o arquivo que acaba de chegar inteiro não é derrubado, por mais lento que tenha sido o fim", () => {
+    expect(simular(1, 1, { tamanho: 120 })).toBeNull();
+  });
+});
+
+describe("o ritmo mínimo no corpo vigiado", () => {
+  const limites = { janelaDoRitmoMs: 200, ritmoMinimoBytesPorS: 1000, prazoSemBytesMs: 5000 };
+
+  it("a conta-gotas cai como lento, sem cancelar o corpo", async () => {
+    const origem = navegador(Array.from({ length: 100 }, () => [1]), { cada: 40 });
+    const vigiado = vigiarCorpo(origem.corpo, 1_000_000, limites);
+    await expect(tudo(vigiado.corpo)).rejects.toThrow(MOTIVO_LENTO);
+    expect(vigiado.motivo()).toBe(MOTIVO_LENTO);
+    expect(origem.estado.cancelado).toBe(false);
+  });
+
+  it("a demora de quem consome não entra na conta do ritmo", async () => {
+    const vigiado = vigiarCorpo(navegador(Array.from({ length: 4 }, () => Array<number>(500).fill(7))).corpo, 2000, limites);
+    const leitor = vigiado.corpo.getReader();
+    let total = 0;
+    for (;;) {
+      await dormir(250);
+      const { done, value } = await leitor.read();
+      if (done) break;
+      total += value.byteLength;
+    }
+    expect(total).toBe(2000);
     expect(vigiado.motivo()).toBeUndefined();
   });
 });

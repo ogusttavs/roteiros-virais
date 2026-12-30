@@ -441,7 +441,7 @@ async function receberVideoReservado(
   // Via do Facebook: o contêiner de envio retomável já foi aberto ao começar.
   if (!linha.containerId) return semStatus("em-andamento", 409, linha.tipo);
 
-  const vigiado = vigiarCorpo(entrada.corpo, { prazoSemBytesMs: deps.prazoSemBytesMs });
+  const vigiado = vigiarCorpo(entrada.corpo, linha.tamanhoBytes, { prazoSemBytesMs: deps.prazoSemBytesMs });
   try {
     await enviarVideo({ containerId: linha.containerId, token: conta.token, tamanho: linha.tamanhoBytes, corpo: vigiado.corpo.pipeThrough(contador(linha.tamanhoBytes)) });
   } catch (erro) {

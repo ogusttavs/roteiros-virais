@@ -1,40 +1,62 @@
 /**
- * O relógio de quem manda um vídeo pelo navegador: passado o prazo sem chegar nenhum byte, o envio é dado como parado. Conta só o tempo ESPERANDO o navegador: disco lento e Meta lenta não são culpa
- * da pessoa. Serve ao envio que vai para o disco (`gravar-fluxo.ts`) e ao que vai direto para a Meta (`vigiarCorpo`).
+ * O relógio de quem manda um vídeo pelo navegador. Dois limites: passado o prazo sem chegar nenhum byte, o envio é dado como parado; e, depois da primeira janela, cada janela de espera precisa de um
+ * ritmo médio mínimo. Conta só o tempo ESPERANDO o navegador: disco lento e Meta lenta não são culpa da pessoa. Serve ao envio que vai para o disco (`gravar-fluxo.ts`) e ao que vai direto para a
+ * Meta (`vigiarCorpo`).
  */
-import { PRAZO_SEM_BYTES_DO_ENVIO_MS } from "@/config/publicacao";
+import { JANELA_DO_RITMO_DO_ENVIO_MS, PRAZO_SEM_BYTES_DO_ENVIO_MS, RITMO_MINIMO_DO_ENVIO_BYTES_POR_S } from "@/config/publicacao";
 
 /** As mensagens são técnicas (vão para o log) e não levam nada da pessoa. */
 export const MOTIVO_PARADO = "o envio ficou parado sem mandar nada";
+export const MOTIVO_LENTO = "o envio ficou lento demais";
 
-/** Só os testes encurtam. */
-export type LimitesDoEnvio = { prazoSemBytesMs?: number };
+/** Só os testes mudam. */
+export type LimitesDoEnvio = { prazoSemBytesMs?: number; janelaDoRitmoMs?: number; ritmoMinimoBytesPorS?: number };
 
-/** `esperar()` antes de cada leitura do navegador e `chegou(n)` quando ela volta. `aoDesistir` é chamado uma vez, com o motivo. */
-export function criarVigiaDoEnvio(aoDesistir: (motivo: string) => void, limites: LimitesDoEnvio = {}) {
-  const { prazoSemBytesMs = PRAZO_SEM_BYTES_DO_ENVIO_MS } = limites;
+/**
+ * `esperar()` antes de cada leitura do navegador e `chegou(n)` quando ela volta; `tamanho` é o declarado pelo navegador (chegando tudo, o ritmo não importa mais). `aoDesistir` recebe o motivo.
+ */
+export function criarVigiaDoEnvio(tamanho: number, aoDesistir: (motivo: string) => void, limites: LimitesDoEnvio = {}) {
+  const { prazoSemBytesMs = PRAZO_SEM_BYTES_DO_ENVIO_MS, janelaDoRitmoMs = JANELA_DO_RITMO_DO_ENVIO_MS, ritmoMinimoBytesPorS = RITMO_MINIMO_DO_ENVIO_BYTES_POR_S } = limites;
   let relogio: ReturnType<typeof setTimeout> | undefined;
+  let desde: number | undefined;
+  // A janela em curso: quanto se esperou e quanto chegou. A primeira não é cobrada (conexão ainda pegando ritmo).
+  let esperado = 0;
+  let naJanela = 0;
+  let janelas = 0;
+  let total = 0;
   const encerrar = () => {
     clearTimeout(relogio);
     relogio = undefined;
   };
   return {
     esperar() {
+      desde = performance.now();
       relogio ??= setTimeout(() => aoDesistir(MOTIVO_PARADO), prazoSemBytesMs);
     },
     chegou(bytes: number) {
+      if (desde !== undefined) esperado += performance.now() - desde;
+      desde = undefined;
       // Um bloco vazio não conta como sinal de vida.
-      if (bytes > 0) encerrar();
+      if (bytes === 0) return;
+      encerrar();
+      naJanela += bytes;
+      total += bytes;
+      if (esperado < janelaDoRitmoMs) return;
+      const lento = janelas > 0 && total < tamanho && naJanela * 1000 < ritmoMinimoBytesPorS * esperado;
+      janelas += 1;
+      esperado = 0;
+      naJanela = 0;
+      if (lento) aoDesistir(MOTIVO_LENTO);
     },
     encerrar,
   };
 }
 
 /**
- * O mesmo relógio para o vídeo que é repassado sem passar por disco. O corpo do navegador NUNCA é cancelado (com uma leitura pendente isso vira uma exceção solta no processo): quando o relógio
+ * Os mesmos limites para o vídeo que é repassado sem passar por disco. O corpo do navegador NUNCA é cancelado (com uma leitura pendente isso vira uma exceção solta no processo): quando o relógio
  * desiste, ou quando quem consome desiste (a Meta recusou, a rede caiu), o resto é lido e jogado fora, para não se acumular na memória.
  */
-export function vigiarCorpo(corpo: ReadableStream<Uint8Array>, limites: LimitesDoEnvio = {}) {
+export function vigiarCorpo(corpo: ReadableStream<Uint8Array>, tamanho: number, limites: LimitesDoEnvio = {}) {
   const leitor = corpo.getReader();
   let motivo: string | undefined;
   let encerrado = false;
@@ -52,7 +74,7 @@ export function vigiarCorpo(corpo: ReadableStream<Uint8Array>, limites: LimitesD
     vigia.encerrar();
     void escoar();
   };
-  const vigia = criarVigiaDoEnvio((porque) => {
+  const vigia = criarVigiaDoEnvio(tamanho, (porque) => {
     if (encerrado) return;
     motivo = porque;
     controle.error(new Error(porque));

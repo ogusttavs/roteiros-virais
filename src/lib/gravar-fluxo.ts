@@ -22,7 +22,7 @@ export class ErroAoGravarFluxo extends Error {
 
 /**
  * O corpo vai para `parcial` e só vira `destino` (por `rename`) quando chega inteiro, com exatamente o tamanho declarado. O `sinal` interrompe na hora, mesmo com o navegador parado sem mandar nada.
- * Navegador que para de mandar: o relógio de `vigia-do-envio.ts` encerra o envio como interrompido (não depende do corte do servidor).
+ * Navegador que para de mandar, ou manda devagar demais: o relógio de `vigia-do-envio.ts` encerra o envio como interrompido (não depende do corte do servidor).
  * Quando a função termina, bem ou mal, o arquivo está FECHADO; em qualquer falha o parcial é apagado.
  */
 export async function gravarFluxoNoDisco(entrada: {
@@ -31,10 +31,8 @@ export async function gravarFluxoNoDisco(entrada: {
   destino: string;
   tamanho: number;
   sinal?: AbortSignal;
-  /** Só os testes encurtam. */
-  prazoSemBytesMs?: LimitesDoEnvio["prazoSemBytesMs"];
-}): Promise<void> {
-  const { corpo, parcial, destino, tamanho, sinal, prazoSemBytesMs } = entrada;
+} & LimitesDoEnvio): Promise<void> {
+  const { corpo, parcial, destino, tamanho, sinal, ...limites } = entrada;
   const saida = createWriteStream(parcial);
   const leitor = corpo.getReader();
 
@@ -55,8 +53,8 @@ export async function gravarFluxoNoDisco(entrada: {
   sinal?.addEventListener("abort", aoCancelar, { once: true });
   if (sinal?.aborted) aoCancelar();
 
-  // O relógio do navegador parado: corre só enquanto se espera a leitura (a do disco não é culpa da pessoa) e zera quando chegam bytes.
-  const vigia = criarVigiaDoEnvio((motivo) => parar(new ErroAoGravarFluxo(motivo)), { prazoSemBytesMs });
+  // O relógio do navegador: corre só enquanto se espera a leitura (a do disco não é culpa da pessoa).
+  const vigia = criarVigiaDoEnvio(tamanho, (motivo) => parar(new ErroAoGravarFluxo(motivo)), limites);
   let contados = 0;
   try {
     for (;;) {
