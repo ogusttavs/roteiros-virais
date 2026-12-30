@@ -41,6 +41,7 @@ import {
   postarAction,
   salvarLinhaAction,
 } from "./acoes";
+import * as acoesDoModulo from "./acoes";
 
 const MARCA_A = 11;
 const MARCA_B = 22;
@@ -52,17 +53,26 @@ const PEDIDO_VALIDO = { videos: [{ nome: "gravacao.mp4", duracaoS: 30, bytes: 40
 let marcaDaSessao: number | null = MARCA_A;
 let servico: ServicoDaAbaEdicao;
 
-/** As ações, uma por uma, com argumentos que valeriam se a chave estivesse ligada. */
-const TODAS: [string, () => Promise<unknown>][] = [
-  ["listarAction", () => listarAction()],
-  ["lerVideoAction", () => lerVideoAction("ex-11-3")],
-  ["criarAction", () => criarAction(PEDIDO_VALIDO)],
-  ["cancelarAction", () => cancelarAction("ex-11-1")],
-  ["aprovarAction", () => aprovarAction("ex-11-3")],
-  ["pedirMudancaAction", () => pedirMudancaAction("ex-11-3", "tirar o começo")],
-  ["salvarLinhaAction", () => salvarLinhaAction("ex-11-3", {}, 1)],
-  ["postarAction", () => postarAction("ex-11-5", { onde: "reels", legenda: "oi" })],
-];
+/**
+ * Os argumentos de cada ação, que valeriam se a chave estivesse ligada. A LISTA das ações vem das exportações de `acoes.ts`, não é escrita à mão: uma ação nova sem a entrada dela aqui
+ * reprova no typecheck (o tipo abaixo exige uma entrada para cada exportação) e no teste "toda ação exportada tem os argumentos dela".
+ */
+const ARGUMENTOS: { [Nome in keyof typeof acoesDoModulo]: Parameters<(typeof acoesDoModulo)[Nome]> } = {
+  listarAction: [],
+  lerVideoAction: ["ex-11-3"],
+  criarAction: [PEDIDO_VALIDO],
+  cancelarAction: ["ex-11-1"],
+  aprovarAction: ["ex-11-3"],
+  pedirMudancaAction: ["ex-11-3", "tirar o começo"],
+  salvarLinhaAction: ["ex-11-3", {}, 1],
+  postarAction: ["ex-11-5", { onde: "reels", legenda: "oi" }],
+};
+
+/** Todas as ações exportadas, chamadas cada uma com os argumentos dela. */
+const TODAS: [string, () => Promise<unknown>][] = Object.entries(acoesDoModulo).map(([nome, acao]) => [
+  nome,
+  () => (acao as (...argumentos: unknown[]) => Promise<unknown>)(...(ARGUMENTOS[nome as keyof typeof acoesDoModulo] ?? [])),
+]);
 
 function nadaFoiTocado() {
   expect(mocks.recusaDoVerComo).not.toHaveBeenCalled();
@@ -95,6 +105,14 @@ beforeEach(() => {
   mocks.servicoDaAba.mockImplementation(() => {
     mocks.ordem.push("servico");
     return servico;
+  });
+});
+
+describe("a lista das ações", () => {
+  it("toda ação exportada tem os argumentos dela, e entra em todos os testes de portão", () => {
+    expect(Object.keys(ARGUMENTOS).sort()).toEqual(Object.keys(acoesDoModulo).sort());
+    expect(TODAS.map(([nome]) => nome).sort()).toEqual(Object.keys(acoesDoModulo).sort());
+    expect(TODAS.length).toBeGreaterThanOrEqual(8);
   });
 });
 

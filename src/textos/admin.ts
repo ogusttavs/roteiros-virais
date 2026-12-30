@@ -546,6 +546,7 @@ export const textosAdmin = {
     salvarNome: "salvar",
     salvandoNome: "salvando",
     erroRenomear: "não conseguimos salvar o nome; tente de novo",
+    erroEmailInvalido: "Esse e-mail não serve para entrar. Confira se tem acento, espaço ou ponto a mais.",
     erroJaTemAcesso: "Essa pessoa já tem acesso a esta marca.",
     erroDonoNaoPodeSerTirado: "O dono não pode ter o acesso tirado.",
     erroDarAcesso: "não conseguimos dar acesso agora; confira o nome e o e-mail e tente de novo",

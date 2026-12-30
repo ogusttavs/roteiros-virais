@@ -17,6 +17,7 @@ import { eq } from "drizzle-orm";
 
 import { db } from "../../src/db";
 import { account, briefings, clientes, membrosMarca, nichos, preferenciasUsuario, user } from "../../src/db/schema";
+import { textosComuns } from "../../src/textos/comuns";
 import { frasesDeIndisponivel, textosEdicaoAba } from "../../src/textos/edicao-aba";
 import { textosNav } from "../../src/textos/nav";
 
@@ -205,9 +206,19 @@ test.describe("com a chave da aba Edição ligada", () => {
       await expect(folha.getByText(t.videos.nomeDoVideo(1), { exact: true })).toBeVisible();
       await expect(enviar).toBeEnabled({ timeout: 20_000 });
 
-      await folha.getByText(t.jeitos.escrever.nome, { exact: true }).click();
-      await expect(folha.getByRole("radio", { name: new RegExp(t.jeitos.escrever.nome) })).toBeChecked();
+      // O cartão inteiro é o botão: o rádio, invisível, fica por cima do desenho. O toque no nome de um jeito, onde a pessoa toca, tem de marcar.
+      const nomeNoCartao = folha.getByText(t.jeitos.referencia.nome, { exact: true });
+      await nomeNoCartao.scrollIntoViewIfNeeded();
+      const caixa = await nomeNoCartao.boundingBox();
+      if (!caixa) throw new Error("o nome do jeito não tem caixa na tela");
+      await page.mouse.click(caixa.x + caixa.width / 2, caixa.y + caixa.height / 2);
+      await expect(folha.getByRole("radio", { name: new RegExp(t.jeitos.referencia.nome) })).toBeChecked();
+      // No exemplo não há como falar: o áudio iria para a transcrição de verdade.
+      await expect(folha.getByRole("radio", { name: new RegExp(t.jeitos.falar.nome) })).toHaveCount(0);
+
+      await folha.getByRole("radio", { name: new RegExp(t.jeitos.escrever.nome) }).check();
       await expect(enviar).toBeDisabled();
+      await expect(folha.getByRole("button", { name: textosComuns.campoComFala.falar })).toHaveCount(0);
       await expect(folha.getByText(t.motivo.semTexto)).toBeVisible();
       await folha.getByLabel(t.escrever.rotulo, { exact: true }).fill("Deixar a abertura mais curta");
       await expect(enviar).toBeEnabled();
@@ -317,6 +328,13 @@ test.describe("com a chave da aba Edição ligada", () => {
       await ver.click();
       await expect(page.getByRole("heading", { level: 2, name: textosEdicaoAba.entrega.cabeca.previa })).toBeVisible();
       await expect(page.getByText("Tirar o começo")).toBeVisible();
+    });
+
+    test("um vídeo postado de exemplo não aponta para o Instagram de ninguém", async ({ page }) => {
+      await entrar(page, navegacao);
+      await page.goto(enderecoDoVideo(navegacao, 7));
+      await expect(page.getByRole("heading", { level: 2, name: textosEdicaoAba.entrega.cabeca.postado })).toBeVisible();
+      await expect(page.locator('a[href*="instagram.com"]')).toHaveCount(0);
     });
 
     test("o vídeo que não deu diz o motivo e leva para mandar outro", async ({ page }) => {

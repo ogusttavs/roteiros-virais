@@ -22,6 +22,8 @@ import { PedirMudanca } from "./PedirMudanca";
 type Props = {
   inicial: { video: VideoCompleto };
   avisoNoCelular: Possibilidade;
+  /** Os vídeos são os de mentira: sem fala no pedido e sem link para o Instagram. */
+  deExemplo: boolean;
 };
 
 type Aviso = { texto: string; variante: "sucesso" | "erro" };
@@ -33,7 +35,7 @@ const INTERVALO_DO_VIDEO_MS = 3000;
  * A tela de um vídeo: mostra a Espera ou a Entrega conforme o estado que o servidor diz, e pergunta de novo enquanto o vídeo anda.
  * Se a prévia ficar pronta enquanto a pessoa estava na Espera, a Espera diz "A prévia ficou pronta" e espera o toque em "Ver a prévia" (a tela não pula sozinha de debaixo dela).
  */
-export function VideoTela({ inicial, avisoNoCelular }: Props) {
+export function VideoTela({ inicial, avisoNoCelular, deExemplo }: Props) {
   const router = useRouter();
   const [video, setVideo] = useState(inicial.video);
   const comecouNaEspera = useRef(telaDoVideo(inicial.video).tela === "espera");
@@ -139,6 +141,7 @@ export function VideoTela({ inicial, avisoNoCelular }: Props) {
       <Entrega
         video={video}
         momento={tela.momento}
+        deExemplo={deExemplo}
         aprovando={aprovando}
         aoAprovar={() => void aprovar()}
         aoPedirMudanca={() => setPedirAberto(true)}
@@ -151,7 +154,7 @@ export function VideoTela({ inicial, avisoNoCelular }: Props) {
   return (
     <>
       {corpo}
-      <PedirMudanca aberto={pedirAberto} aoFechar={pedir.fechar} ajustesRestantes={video.ajustesRestantes} aoEnviar={enviarPedido} />
+      <PedirMudanca aberto={pedirAberto} aoFechar={pedir.fechar} ajustesRestantes={video.ajustesRestantes} deExemplo={deExemplo} aoEnviar={enviarPedido} />
       {video.instagram ? <FolhaDePostar aberto={postarAberto} aoFechar={postar.fechar} conta={video.instagram} legendaInicial={video.legendaDoPost} aoPublicar={publicar} /> : null}
       <Toast texto={aviso?.texto ?? ""} aberto={aviso !== null} variante={aviso?.variante ?? "sucesso"} onFechar={fecharAviso} />
     </>

@@ -37,5 +37,5 @@ export default async function PaginaDaLinhaDoTempo({ params }: { params: Promise
   }
 
   // `key` pela revisão: se a edição mudou (um pedido por texto refez o vídeo) e a pessoa abre de novo, a tela nasce do zero com a linha nova.
-  return <LinhaDoTempoTela key={dados.revisao} dados={dados} ajustesRestantes={video.ajustesRestantes} pedirMudanca={video.acoes.pedirMudanca} />;
+  return <LinhaDoTempoTela key={dados.revisao} dados={dados} ajustesRestantes={video.ajustesRestantes} pedirMudanca={video.acoes.pedirMudanca} deExemplo={servico.fonte === "exemplo"} />;
 }

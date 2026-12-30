@@ -1,6 +1,6 @@
 "use client";
 
-import { Mic, ZoomIn, ZoomOut } from "lucide-react";
+import { Mic, Type, ZoomIn, ZoomOut } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useReducer, useState } from "react";
 
@@ -30,6 +30,8 @@ type Props = {
   ajustesRestantes: number;
   /** Se dá para pedir uma mudança por texto agora, ou por quê não. */
   pedirMudanca: Possibilidade;
+  /** Na versão de exemplo o pedido é só escrito. */
+  deExemplo: boolean;
 };
 
 type ErroAoConcluir = { frase: string; codigo?: CodigoDeRecusa };
@@ -43,7 +45,7 @@ const PASSO_DA_REPRODUCAO_S = 0.25;
  *  - Voltar, depois de mexer, pergunta antes de descartar;
  *  - o servidor pode recusar com "a edição mudou" (um pedido por texto refez o vídeo no meio): a tela diz e oferece abrir de novo, em vez de gravar por cima.
  */
-export function LinhaDoTempoTela({ dados, ajustesRestantes, pedirMudanca }: Props) {
+export function LinhaDoTempoTela({ dados, ajustesRestantes, pedirMudanca, deExemplo }: Props) {
   const router = useRouter();
   const t = textosEdicaoAba.linha;
   const [estado, despachar] = useReducer(reduzir, dados.linha, estadoInicial);
@@ -138,7 +140,7 @@ export function LinhaDoTempoTela({ dados, ajustesRestantes, pedirMudanca }: Prop
       <div className={styles.peMiolo}>
         <button type="button" className={styles.pede} aria-haspopup="dialog" aria-disabled={semAjuste} aria-describedby={semAjuste ? "linha-sem-ajuste" : undefined} onClick={() => (semAjuste ? undefined : setPedirAberto(true))}>
           <span>{t.pedirMudanca}</span>
-          <Mic size={22} strokeWidth={1.5} aria-hidden="true" />
+          {deExemplo ? <Type size={22} strokeWidth={1.5} aria-hidden="true" /> : <Mic size={22} strokeWidth={1.5} aria-hidden="true" />}
         </button>
         {pedirMudanca.disponivel ? null : (
           <p className={styles.motivo} id="linha-sem-ajuste">
@@ -192,7 +194,7 @@ export function LinhaDoTempoTela({ dados, ajustesRestantes, pedirMudanca }: Prop
         </div>
       </Camada>
 
-      <PedirMudanca aberto={pedirAberto} aoFechar={pedir.fechar} ajustesRestantes={ajustesRestantes} aviso={mexeu ? t.pedirComMudancas : undefined} aoEnviar={enviarPedido} />
+      <PedirMudanca aberto={pedirAberto} aoFechar={pedir.fechar} ajustesRestantes={ajustesRestantes} deExemplo={deExemplo} aviso={mexeu ? t.pedirComMudancas : undefined} aoEnviar={enviarPedido} />
 
       <Folha
         titulo={t.descartar.titulo}

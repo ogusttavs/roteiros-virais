@@ -278,7 +278,8 @@ describe("publicar", () => {
     expect(screen.getAllByText(fraseDeFalha("formato"))).toHaveLength(1);
     expect(screen.getByText(t.videoEscolhido("meu-video.mp4", "0"))).toBeTruthy();
     expect((screen.getByLabelText(t.legenda) as HTMLTextAreaElement).value).toBe(VISAO.legenda);
-    expect(aoEnviando).toHaveBeenLastCalledWith(false);
+    // O aviso ao pai sai num efeito, que pode rodar depois de o botão "Tentar de novo" já estar na tela: espera-se por ele, em vez de conferir na hora (a CI via a chamada anterior, `true`).
+    await waitFor(() => expect(aoEnviando).toHaveBeenLastCalledWith(false));
   });
 
   it("a rede cai no meio do envio: frase de conexão, e dá para tentar de novo", async () => {

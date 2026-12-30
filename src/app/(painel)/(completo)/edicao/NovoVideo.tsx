@@ -34,6 +34,7 @@ import { Folha } from "@/ui/componentes/Folha";
 import { Aviso } from "./_pecas/Aviso";
 import { Barra } from "./_pecas/Barra";
 import { BotaoComMotivo } from "./_pecas/BotaoComMotivo";
+import { CampoDoPedido } from "./_pecas/CampoDoPedido";
 import { Capa } from "./_pecas/Capa";
 import { corDaCapa } from "./_pecas/capa-cor";
 import { cancelarAction, criarAction } from "./acoes";
@@ -193,10 +194,17 @@ export function NovoVideo({ aberto, aoFechar, fecharENavegar, aoMudarOcupado, co
 
     if (!resultado.ok) {
       // O pedido já existe no servidor: sem o envio ele não anda, então é desfeito e a pessoa volta ao que tinha preenchido.
-      await cancelarAction(videoId);
+      // Sem internet a chamada estoura em vez de responder, e a folha não pode ficar presa no envio por isso.
+      let desfeito = false;
+      try {
+        desfeito = (await cancelarAction(videoId)).ok;
+      } catch {
+        // Fica como não desfeito: a frase avisa que o pedido pode ter ficado.
+      }
       setFase("preencher");
       ocupar(false);
-      setErro(resultado.motivo === "cancelado" ? t.envio.cancelado : t.envio.falhou);
+      if (resultado.motivo === "cancelado") setErro(desfeito ? t.envio.cancelado : t.envio.canceladoSemDesfazer);
+      else setErro(desfeito ? t.envio.falhou : t.envio.falhouSemDesfazer);
       return;
     }
     ocupar(false);
@@ -209,6 +217,8 @@ export function NovoVideo({ aberto, aoFechar, fecharENavegar, aoMudarOcupado, co
   const cheio = rascunho.videos.length >= LIMITES_DA_ABA.videosPorEdicao;
   const roteiro = contexto.roteiros.find((r) => r.id === rascunho.roteiroId) ?? contexto.roteiros[0] ?? null;
   const atualizar = (parte: Partial<Rascunho>) => setRascunho((atual) => ({ ...atual, ...parte }));
+  // No exemplo não há como falar: o áudio iria para a transcrição de verdade, e o exemplo não envia nada.
+  const jeitos = deExemplo ? JEITOS.filter((j) => j.id !== "falar") : JEITOS;
 
   const entradaDeVideos = (
     <input ref={entradaDosVideos} type="file" accept="video/*" multiple className={styles.arquivoOculto} tabIndex={-1} aria-hidden="true" onChange={escolheuVideos} data-entrada-de-videos />
@@ -332,7 +342,7 @@ export function NovoVideo({ aberto, aoFechar, fecharENavegar, aoMudarOcupado, co
 
               <fieldset className={styles.jeitos}>
                 <legend className={styles.soLeitor}>{t.jeitos.grupo}</legend>
-                {JEITOS.map(({ id, icone }) => (
+                {jeitos.map(({ id, icone }) => (
                   <label key={id} className={styles.jeito}>
                     <input type="radio" name="novo-jeito" value={id} checked={rascunho.jeito === id} onChange={() => atualizar({ jeito: id })} />
                     <span className={styles.jeitoCorpo}>
@@ -355,7 +365,8 @@ export function NovoVideo({ aberto, aoFechar, fecharENavegar, aoMudarOcupado, co
                 {rascunho.jeito === "nada" ? <Aviso>{t.nada.texto(rascunho.usarRoteiro && roteiro !== null)}</Aviso> : null}
 
                 {rascunho.jeito === "escrever" ? (
-                  <CampoComFala
+                  <CampoDoPedido
+                    comFala={!deExemplo}
                     rotulo={t.escrever.rotulo}
                     placeholder={t.escrever.exemplo}
                     value={rascunho.texto}

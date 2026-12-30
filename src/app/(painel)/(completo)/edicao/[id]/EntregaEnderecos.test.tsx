@@ -37,7 +37,7 @@ async function exemplo(n: number): Promise<VideoCompleto> {
 }
 
 function desenhar(video: VideoCompleto, momento: MomentoDaEntrega) {
-  return render(<Entrega video={video} momento={momento} aprovando={false} aoAprovar={vi.fn()} aoPedirMudanca={vi.fn()} aoPostar={vi.fn()} aoBaixar={vi.fn()} tituloRef={null} />);
+  return render(<Entrega video={video} momento={momento} aprovando={false} aoAprovar={vi.fn()} aoPedirMudanca={vi.fn()} aoPostar={vi.fn()} aoBaixar={vi.fn()} tituloRef={null} deExemplo />);
 }
 
 function nadaDeFora(html: string) {

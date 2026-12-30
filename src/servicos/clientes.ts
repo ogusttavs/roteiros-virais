@@ -34,6 +34,7 @@ import {
 import { hojeISO } from "@/lib/config";
 import { adiamentoDoConvite } from "@/lib/convite-instalar";
 import { estrategiaIdiomaSchema, normalizarEstrategiaIdioma } from "@/lib/estrategia-de-idioma";
+import { emailServeParaEntrar } from "@/lib/formato-do-email";
 import {
   lerClienteIdDoCookie,
   NOME_COOKIE_MARCA_ATIVA,
@@ -567,6 +568,8 @@ export async function darAcesso(clienteId: number, nome: string, email: string):
     return { tipo: "jaTinhaLogin", nome: usuarioExistente.name };
   }
 
+  // Antes de criar qualquer coisa: com um endereço que o better-auth recusa, o convite sairia e a pessoa não entraria por porta nenhuma.
+  if (!emailServeParaEntrar(email)) throw new ErroCliente(textosAdmin.acessos.erroEmailInvalido);
   const { usuarioId, senha } = await criarUsuarioComSenhaGerada(email, nome.trim() || NOME_SEM_NOME_AINDA);
   await db().insert(membrosMarca).values({ usuarioId, clienteId, papel });
   await mandarConviteMagico(email, nome.trim() || NOME_SEM_NOME_AINDA);

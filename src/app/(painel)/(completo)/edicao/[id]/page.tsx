@@ -30,5 +30,5 @@ export default async function PaginaDoVideo({ params }: { params: Promise<{ id: 
   const [video, contexto] = await Promise.all([servico.obter(cliente.id, id), servico.contexto(cliente.id)]);
   if (!video) notFound();
 
-  return <VideoTela inicial={{ video }} avisoNoCelular={contexto.avisoNoCelular} />;
+  return <VideoTela inicial={{ video }} avisoNoCelular={contexto.avisoNoCelular} deExemplo={servico.fonte === "exemplo"} />;
 }
