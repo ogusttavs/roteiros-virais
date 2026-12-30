@@ -163,7 +163,10 @@ export type ArquivoDoPedido = {
   nome: string;
   duracaoS: number | null;
   bytes: number;
-  /** O tipo que o navegador diz (`File.type`). Opcional: sem ele vale a extensão do nome. Os bytes são conferidos no envio do arquivo. */
+  /**
+   * O tipo que o navegador diz (`File.type`). Opcional. Quando vem, é ELE que decide na abertura: só `video/mp4` ou `video/quicktime`, e a extensão não é olhada (a mesma regra da tela de hoje). Sem
+   * ele (ou vazio), vale a extensão do nome (`.mp4` ou `.mov`). Os bytes são conferidos no envio do arquivo.
+   */
   tipo?: string;
 };
 
