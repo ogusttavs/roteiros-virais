@@ -279,22 +279,27 @@ export const textosEdicaoAba = {
     feito: "Feito. ",
     agora: "Agora. ",
     depois: "Depois. ",
-    lista: [
-      { titulo: "Enviando seus vídeos", feito: "Seus vídeos chegaram", ajuda: tela.naoFechar },
+    lista: (quantos: number) => [
+      {
+        titulo: quantos === 1 ? "Enviando seu vídeo" : "Enviando seus vídeos",
+        feito: quantos === 1 ? "Seu vídeo chegou" : "Seus vídeos chegaram",
+        // Esta tela nunca envia (o envio é da folha "Novo vídeo") e o servidor não conta o que já chegou: ela não sabe se o envio parou ou segue em outro lugar, e diz as duas coisas.
+        ajuda: "Se a internet caiu ou a tela de envio fechou, o envio parou: cancele e envie de novo. Se ele ainda está indo em outro aparelho ou em outra janela, deixe aquela tela aberta.",
+      },
       { titulo: "Ouvindo o que você falou", feito: "O que você falou foi escrito", ajuda: "A gente escreve a fala para fazer a legenda e achar os melhores trechos." },
       { titulo: "Escolhendo o que fica", feito: "Os cortes foram escolhidos", ajuda: "A gente tira os erros e as pausas e escolhe a ordem." },
       { titulo: "Montando a prévia", feito: "A prévia ficou pronta", ajuda: "Cortes, legenda e título, em qualidade menor para ser rápido." },
     ],
-    refazendo: [
-      { titulo: "Vídeos enviados", feito: "Seus vídeos já estão aqui", ajuda: "" },
+    refazendo: (quantos: number) => [
+      { titulo: quantos === 1 ? "Vídeo enviado" : "Vídeos enviados", feito: quantos === 1 ? "Seu vídeo já está aqui" : "Seus vídeos já estão aqui", ajuda: "" },
       { titulo: "Entendendo o seu pedido", feito: "O pedido foi entendido", ajuda: "A gente muda só o que você pediu e deixa o resto como está." },
       { titulo: "Montando a prévia de novo", feito: "A prévia ficou pronta", ajuda: "Cortes, legenda e título, em qualidade menor para ser rápido." },
     ],
-    enviandoDetalhe: (atual: number, total: number, porcento: number | null) => (porcento === null ? `Enviando o vídeo ${atual} de ${total}` : `Enviando o vídeo ${atual} de ${total}, ${porcento}%`),
+    enviandoDetalhe: (atual: number, total: number, porcento: number) => (total === 1 ? `Enviando o vídeo, ${porcento}%` : `Enviando o vídeo ${atual} de ${total}, ${porcento}%`),
     naVez: tela.esperandoAVez,
     montandoPrevia: (porcento: number | null) => (porcento === null ? "Montando a prévia" : tela.montandoPrevia(porcento)),
     progressoDaPrevia: "Montagem da prévia",
-    progressoDoEnvio: "Envio dos vídeos",
+    progressoDoEnvio: (quantos: number) => (quantos === 1 ? "Envio do vídeo" : "Envio dos vídeos"),
     cancelarEnvio: tela.cancelarEnvio,
     preparando: "Leva alguns minutos e você pode sair desta tela: a gente avisa aqui quando a prévia estiver pronta.",
     plano: {

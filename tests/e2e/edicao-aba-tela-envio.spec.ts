@@ -319,6 +319,9 @@ test.describe("o envio pela tela, com o servidor de verdade", () => {
       const [aberta] = await edicoesDaMarca(conta);
       const outra = await context.newPage();
       await outra.goto(`/edicao/${aberta.idPublico}`);
+      // Com o servidor de verdade o vídeo "enviando" vem sem andamento: a tela do vídeo não finge uma barra e diz o que é certo sobre o envio.
+      await expect(outra.getByText(textosEdicaoAba.espera.lista(1)[0].ajuda)).toBeVisible();
+      await expect(outra.getByRole("progressbar")).toHaveCount(0);
       await outra.getByRole("button", { name: textosEdicaoAba.espera.cancelarEnvio }).click();
       await expect.poll(async () => (await edicoesDaMarca(conta)).map((e) => e.estado)).toEqual(["falhou"]);
 

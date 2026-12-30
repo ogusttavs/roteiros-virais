@@ -42,17 +42,21 @@ function videoDoEnvio(progresso: number, total: number): number {
 /** A Espera: a edição andando, em etapas, com o que a pessoa pode fazer enquanto isso. */
 export function Espera({ video, etapa, refazendo, pronta, avisoNoCelular, avisarNoCelular, aoTrocarAviso, aoVerPrevia, aoCancelarEnvio, cancelando, tituloRef }: Props) {
   const t = textosEdicaoAba.espera;
-  const etapas = refazendo ? t.refazendo : t.lista;
+  const total = Math.max(1, video.quantidadeDeVideos);
+  const etapas = refazendo ? t.refazendo(total) : t.lista(total);
   const indiceAgora = pronta ? etapas.length : refazendo ? 1 : etapa;
   const progresso = video.progresso;
 
   function detalheDaEtapa() {
     if (video.estado === "enviando") {
-      const total = Math.max(1, video.quantidadeDeVideos);
       return (
         <>
-          <span className={styles.dado}>{t.enviandoDetalhe(videoDoEnvio(progresso ?? 0, total), total, progresso)}</span>
-          <Barra valor={progresso ?? 0} rotulo={t.progressoDoEnvio} />
+          {progresso === null ? null : (
+            <>
+              <span className={styles.dado}>{t.enviandoDetalhe(videoDoEnvio(progresso, total), total, progresso)}</span>
+              <Barra valor={progresso} rotulo={t.progressoDoEnvio(total)} />
+            </>
+          )}
           {video.acoes.cancelar.disponivel ? (
             <Botao variante="secundario" onClick={aoCancelarEnvio} carregando={cancelando}>
               {t.cancelarEnvio}

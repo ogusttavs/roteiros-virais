@@ -82,8 +82,41 @@ describe("a Espera", () => {
     expect(itens[0].getAttribute("aria-current")).toBe("step");
     expect(itens[1].getAttribute("aria-current")).toBeNull();
     expect(screen.getByText(t.enviandoDetalhe(1, 1, 63))).toBeTruthy();
-    expect(screen.getByRole("progressbar", { name: t.progressoDoEnvio })).toBeTruthy();
+    expect(screen.getByRole("progressbar", { name: t.progressoDoEnvio(1) })).toBeTruthy();
     expect(screen.getByRole("button", { name: t.cancelarEnvio })).toBeTruthy();
+  });
+
+  // O servidor de verdade não conta o que chegou: um vídeo "enviando" vem sem andamento. E esta tela nunca envia (o envio é da folha "Novo vídeo", que aborta ao sair), então ela só pode dizer o que é certo.
+  it("sem andamento do servidor, não finge uma barra, diz como saber se o envio parou e deixa cancelar", async () => {
+    abrir({ ...(await exemplo(1)), progresso: null });
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(screen.queryByText(/1 de 1/)).toBeNull();
+    expect(screen.queryByText("Deixe esta tela aberta até o envio terminar.")).toBeNull();
+    expect(screen.getByText(/o envio parou: cancele e envie de novo/)).toBeTruthy();
+    expect(screen.getByText(/deixe aquela tela aberta/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: textosEdicaoAba.espera.cancelarEnvio })).toBeTruthy();
+  });
+
+  it("com um vídeo só, fala no singular", async () => {
+    abrir(await exemplo(1));
+    expect(screen.getByText("Enviando seu vídeo")).toBeTruthy();
+    expect(screen.queryByText("Enviando seus vídeos")).toBeNull();
+    expect(screen.getByText("Enviando o vídeo, 63%")).toBeTruthy();
+    expect(screen.getByRole("progressbar", { name: "Envio do vídeo" })).toBeTruthy();
+  });
+
+  it("depois de chegar, um vídeo só continua no singular", async () => {
+    const tres = await exemplo(2);
+    abrir({ ...tres, quantidadeDeVideos: 1 });
+    expect(screen.getByText("Seu vídeo chegou")).toBeTruthy();
+    expect(screen.queryByText("Seus vídeos chegaram")).toBeNull();
+  });
+
+  it("com vários vídeos, fala no plural e diz em qual está", async () => {
+    abrir({ ...(await exemplo(1)), quantidadeDeVideos: 3 });
+    expect(screen.getByText("Enviando seus vídeos")).toBeTruthy();
+    expect(screen.getByText("Enviando o vídeo 2 de 3, 63%")).toBeTruthy();
+    expect(screen.getByRole("progressbar", { name: "Envio dos vídeos" })).toBeTruthy();
   });
 
   it("cancelar o envio chama o servidor e volta para a lista", async () => {
@@ -97,7 +130,7 @@ describe("a Espera", () => {
   it("se o contrato diz que cancelar não dá (o vídeo já passou do envio), o botão de cancelar não aparece", async () => {
     const enviando = await exemplo(1);
     abrir({ ...enviando, acoes: { ...enviando.acoes, cancelar: { disponivel: false, motivo: "ainda-nao-ligado" } } });
-    expect(screen.getByRole("progressbar", { name: textosEdicaoAba.espera.progressoDoEnvio })).toBeTruthy();
+    expect(screen.getByRole("progressbar", { name: textosEdicaoAba.espera.progressoDoEnvio(1) })).toBeTruthy();
     expect(screen.queryByRole("button", { name: textosEdicaoAba.espera.cancelarEnvio })).toBeNull();
   });
 
@@ -114,7 +147,7 @@ describe("a Espera", () => {
     const t = textosEdicaoAba.espera;
     const itens = within(screen.getByRole("list", { name: t.etapas })).getAllByRole("listitem");
     expect(itens[2].getAttribute("aria-current")).toBe("step");
-    expect(within(itens[0]).getByText(t.lista[0].feito)).toBeTruthy();
+    expect(within(itens[0]).getByText(t.lista(3)[0].feito)).toBeTruthy();
     expect(screen.getByText(t.plano.vazio)).toBeTruthy();
     expect(screen.getByRole("link", { name: new RegExp(t.enquantoIsso.roteiro.nome) }).getAttribute("href")).toBe("/hoje");
     expect(screen.getByRole("link", { name: new RegExp(t.enquantoIsso.outro.nome) }).getAttribute("href")).toBe("/edicao?novo=1");
@@ -203,7 +236,7 @@ describe("a Entrega", () => {
     expect((screen.getByRole("button", { name: textosEdicaoAba.pedir.enviar }) as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: textosEdicaoAba.pedir.enviar }));
     await waitFor(() => expect(mocks.pedirMudancaAction).toHaveBeenCalledWith("ex-1-3", "Tirar o começo"));
-    expect(await screen.findByText(textosEdicaoAba.espera.refazendo[1].titulo)).toBeTruthy();
+    expect(await screen.findByText(textosEdicaoAba.espera.refazendo(3)[1].titulo)).toBeTruthy();
   });
 
   it("no modo exemplo, Pedir uma mudança é só escrito: sem o botão de falar e sem a ajuda mandar falar", async () => {
@@ -432,6 +465,6 @@ describe("sem internet, nada fica carregando", () => {
 
     fireEvent.click(botao(textosEdicaoAba.pedir.enviar));
     await waitFor(() => expect(mocks.pedirMudancaAction).toHaveBeenCalledTimes(2));
-    expect(await screen.findByText(textosEdicaoAba.espera.refazendo[1].titulo)).toBeTruthy();
+    expect(await screen.findByText(textosEdicaoAba.espera.refazendo(3)[1].titulo)).toBeTruthy();
   });
 });
