@@ -15,22 +15,32 @@ import { logger } from "@/lib/log";
 
 /** Quantas conexões do pool as reservas podem segurar ao mesmo tempo neste processo. O pool tem 8; sobram pelo menos 5 para o painel. */
 export const MAXIMO_DE_RESERVAS_SIMULTANEAS = 3;
-let reservasEmCurso = 0;
+
+/**
+ * Um contador só por processo, guardado no `globalThis`: o build do Next embute este arquivo em mais de um pacote do servidor (publicar num, carrossel noutro), e uma variável de módulo daria um
+ * teto para cada cópia.
+ */
+const contagem = ((globalThis as { __rvReservasDeEnvio?: { emCurso: number } }).__rvReservasDeEnvio ??= { emCurso: 0 });
 
 export type ReservaDeEnvio = "ocupada" | "indisponivel" | { soltar: () => Promise<void> };
 
+/** A segunda trava, por marca: com ela ocupada, o item não é enviado. `aoRecusar` roda ainda com o item reservado, então nenhum outro envio dele está em curso. */
+export type TravaDaMarca = { trava: number; id: number; aoRecusar?: () => Promise<unknown> };
+
 /** `trava` é a primeira parte do par (separa uma família de itens de outra); `itemId` é a segunda; `rotulo` só aparece no log. */
-export async function reservarEnvioPorTrava(trava: number, itemId: number, rotulo: string): Promise<ReservaDeEnvio> {
-  if (reservasEmCurso >= MAXIMO_DE_RESERVAS_SIMULTANEAS) {
-    logger.warn({ itemId, emCurso: reservasEmCurso }, `${rotulo}: envios demais ao mesmo tempo, o painel precisa das conexoes`);
+export function reservarEnvioPorTrava(trava: number, itemId: number, rotulo: string): Promise<ReservaDeEnvio>;
+export function reservarEnvioPorTrava(trava: number, itemId: number, rotulo: string, marca: TravaDaMarca): Promise<ReservaDeEnvio | "marca-ocupada">;
+export async function reservarEnvioPorTrava(trava: number, itemId: number, rotulo: string, marca?: TravaDaMarca): Promise<ReservaDeEnvio | "marca-ocupada"> {
+  if (contagem.emCurso >= MAXIMO_DE_RESERVAS_SIMULTANEAS) {
+    logger.warn({ itemId, emCurso: contagem.emCurso }, `${rotulo}: envios demais ao mesmo tempo, o painel precisa das conexoes`);
     return "indisponivel";
   }
-  reservasEmCurso += 1;
+  contagem.emCurso += 1;
   let conexao;
   try {
     conexao = await getPool().connect();
   } catch (erro) {
-    reservasEmCurso -= 1;
+    contagem.emCurso -= 1;
     logger.warn({ err: erro, itemId }, `${rotulo}: sem conexao para reservar o envio`);
     return "indisponivel";
   }
@@ -41,7 +51,7 @@ export async function reservarEnvioPorTrava(trava: number, itemId: number, rotul
   const devolver = (destruir?: boolean) => {
     if (devolvida) return;
     devolvida = true;
-    reservasEmCurso -= 1;
+    contagem.emCurso -= 1;
     conexao.off("error", ignorar);
     conexao.release(destruir);
   };
@@ -50,6 +60,15 @@ export async function reservarEnvioPorTrava(trava: number, itemId: number, rotul
     if (!rows[0]?.ok) {
       devolver();
       return "ocupada";
+    }
+    if (marca) {
+      const daMarca = await conexao.query<{ ok: boolean }>("select pg_try_advisory_lock($1, $2) as ok", [marca.trava, marca.id]);
+      if (!daMarca.rows[0]?.ok) {
+        await marca.aoRecusar?.().catch((erro) => logger.warn({ err: erro, itemId }, `${rotulo}: nao foi possivel registrar a recusa`));
+        await conexao.query("select pg_advisory_unlock($1, $2)", [trava, itemId]);
+        devolver();
+        return "marca-ocupada";
+      }
     }
   } catch (erro) {
     logger.warn({ err: erro, itemId }, `${rotulo}: nao foi possivel reservar o envio`);
@@ -60,6 +79,7 @@ export async function reservarEnvioPorTrava(trava: number, itemId: number, rotul
     soltar: async () => {
       try {
         await conexao.query("select pg_advisory_unlock($1, $2)", [trava, itemId]);
+        if (marca) await conexao.query("select pg_advisory_unlock($1, $2)", [marca.trava, marca.id]);
         devolver();
       } catch {
         // Destruir a conexão solta a trava do mesmo jeito.

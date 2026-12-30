@@ -382,9 +382,11 @@ export async function receberVideo(entrada: EntradaDoVideo, deps: DepsDaPublicac
 
   if (!(await ehDonoDaMarca(usuarioId, clienteId))) return semStatus("so-dono", 403);
   // Um envio por publicação por vez. Quem chega com outro já em curso recebe a recusa SEM tocar em nada: não grava, não abre contêiner, não derruba a publicação e não apaga o arquivo que a Meta baixa.
-  const reserva = await reservarEnvio(publicacaoId);
+  // E um por marca, para uma conta só não ocupar as vagas de envio de todas. A recusada por isso vira falha na hora: senão o roteiro dela ficaria "já está sendo publicado" até o prazo de envio parado.
+  const reserva = await reservarEnvio(publicacaoId, clienteId, () => recusarPorOutroEnvio(publicacaoId, clienteId, relogio(deps)));
   if (reserva === "ocupada") return semStatus("envio-em-curso", 409);
   if (reserva === "indisponivel") return semStatus("nao-comecou", 503);
+  if (reserva === "marca-ocupada") return semStatus("outro-envio", 409);
   try {
     return await receberVideoReservado(entrada, deps, semStatus);
   } finally {
@@ -394,10 +396,19 @@ export async function receberVideo(entrada: EntradaDoVideo, deps: DepsDaPublicac
 
 /** Primeira parte do par da trava de aviso: separa esta trava de qualquer outra que o aplicativo venha a ter. */
 const TRAVA_DO_ENVIO = 5619;
+const TRAVA_DO_ENVIO_DA_MARCA = 5621;
 
-/** A reserva do envio de uma publicação: uma trava de aviso do Postgres por publicação (`lib/reserva-de-envio.ts`, com teto de reservas simultâneas para o pool do painel nunca ficar sem conexão). */
-function reservarEnvio(publicacaoId: number) {
-  return reservarEnvioPorTrava(TRAVA_DO_ENVIO, publicacaoId, "publicar");
+/** A reserva do envio de uma publicação: uma trava de aviso do Postgres por publicação e outra pela marca (`lib/reserva-de-envio.ts`, com teto de reservas simultâneas para o pool do painel nunca ficar sem conexão). */
+function reservarEnvio(publicacaoId: number, clienteId: number, aoRecusar: () => Promise<unknown>) {
+  return reservarEnvioPorTrava(TRAVA_DO_ENVIO, publicacaoId, "publicar", { trava: TRAVA_DO_ENVIO_DA_MARCA, id: clienteId, aoRecusar });
+}
+
+async function recusarPorOutroEnvio(publicacaoId: number, clienteId: number, agora: Date): Promise<void> {
+  const [linha] = await db()
+    .select()
+    .from(publicacoes)
+    .where(and(eq(publicacoes.id, publicacaoId), eq(publicacoes.clienteId, clienteId), eq(publicacoes.estado, "enviando")));
+  if (linha) await falhar(linha, { codigo: "outro-envio" }, agora, ["enviando"]);
 }
 
 async function receberVideoReservado(
