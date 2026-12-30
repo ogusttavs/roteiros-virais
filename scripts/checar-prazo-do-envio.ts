@@ -9,7 +9,7 @@ import { join } from "node:path";
 
 const STANDALONE = join(".next", "standalone");
 const PRAZO_CURTO_MS = 2000;
-const LINHA = `prazo do envio: ${30 * 60 * 1000} ms para receber video, ${PRAZO_CURTO_MS} ms nos outros pedidos`;
+const LINHA = `prazo do envio: ${30 * 60 * 1000} ms para receber video, ${PRAZO_CURTO_MS} ms nos outros pedidos, ${60 * 1000} ms para os cabecalhos`;
 
 function falhar(motivo: string): never {
   console.error(`checar-prazo-do-envio: ${motivo}`);

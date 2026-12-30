@@ -53,7 +53,8 @@ http.Server.prototype.listen = function escutarComPrazo(...args) {
     preparados.add(this);
     this.requestTimeout = PRAZO_DO_ENVIO_MS;
     this.prependListener("request", aoPedido);
-    console.log(`prazo do envio: ${this.requestTimeout} ms para receber video, ${PRAZO_DO_PEDIDO_MS} ms nos outros pedidos`);
+    // Só o `requestTimeout` muda: o prazo dos cabeçalhos segue o do Node (60 s), que é o que segura quem abre conexão e não manda o pedido.
+    console.log(`prazo do envio: ${this.requestTimeout} ms para receber video, ${PRAZO_DO_PEDIDO_MS} ms nos outros pedidos, ${this.headersTimeout} ms para os cabecalhos`);
   }
   return escutar.apply(this, args);
 };

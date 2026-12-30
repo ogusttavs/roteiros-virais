@@ -20,7 +20,7 @@ const s = require("node:http").createServer((req, res) => {
   req.on("data", (d) => (n += d.length));
   req.on("end", () => res.end("chegaram " + n));
 });
-s.listen(0, "127.0.0.1", () => console.log("porta " + s.address().port + " requestTimeout " + s.requestTimeout));
+s.listen(0, "127.0.0.1", () => console.log("porta " + s.address().port + " requestTimeout " + s.requestTimeout + " headersTimeout " + s.headersTimeout));
 `;
 
 function subir(env: Record<string, string>) {
@@ -100,12 +100,12 @@ describe("o prazo do envio", () => {
     expect(r.ms).toBeLessThan(PRAZO_COMUM_MS * 4);
   });
 
-  it("sem nada no ambiente: 30 minutos para receber vídeo e 5 nos outros pedidos", async () => {
+  it("sem nada no ambiente: 30 minutos para receber vídeo, 5 nos outros pedidos e os cabeçalhos continuam em 60 segundos", async () => {
     const servidor = subir({ PRAZO_DO_PEDIDO_MS: "", PRAZO_DO_ENVIO_MS: "" });
     const { saida } = await servidor.pronto;
     servidor.filho.kill();
-    expect(saida).toContain("prazo do envio: 1800000 ms para receber video, 300000 ms nos outros pedidos");
-    expect(saida).toContain("requestTimeout 1800000");
+    expect(saida).toContain("prazo do envio: 1800000 ms para receber video, 300000 ms nos outros pedidos, 60000 ms para os cabecalhos");
+    expect(saida).toContain("requestTimeout 1800000 headersTimeout 60000");
   });
 
   it("a imagem do app sobe com ele", () => {

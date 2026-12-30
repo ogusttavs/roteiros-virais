@@ -76,8 +76,8 @@ Ordem que aconteceu de verdade em 05/09/2026, com o painel indo ao ar em
 ## Prazo do envio de video
 
 O Node encerra um pedido que nao chega inteiro em 5 minutos. O `prazo-do-envio.cjs`, carregado pelo `CMD` do `Dockerfile`, sobe esse prazo para 30 minutos nas rotas `/api/publicar/<id>/video`,
-`/api/edicao/<id>/video` e `/api/edicao-aba/<id>/video`; nas outras, e numa rota de envio que ja respondeu sem ler o corpo, continuam os 5. Envio parado (2 minutos sem byte) ou lento demais
-(menos de 30 kB/s depois do primeiro minuto) e encerrado pelo proprio app. A CI confere no servidor standalone com `npm run checar-prazo-do-envio`. So o conteiner web usa; o worker nao muda.
+`/api/edicao/<id>/video` e `/api/edicao-aba/<id>/video`; nas outras, e numa rota de envio que ja respondeu sem ler o corpo, continuam os 5. O prazo dos cabecalhos nao muda (60 s). Envio parado (2 minutos sem byte) ou lento demais
+(duas janelas de 1 minuto seguidas abaixo de 30 kB/s, depois da primeira) e encerrado pelo proprio app. A CI confere no servidor standalone com `npm run checar-prazo-do-envio`. So o conteiner web usa; o worker nao muda.
 O log do app mostra a linha `prazo do envio: 1800000 ms ...` na subida: se ela faltar, o prazo voltou a ser 5 minutos. O Caddy da frente nao tem prazo proprio configurado.
 
 ## Deploys seguintes
