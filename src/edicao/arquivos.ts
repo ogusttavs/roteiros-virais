@@ -128,13 +128,13 @@ export class ErroDoArquivoDeEdicao extends Error {
  * Grava o corpo do pedido em disco, em fluxo, como `bruto/ed-<id>.video`. O tamanho tem de bater EXATAMENTE com o declarado ao abrir a edição. Em qualquer falha o arquivo parcial é apagado.
  * O `sinal` ("cancelar") interrompe na hora, mesmo com o navegador parado sem mandar nada. Quando a função termina, bem ou mal, o arquivo já está FECHADO. Devolve o nome relativo.
  */
-export async function guardarBruto(edicaoId: number, corpo: ReadableStream<Uint8Array>, tamanho: number, sinal?: AbortSignal): Promise<string> {
+export async function guardarBruto(edicaoId: number, corpo: ReadableStream<Uint8Array>, tamanho: number, sinal?: AbortSignal, prazoSemBytesMs?: number): Promise<string> {
   const relativo = nomeRelativoDoBruto(edicaoId);
   const final = caminhoNoVolume(relativo);
   await mkdir(join(pastaDaEdicao(), SUBPASTA_DO_BRUTO), { recursive: true });
   const parcial = join(pastaDaEdicao(), SUBPASTA_DO_BRUTO, `ed-${edicaoId}.${randomBytes(6).toString("hex")}.parte`);
   try {
-    await gravarFluxoNoDisco({ corpo, parcial, destino: final, tamanho, sinal });
+    await gravarFluxoNoDisco({ corpo, parcial, destino: final, tamanho, sinal, prazoSemBytesMs });
   } catch (erro) {
     throw new ErroDoArquivoDeEdicao((erro as Error).message);
   }

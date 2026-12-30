@@ -874,3 +874,35 @@ describe("quem cancelou recebe sempre 409 envio-cancelado", () => {
     }
   });
 });
+
+describe("o envio que parou de mandar devolve a vaga", () => {
+  it("dois envios parados: passado o prazo, as duas edições ficam interrompidas, os arquivos fecham e o terceiro passa", async () => {
+    escritas.length = 0;
+    const [um, dois, tres] = [await criarRoteiro(marcaA, "um"), await criarRoteiro(marcaA, "dois"), await criarRoteiro(marcaA, "três")];
+    const ids = [await abrir(marcaA, um), await abrir(marcaA, dois)];
+    const numeros = await Promise.all(ids.map(async (id) => (await linha(id)).id));
+
+    const envios = numeros.map((numero) => {
+      const parado = new ReadableStream<Uint8Array>({ start: (c) => c.enqueue(new Uint8Array(videoBom.subarray(0, 1000))) });
+      return receberVideoDaEdicao({ clienteId: marcaA, edicaoId: numero, corpo: parado, tamanhoDoPedido: videoBom.length }, { prazoSemBytesMs: 500 });
+    });
+    expect(recebimentosDaMarca(marcaA)).toBe(2);
+
+    for (const envio of await Promise.all(envios)) expect(envio).toMatchObject({ ok: false, codigo: "envio-interrompido", status: 400 });
+    expect(recebimentosDaMarca(marcaA)).toBe(0);
+    expect(escritas).toHaveLength(2);
+    expect(escritas.filter((e) => !e.closed)).toEqual([]);
+    expect(await arquivosNoBruto()).toEqual([]);
+    for (const id of ids) expect(await linha(id)).toMatchObject({ estado: "falhou", motivo: fraseDaEdicao("envio-interrompido") });
+    expect((await mandar(await abrir(marcaA, tres), videoBom, videoBom.length)).status).toBe(200);
+  });
+
+  it("a resposta do envio interrompido fecha a conexão", async () => {
+    const id = await abrir(marcaA, await criarRoteiro(marcaA));
+
+    const resposta = await mandar(id, videoBom, videoBom.length + 1);
+
+    expect(resposta.status).toBe(400);
+    expect(resposta.headers.get("connection")).toBe("close");
+  });
+});

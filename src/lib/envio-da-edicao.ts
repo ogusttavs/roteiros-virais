@@ -12,8 +12,8 @@ import { fraseDaEdicao, type CodigoDaEdicao } from "@/textos/edicao";
 const SEM_CACHE = { "Cache-Control": "private, no-store" };
 
 function cabecalhosDaRecusa(codigo: CodigoDaEdicao): Record<string, string> {
-  // Cancelado com o arquivo ainda chegando: fecha a conexão, senão o resto do vídeo continua vindo para ninguém.
-  if (codigo === "envio-cancelado") return { Connection: "close" };
+  // Cancelado ou interrompido com o arquivo ainda chegando: fecha a conexão, senão o resto do vídeo continua vindo para ninguém (ou o envio parado segura a conexão).
+  if (codigo === "envio-cancelado" || codigo === "envio-interrompido") return { Connection: "close" };
   if (codigo === "envios-demais") return { "Retry-After": "60" };
   return {};
 }

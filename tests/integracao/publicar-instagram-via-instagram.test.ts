@@ -463,6 +463,22 @@ describe("o arquivo temporário some em todo fim possível", () => {
     expect((await linha(inicio.publicacaoId)).estado).toBe("falhou");
   });
 
+  it("o navegador que para de mandar: passado o prazo, 'envio-interrompido', nada no disco e a reserva do envio solta", async () => {
+    const inicio = await iniciarPublicacao(entradaDeIniciar({ roteiroId: roteiroA, tamanhoBytes: 10 }), deps());
+    if (!inicio.ok) throw new Error("nao iniciou");
+    const parado = new ReadableStream<Uint8Array>({ start: (c) => c.enqueue(new Uint8Array([1, 2, 3])) });
+
+    const envio = await receberVideo({ usuarioId: "pv-dono-a", clienteId: marcaA, publicacaoId: inicio.publicacaoId, corpo: parado, tamanhoDoPedido: 10 }, { ...deps(), prazoSemBytesMs: 200 });
+
+    expect(envio).toMatchObject({ ok: false, codigo: "envio-interrompido", status: 400 });
+    expect((await linha(inicio.publicacaoId)).estado).toBe("falhou");
+    expect(existsSync(caminhoDoVideo(inicio.publicacaoId))).toBe(false);
+    expect(readdirSync(pasta).filter((nome) => nome.endsWith(".parte"))).toEqual([]);
+    // A trava do envio desta publicação (5619) foi solta.
+    const travas = await getPool().query("select count(*)::int as n from pg_locks where locktype = 'advisory' and classid = 5619");
+    expect(travas.rows[0].n).toBe(0);
+  });
+
   it("o Content-Length diferente do declarado também derruba, sem guardar nada", async () => {
     const inicio = await iniciarPublicacao(entradaDeIniciar({ roteiroId: roteiroA, tamanhoBytes: 5 }), deps());
     if (!inicio.ok) throw new Error("nao iniciou");
@@ -706,6 +722,15 @@ describe("a rota PUT /api/publicar/[id]/video pela via do Instagram", () => {
     expect(dasChamadas("container")).toHaveLength(0);
     expect(existsSync(caminhoDoVideo(inicio.publicacaoId))).toBe(false);
     expect((await linha(inicio.publicacaoId)).estado).toBe("enviando");
+  });
+
+  it("envio interrompido: 400 e a conexão fecha junto com a resposta", async () => {
+    const inicio = await iniciarPublicacao(entradaDeIniciar({ roteiroId: roteiroA, tamanhoBytes: 10 }), deps());
+    if (!inicio.ok) throw new Error("nao iniciou");
+    entrar("pv-dono-a");
+    const r = await enviarVideoRota(...pedido(inicio.publicacaoId, new Uint8Array([1, 2, 3])));
+    expect(r.status).toBe(400);
+    expect(r.headers.get("connection")).toBe("close");
   });
 
   it("a Meta não consegue baixar: 502 com a frase em língua de gente, sem código técnico, e nenhum arquivo", async () => {

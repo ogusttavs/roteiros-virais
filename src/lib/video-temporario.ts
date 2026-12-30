@@ -45,10 +45,10 @@ export class ErroDoVideoTemporario extends Error {}
  * Grava num arquivo temporário de nome único e só no fim o renomeia (`rename`, atômico) para o caminho que a rota serve: quem baixa nunca encontra o arquivo pela metade, e um envio que falha
  * apaga apenas o PRÓPRIO arquivo temporário, nunca o `pub-<id>.video` de outro envio. Em qualquer falha o arquivo parcial é apagado.
  */
-export async function guardarVideo(publicacaoId: number, corpo: ReadableStream<Uint8Array>, tamanho: number): Promise<void> {
+export async function guardarVideo(publicacaoId: number, corpo: ReadableStream<Uint8Array>, tamanho: number, prazoSemBytesMs?: number): Promise<void> {
   await mkdir(pastaDosVideos(), { recursive: true });
   try {
-    await gravarFluxoNoDisco({ corpo, parcial: caminhoTemporarioDoVideo(publicacaoId), destino: caminhoDoVideo(publicacaoId), tamanho });
+    await gravarFluxoNoDisco({ corpo, parcial: caminhoTemporarioDoVideo(publicacaoId), destino: caminhoDoVideo(publicacaoId), tamanho, prazoSemBytesMs });
   } catch (erro) {
     throw new ErroDoVideoTemporario((erro as Error).message);
   }

@@ -41,6 +41,8 @@ export type DepsDaEdicao = {
   enfileirar?: (edicaoId: number) => Promise<void>;
   /** Quem lê o cabeçalho do vídeo (o padrão é o `ffprobe`). Os testes de recusa trocam por uma resposta pronta. */
   sondar?: (caminho: string) => Promise<Sondagem>;
+  /** Quanto o envio pode ficar sem chegar byte (o padrão está em `config/publicacao.ts`). Só os testes encurtam. */
+  prazoSemBytesMs?: number;
 };
 
 function relogio(deps: DepsDaEdicao): Date {
@@ -302,7 +304,7 @@ async function receberComVaga(entrada: EntradaDoVideoDaEdicao, sinal: AbortSigna
 
   let relativo: string;
   try {
-    relativo = await guardarBruto(edicaoId, entrada.corpo, linha.tamanhoBytes, sinal);
+    relativo = await guardarBruto(edicaoId, entrada.corpo, linha.tamanhoBytes, sinal, deps.prazoSemBytesMs);
   } catch (erro) {
     logger.warn({ clienteId, edicaoId, motivo: erro instanceof ErroDoArquivoDeEdicao ? erro.message : "erro" }, "edicao: o video nao chegou inteiro");
     // Quem cancelou já tirou a edição de `enviando`: o `falhar` não passa por cima do cancelado.
