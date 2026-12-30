@@ -625,6 +625,8 @@ describe("cancelar para o que está chegando, e o teto de envios abertos por mar
       expect(recebimentosDaMarca(marcaA), `volta ${volta}`).toBe(0);
       expect(await arquivosNoBruto(), `volta ${volta}`).toEqual([]);
     }
+    // Cinco arquivos abertos de verdade (sem isto, "todos fechados" valeria para lista vazia).
+    expect(escritas).toHaveLength(5);
     expect(escritas.filter((e) => !e.closed)).toEqual([]);
     expect((await usoDoMes(marcaA)).usadas).toBe(0);
   });
