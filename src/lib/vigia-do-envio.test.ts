@@ -85,17 +85,19 @@ describe("o ritmo mínimo, com os números de verdade (relógio de mentira)", ()
     vi.useRealTimers();
   });
 
-  /** O navegador manda `bytes` a cada `cadaS` segundos; devolve aos quantos segundos o relógio desistiu (ou `null`) e por quê. */
-  function simular(bytes: number, cadaS: number, { minutos = 30, tamanho = 300 * 1024 * 1024 } = {}) {
+  /** O navegador manda `bytes` a cada `cadaS` segundos (ou segue `pausas`: aos tantos segundos, fica tantos calado); devolve aos quantos segundos o relógio desistiu (ou `null`) e por quê. */
+  function simular(bytes: number, cadaS: number, { minutos = 30, tamanho = 300 * 1024 * 1024, pausas = [] as { aosS: number; duraS: number }[] } = {}) {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
     let desistiu: { aosS: number; motivo: string } | null = null;
     let passados = 0;
     const vigia = criarVigiaDoEnvio(tamanho, (motivo) => (desistiu ??= { aosS: Math.round(passados), motivo }));
     let chegaram = 0;
+    const porVir = [...pausas];
     while (passados < minutos * 60 && !desistiu && chegaram < tamanho) {
       vigia.esperar();
-      passados += cadaS;
-      vi.advanceTimersByTime(cadaS * 1000);
+      const demora = porVir[0] && passados >= porVir[0].aosS ? porVir.shift()!.duraS : cadaS;
+      passados += demora;
+      vi.advanceTimersByTime(demora * 1000);
       if (desistiu) break;
       chegaram += bytes;
       vigia.chegou(bytes);
@@ -104,12 +106,20 @@ describe("o ritmo mínimo, com os números de verdade (relógio de mentira)", ()
     return desistiu as { aosS: number; motivo: string } | null;
   }
 
-  it("um byte a cada segundo cai ao fim da segunda janela (2 minutos)", () => {
-    expect(simular(1, 1)).toEqual({ aosS: 120, motivo: MOTIVO_LENTO });
+  it("um byte a cada segundo cai ao fim da segunda janela ruim (3 minutos)", () => {
+    expect(simular(1, 1)).toEqual({ aosS: 180, motivo: MOTIVO_LENTO });
   });
 
   it("um byte a cada 100 segundos (escapa do prazo sem bytes) também cai", () => {
-    expect(simular(1, 100)).toEqual({ aosS: 200, motivo: MOTIVO_LENTO });
+    expect(simular(1, 100)).toEqual({ aosS: 300, motivo: MOTIVO_LENTO });
+  });
+
+  it.each([40_000, 200_000])("a rede que cai por 90 s e volta (%i B/s) não derruba, esteja a queda onde estiver", (ritmo) => {
+    for (let aosS = 0; aosS <= 300; aosS += 7) expect(simular(ritmo, 1, { minutos: 12, pausas: [{ aosS, duraS: 90 }] }), `queda aos ${aosS} s`).toBeNull();
+  });
+
+  it("duas quedas de 90 s separadas por um tempo bom também passam", () => {
+    expect(simular(40_000, 1, { pausas: [{ aosS: 100, duraS: 90 }, { aosS: 400, duraS: 90 }] })).toBeNull();
   });
 
   it("sem byte nenhum cai pelo prazo de 2 minutos", () => {
@@ -118,7 +128,7 @@ describe("o ritmo mínimo, com os números de verdade (relógio de mentira)", ()
 
   it("40 kB/s, rede fraca de verdade, segue os 30 minutos; 20 kB/s cai", () => {
     expect(simular(40_000, 1)).toBeNull();
-    expect(simular(20_000, 1)).toEqual({ aosS: 120, motivo: MOTIVO_LENTO });
+    expect(simular(20_000, 1)).toEqual({ aosS: 180, motivo: MOTIVO_LENTO });
   });
 
   it("o arquivo que acaba de chegar inteiro não é derrubado, por mais lento que tenha sido o fim", () => {

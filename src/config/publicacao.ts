@@ -25,7 +25,8 @@ export const ENVIO_PARADO_APOS_MS = 45 * 60 * 1000;
  */
 export const PRAZO_SEM_BYTES_DO_ENVIO_MS = 2 * 60 * 1000;
 /**
- * Quem manda um byte de vez em quando passa pelo prazo acima: o envio também precisa de um ritmo médio mínimo em cada janela de espera, depois da primeira (`lib/vigia-do-envio.ts`). 30 kB/s são
+ * Quem manda um byte de vez em quando passa pelo prazo acima: o envio também precisa de um ritmo médio mínimo; depois da primeira janela de espera, duas seguidas abaixo dele encerram o envio
+ * (`lib/vigia-do-envio.ts`). 30 kB/s são
  * 240 kbit/s, abaixo do que uma rede móvel fraca, mas em uso, entrega: a intenção é nunca cortar gente de verdade. A esse ritmo passam 54 MB em 30 minutos.
  */
 export const RITMO_MINIMO_DO_ENVIO_BYTES_POR_S = 30_000;

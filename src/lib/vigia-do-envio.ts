@@ -1,7 +1,7 @@
 /**
- * O relógio de quem manda um vídeo pelo navegador. Dois limites: passado o prazo sem chegar nenhum byte, o envio é dado como parado; e, depois da primeira janela, cada janela de espera precisa de um
- * ritmo médio mínimo. Conta só o tempo ESPERANDO o navegador: disco lento e Meta lenta não são culpa da pessoa. Serve ao envio que vai para o disco (`gravar-fluxo.ts`) e ao que vai direto para a
- * Meta (`vigiarCorpo`).
+ * O relógio de quem manda um vídeo pelo navegador. Dois limites: passado o prazo sem chegar nenhum byte, o envio é dado como parado; e, depois da primeira janela, duas janelas de espera seguidas
+ * abaixo do ritmo médio mínimo encerram o envio como lento (uma só é o sinal que caiu e voltou). Conta só o tempo ESPERANDO o navegador: disco lento e Meta lenta não são culpa da pessoa. Serve ao
+ * envio que vai para o disco (`gravar-fluxo.ts`) e ao que vai direto para a Meta (`vigiarCorpo`).
  */
 import { JANELA_DO_RITMO_DO_ENVIO_MS, PRAZO_SEM_BYTES_DO_ENVIO_MS, RITMO_MINIMO_DO_ENVIO_BYTES_POR_S } from "@/config/publicacao";
 
@@ -24,6 +24,7 @@ export function criarVigiaDoEnvio(tamanho: number, aoDesistir: (motivo: string) 
   let esperado = 0;
   let naJanela = 0;
   let janelas = 0;
+  let ruinsSeguidas = 0;
   let total = 0;
   const encerrar = () => {
     clearTimeout(relogio);
@@ -43,11 +44,12 @@ export function criarVigiaDoEnvio(tamanho: number, aoDesistir: (motivo: string) 
       naJanela += bytes;
       total += bytes;
       if (esperado < janelaDoRitmoMs) return;
-      const lento = janelas > 0 && total < tamanho && naJanela * 1000 < ritmoMinimoBytesPorS * esperado;
+      const ruim = janelas > 0 && naJanela * 1000 < ritmoMinimoBytesPorS * esperado;
+      ruinsSeguidas = ruim ? ruinsSeguidas + 1 : 0;
       janelas += 1;
       esperado = 0;
       naJanela = 0;
-      if (lento) aoDesistir(MOTIVO_LENTO);
+      if (ruinsSeguidas >= 2 && total < tamanho) aoDesistir(MOTIVO_LENTO);
     },
     encerrar,
   };
