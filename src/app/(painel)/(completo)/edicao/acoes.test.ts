@@ -176,12 +176,23 @@ describe("o portão da cobrança", () => {
 
   it("mandar um vídeo novo gasta uma edição; as outras ações usam o portão comum", async () => {
     await criarAction(PEDIDO_VALIDO);
-    expect(mocks.exigirAssinaturaValida).toHaveBeenLastCalledWith({ gasto: "edicao" });
+    expect(mocks.exigirAssinaturaValida).toHaveBeenLastCalledWith({ gasto: "edicao", repetido: expect.any(Function) });
 
     await aprovarAction("ex-11-3");
     expect(mocks.exigirAssinaturaValida.mock.calls.at(-1)).toEqual([]);
     await listarAction();
     expect(mocks.exigirAssinaturaValida.mock.calls.at(-1)).toEqual([]);
+  });
+});
+
+describe("o que a tela manda chega ao serviço", () => {
+  it("o tipo que o navegador diz do arquivo chega junto", async () => {
+    const criar = vi.fn(async () => ({ ok: true as const, dado: { videoId: "ex-11-9" } }));
+    mocks.servicoDaAba.mockImplementation(() => ({ ...servico, criar }));
+
+    await criarAction({ ...PEDIDO_VALIDO, videos: [{ ...PEDIDO_VALIDO.videos[0], tipo: "video/quicktime" }] });
+
+    expect(criar).toHaveBeenCalledWith(MARCA_A, expect.objectContaining({ videos: [expect.objectContaining({ tipo: "video/quicktime" })] }));
   });
 });
 

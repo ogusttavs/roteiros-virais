@@ -89,8 +89,9 @@ export function middleware(request: NextRequest) {
  * 10 MB (`experimental.middlewareClientMaxBodySize`), entrega a rota so os primeiros 10 MB, truncando o video em silencio; e o clone guardaria o video inteiro na memoria. A rota confere a
  * sessao inteira sozinha (`sessaoAtual`, 401 sem ela), entao nada fica aberto: o cookie so servia para o redirecionamento a `/entrar`, que numa rota de API nem faz sentido.
  *
- * `PUT /api/edicao/<id>/video` (E47) tem o mesmo problema, com o mesmo remedio: fica fora SO esse caminho, com o fim ancorado (`/videoX` ou `/video/outra` continuam passando). As outras rotas da edicao
- * continuam aqui. A rota do envio confere sozinha a sessao (401), o "ver como" (403) e a cobranca (402).
+ * `PUT /api/edicao/<id>/video` (E47) e `PUT /api/edicao-aba/<id>/video` (a aba Edicao) tem o mesmo problema, com o mesmo remedio: ficam fora SO esses dois caminhos, com o fim ancorado (`/videoX` ou
+ * `/video/outra` continuam passando). As outras rotas da edicao continuam aqui. Cada uma confere sozinha a sessao (401), o "ver como" (403) e a cobranca (402), inclusive o GET do caminho da aba
+ * (o video pronto), que sai junto porque o matcher nao separa por metodo.
  *
  * Lista explicita dos arquivos estaticos, nunca exclusao por formato (achado
  * de seguranca em producao, 20/09/2026): a V5 (item 3) trocou por um tempo
@@ -105,6 +106,6 @@ export function middleware(request: NextRequest) {
  */
 export const config = {
   matcher: [
-    "/((?!api/auth|api/publicar/|api/edicao/[^/]+/video$|_next/static|_next/image|favicon\\.ico|favicon\\.svg|favicon-16\\.png|favicon-32\\.png|favicon-48\\.png|apple-touch-icon\\.png|icone-192\\.png|icone-512\\.png|icone-maskable-512\\.png|manifest\\.webmanifest|sw\\.js|offline\\.html|marca/).*)",
+    "/((?!api/auth|api/publicar/|api/edicao/[^/]+/video$|api/edicao-aba/[^/]+/video$|_next/static|_next/image|favicon\\.ico|favicon\\.svg|favicon-16\\.png|favicon-32\\.png|favicon-48\\.png|apple-touch-icon\\.png|icone-192\\.png|icone-512\\.png|icone-maskable-512\\.png|manifest\\.webmanifest|sw\\.js|offline\\.html|marca/).*)",
   ],
 };

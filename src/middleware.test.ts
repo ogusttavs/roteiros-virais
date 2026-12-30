@@ -223,6 +223,22 @@ describe("matcher: o envio do video fica de fora, e so ele", () => {
     expect(passa("/api/edicao/12/video")).toBe(false);
   });
 
+  it("o envio da aba (/api/edicao-aba/<id>/video) fica de fora, e os vizinhos dele nao", () => {
+    expect(passa("/api/edicao-aba/0b7e5c1a-9d2f-4b7e-8a31-5f6c7d8e9f10/video")).toBe(false);
+    for (const caminho of [
+      "/api/edicao-aba/abc/videoX",
+      "/api/edicao-aba/abc/video/outra",
+      "/api/edicao-aba//video",
+      "/api/edicao-aba/video",
+      "/api/edicao-aba/abc/previa",
+      "/api/edicao-aba/abc/legenda",
+      "/api/edicao-aba/abc",
+      "/edicao-aba/abc/video",
+    ]) {
+      expect(passa(caminho), caminho).toBe(true);
+    }
+  });
+
   it("os caminhos vizinhos continuam passando pelo middleware", () => {
     for (const caminho of [
       "/api/edicao/12/videoX",

@@ -1,7 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 
+import { destinoDaBarreira } from "@/lib/portao-cadastro";
 import { exigirAssinaturaValida } from "@/lib/portao-cobranca";
 import { recusaDoVerComo, sessaoDoPainel } from "@/lib/ver-como";
 import { clienteAtivoDoUsuario } from "@/servicos/clientes";
@@ -72,12 +74,23 @@ export async function criarAction(pedido: unknown): Promise<RespostaDaAcao<{ vid
   if (!abaEdicaoAtiva()) return recusar("video-nao-achado");
   const recusaVerComo = await recusaDoVerComo();
   if (recusaVerComo) return { ok: false, erro: recusaVerComo };
-  await exigirAssinaturaValida({ gasto: "edicao" });
+  await exigirAssinaturaValida({
+    gasto: "edicao",
+    // Teto do teste: quem repete o pedido cuja resposta se perdeu recebe o mesmo vídeo, em vez de ouvir que os vídeos do teste acabaram.
+    repetido: async () => {
+      const repetido = pedidoDeNovoVideoSchema.safeParse(pedido);
+      const daSessao = await marcaDaSessao();
+      return repetido.success && daSessao !== null && servicoDaAba().repeteEnvioAberto(daSessao, repetido.data);
+    },
+  });
   const lido = pedidoDeNovoVideoSchema.safeParse(pedido);
   const marca = await marcaDaSessao();
   if (marca === null) return recusar("video-nao-achado");
   if (!lido.success) return recusar("dados-invalidos");
-  return mudou(await servicoDaAba().criar(marca, lido.data));
+  const resultado = await servicoDaAba().criar(marca, lido.data);
+  // Pedidos juntos passam pelo portão e o teto do teste só barra na hora de abrir: a pessoa vai para o mesmo lugar.
+  if (!resultado.ok && resultado.codigo === "teto-do-teste") redirect(destinoDaBarreira({ tipo: "teto", qual: "edicoes" }));
+  return mudou(resultado);
 }
 
 /** Cancela o envio. Só enquanto o vídeo está sendo enviado. */

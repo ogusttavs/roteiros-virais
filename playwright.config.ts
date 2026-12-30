@@ -33,6 +33,15 @@ const SEGREDO_E2E = "e2e-teste-nao-e-producao-".padEnd(32, "0");
  */
 const portaMeta = Number(process.env.PLAYWRIGHT_META_PORTA ?? 4747);
 
+/**
+ * O terceiro modo da aba Edição: a chave ligada com o SERVIDOR DE VERDADE, sem o serviço de exemplo, para o envio de um arquivo de verdade pela tela. Sobe um servidor novo, numa porta sem servidor de
+ * outro modo: `E2E_EDICAO_ABA_SERVIDOR=1 npx playwright test edicao-aba-tela-envio`. Os outros specs da aba não rodam neste modo (eles contam com o exemplo ou com a chave desligada).
+ */
+const ABA_COM_O_SERVIDOR = process.env.E2E_EDICAO_ABA_SERVIDOR === "1";
+if (ABA_COM_O_SERVIDOR && process.env.E2E_EDICAO_ABA === "1") {
+  throw new Error("E2E_EDICAO_ABA (com o exemplo) e E2E_EDICAO_ABA_SERVIDOR (com o servidor de verdade) não podem ir juntas.");
+}
+
 export default defineConfig({
   testDir: "./tests/e2e",
   fullyParallel: true,
@@ -154,7 +163,7 @@ export default defineConfig({
        * PR 8 do plano do editor: a aba Edição fica DESLIGADA na suíte (como em produção hoje). `tests/e2e/edicao-aba.spec.ts` prova a aba inteira com a chave ligada:
        * `E2E_EDICAO_ABA=1 npx playwright test edicao-aba` (sobe um servidor novo com a chave; sem a variável, o mesmo arquivo prova que nada muda).
        */
-      EDICAO_ABA_ATIVA: process.env.E2E_EDICAO_ABA === "1" ? "1" : "",
+      EDICAO_ABA_ATIVA: process.env.E2E_EDICAO_ABA === "1" || ABA_COM_O_SERVIDOR ? "1" : "",
       // O spec prova a aba com os vídeos de exemplo (vale aqui, no build de produção com MODO_E2E; em produção de verdade a variável nunca vale).
       EDICAO_ABA_EXEMPLO: process.env.E2E_EDICAO_ABA === "1" ? "1" : "",
       COBRANCA_TESTE_DIAS: "7",

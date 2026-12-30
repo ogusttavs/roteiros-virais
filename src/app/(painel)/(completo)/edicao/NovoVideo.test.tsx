@@ -19,11 +19,15 @@ const mocks = vi.hoisted(() => ({
   push: vi.fn(),
   criarAction: vi.fn(),
   cancelarAction: vi.fn(),
+  lerVideoAction: vi.fn(),
   enviarVideos: vi.fn(),
+  enviarDeExemplo: vi.fn(),
   lerDuracaoDoVideo: vi.fn(),
+  getSession: vi.fn(),
 }));
 
-vi.mock("next/navigation", () => ({
+vi.mock("next/navigation", async (original) => ({
+  ...(await original<typeof import("next/navigation")>()),
   useRouter: () => ({ replace: mocks.replace, refresh: mocks.refresh, push: mocks.push }),
   usePathname: () => "/edicao",
   useSearchParams: () => new URLSearchParams(),
@@ -31,10 +35,17 @@ vi.mock("next/navigation", () => ({
 vi.mock("./acoes", () => ({
   criarAction: (...args: unknown[]) => mocks.criarAction(...args),
   cancelarAction: (...args: unknown[]) => mocks.cancelarAction(...args),
+  lerVideoAction: (...args: unknown[]) => mocks.lerVideoAction(...args),
 }));
 vi.mock("./enviar-videos", () => ({
   enviarVideos: (...args: unknown[]) => mocks.enviarVideos(...args),
   lerDuracaoDoVideo: (...args: unknown[]) => mocks.lerDuracaoDoVideo(...args),
+}));
+vi.mock("@/lib/auth-client", () => ({
+  authClient: { getSession: (...args: unknown[]) => mocks.getSession(...args) },
+}));
+vi.mock("./enviar-videos-de-exemplo", () => ({
+  enviarVideosDeExemplo: (...args: unknown[]) => mocks.enviarDeExemplo(...args),
 }));
 
 import type { ResultadoDoEnvio } from "./enviar-videos";
@@ -92,6 +103,7 @@ function jeito(nome: string) {
 beforeEach(() => {
   for (const m of Object.values(mocks)) m.mockReset();
   mocks.lerDuracaoDoVideo.mockResolvedValue(40);
+  mocks.getSession.mockResolvedValue({ data: { user: { id: "u" } }, error: null });
 });
 
 afterEach(() => {
@@ -245,7 +257,7 @@ describe("os jeitos de pedir", () => {
     expect(botaoEnviar().disabled).toBe(false);
     await tocar(botaoEnviar());
     expect(mocks.criarAction).toHaveBeenCalledWith({
-      videos: [{ nome: "consultorio.mp4", duracaoS: 40, bytes: 12 * MEGA }],
+      videos: [{ nome: "consultorio.mp4", duracaoS: 40, bytes: 12 * MEGA, tipo: "video/mp4" }],
       roteiroId: contexto.roteiros[0].id,
       pedido: { jeito: "referencia", origem: { tipo: "link", url: "https://www.instagram.com/reel/abc123/" } },
     });
@@ -275,21 +287,35 @@ describe("os jeitos de pedir", () => {
   });
 });
 
-describe("enviar", () => {
-  async function prontoParaEnviar() {
-    const aberta = await abrir();
-    await escolherVideos(arquivo("consultorio.mp4"));
-    await screen.findByText(t.videos.detalhe(duracaoCurta(40), "12"));
-    return aberta;
-  }
-
-  it("cria o pedido, mostra o envio de cada vídeo e, quando termina, fecha a folha e vai para a tela do vídeo", async () => {
-    mocks.criarAction.mockResolvedValue({ ok: true, dado: { videoId: "ex-1-9" } });
-    let terminar: (resultado: ResultadoDoEnvio) => void = () => {};
-    mocks.enviarVideos.mockImplementation(({ aoProgredir }: { aoProgredir: (indice: number, porcento: number) => void }) => {
-      aoProgredir(0, 50);
-      return new Promise<ResultadoDoEnvio>((resolver) => (terminar = resolver));
+/** Um envio que só termina quando o teste mandar (ou quando a pessoa cancelar). */
+function envioPendurado(enviar = mocks.enviarDeExemplo) {
+  const controle: { terminar: (resultado: ResultadoDoEnvio) => void; sinal?: AbortSignal } = { terminar: () => {} };
+  enviar.mockImplementation(({ aoProgredir, sinal }: { aoProgredir: (indice: number, porcento: number) => void; sinal: AbortSignal }) => {
+    controle.sinal = sinal;
+    aoProgredir(0, 50);
+    return new Promise<ResultadoDoEnvio>((resolver) => {
+      controle.terminar = resolver;
+      sinal.addEventListener("abort", () => resolver({ ok: false, motivo: "cancelado" }));
     });
+  });
+  return controle;
+}
+
+const semRede = () => new TypeError("Failed to fetch");
+const criado = (videoId = "ex-1-9") => ({ ok: true as const, dado: { videoId } });
+const videoNo = (estado: string, falha: string | null = null) => ({ ok: true as const, dado: { video: { estado, falha }, agora: new Date(AGORA).toISOString() } });
+
+async function prontoParaEnviar(contexto?: ContextoDoNovoVideo, deExemplo = true, nome = "consultorio.mp4") {
+  const aberta = await abrir(contexto, deExemplo);
+  await escolherVideos(arquivo(nome));
+  await screen.findByText(t.videos.detalhe(duracaoCurta(40), "12"));
+  return aberta;
+}
+
+describe("enviar", () => {
+  it("cria o pedido, mostra o envio e, quando termina, fecha a folha e vai para a tela do vídeo", async () => {
+    mocks.criarAction.mockResolvedValue(criado());
+    const envio = envioPendurado();
     const { props } = await prontoParaEnviar();
     await tocar(botaoEnviar());
 
@@ -304,95 +330,476 @@ describe("enviar", () => {
     expect(props.fecharENavegar).not.toHaveBeenCalled();
 
     await act(async () => {
-      terminar({ ok: true });
+      envio.terminar({ ok: true });
     });
     expect(props.fecharENavegar).toHaveBeenCalledTimes(1);
     props.fecharENavegar.mock.calls[0][0]();
     expect(mocks.replace).toHaveBeenCalledWith("/edicao/ex-1-9");
     expect(props.aoMudarOcupado).toHaveBeenLastCalledWith(false);
+    expect(mocks.cancelarAction).not.toHaveBeenCalled();
   });
 
-  it("se o servidor recusa o pedido, a frase aparece no lugar, o que a pessoa escolheu continua e nada é enviado", async () => {
-    mocks.criarAction.mockResolvedValue({ ok: false, erro: fraseDaEdicao("limite-do-mes") });
+  it("dois toques no mesmo instante criam um vídeo só", async () => {
+    mocks.criarAction.mockResolvedValue(criado());
+    envioPendurado();
+    await prontoParaEnviar();
+
+    await act(async () => {
+      const botao = botaoEnviar();
+      botao.click();
+      botao.click();
+    });
+
+    expect(mocks.criarAction).toHaveBeenCalledTimes(1);
+    expect(mocks.enviarDeExemplo).toHaveBeenCalledTimes(1);
+  });
+
+  it("se o servidor recusa o pedido, a frase aparece, o que a pessoa escolheu continua e nada é enviado", async () => {
+    mocks.criarAction.mockResolvedValue({ ok: false, erro: fraseDaEdicao("limite-do-mes"), codigo: "limite-do-mes" });
     const { props } = await prontoParaEnviar();
     await tocar(botaoEnviar());
     expect(screen.getByRole("alert").textContent).toBe(fraseDaEdicao("limite-do-mes"));
-    expect(mocks.enviarVideos).not.toHaveBeenCalled();
+    expect(mocks.enviarDeExemplo).not.toHaveBeenCalled();
     expect(screen.getByText(t.videos.nomeDoVideo(1))).toBeTruthy();
     expect(botaoEnviar().disabled).toBe(false);
     expect(props.aoMudarOcupado).toHaveBeenLastCalledWith(false);
     expect(props.fecharENavegar).not.toHaveBeenCalled();
   });
 
-  it("se o envio dos arquivos falha, o pedido criado é desfeito e a pessoa volta ao que tinha preenchido", async () => {
-    mocks.criarAction.mockResolvedValue({ ok: true, dado: { videoId: "ex-1-9" } });
-    mocks.cancelarAction.mockResolvedValue({ ok: true, dado: null });
-    mocks.enviarVideos.mockResolvedValue({ ok: false, motivo: "rede" });
+  it("sem sessão no pedido, diz para entrar de novo e mostra o caminho", async () => {
+    mocks.criarAction.mockResolvedValue({ ok: false, erro: fraseDeRecusa("video-nao-achado"), codigo: "video-nao-achado" });
+    await prontoParaEnviar();
+    await tocar(botaoEnviar());
+    expect(screen.getByRole("alert").textContent).toContain(t.recusa.semSessao);
+    expect(screen.getByRole("link", { name: t.recusa.entrar }).getAttribute("href")).toBe("/entrar");
+  });
+
+  it("sem o cookie, o middleware manda a ação para /entrar e só chega um erro: a tela confere o login e manda entrar de novo", async () => {
+    mocks.criarAction.mockRejectedValue(new Error("An unexpected response was received from the server."));
+    mocks.getSession.mockResolvedValue({ data: null, error: null });
+    await prontoParaEnviar();
+    await tocar(botaoEnviar());
+    expect(screen.getByRole("alert").textContent).toContain(t.recusa.semSessao);
+    expect(screen.getByRole("link", { name: t.recusa.entrar }).getAttribute("href")).toBe("/entrar");
+    expect(botaoEnviar().disabled).toBe(false);
+    expect(mocks.enviarDeExemplo).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["com a sessão de pé", () => mocks.getSession.mockResolvedValue({ data: { user: { id: "u" } }, error: null })],
+    ["sem conseguir conferir", () => mocks.getSession.mockRejectedValue(new Error("AbortError"))],
+    ["com o login respondendo erro", () => mocks.getSession.mockResolvedValue({ data: null, error: { status: 500 } })],
+  ])("um erro do servidor %s continua com a frase de sempre", async (_caso, preparar) => {
+    mocks.criarAction.mockRejectedValue(new Error("An unexpected response was received from the server."));
+    preparar();
+    await prontoParaEnviar();
+    await tocar(botaoEnviar());
+    expect(screen.getByRole("alert").textContent).toBe(t.envio.falhou);
+  });
+
+  it("quando a ação redireciona (cobrança), nada é mostrado nem enviado", async () => {
+    mocks.criarAction.mockResolvedValue(undefined);
+    await prontoParaEnviar();
+    await tocar(botaoEnviar());
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(mocks.enviarDeExemplo).not.toHaveBeenCalled();
+    expect(botaoEnviar().disabled).toBe(false);
+  });
+});
+
+describe("a rede que cai", () => {
+  it("no pedido: diz o que fazer, guarda o vídeo escolhido, e tentar de novo pede e envia", async () => {
+    mocks.criarAction.mockRejectedValueOnce(semRede()).mockResolvedValueOnce(criado());
+    envioPendurado();
     const { props } = await prontoParaEnviar();
     await tocar(botaoEnviar());
-    await waitFor(() => expect(mocks.cancelarAction).toHaveBeenCalledWith("ex-1-9"));
-    expect(await screen.findByText(t.envio.falhou)).toBeTruthy();
+
+    expect(screen.getByRole("alert").textContent).toBe(t.envio.caiu);
     expect(screen.getByText(t.videos.nomeDoVideo(1))).toBeTruthy();
     expect(botaoEnviar().disabled).toBe(false);
     expect(props.aoMudarOcupado).toHaveBeenLastCalledWith(false);
-    expect(props.fecharENavegar).not.toHaveBeenCalled();
+
+    await tocar(botaoEnviar());
+    expect(mocks.criarAction).toHaveBeenCalledTimes(2);
+    expect(mocks.enviarDeExemplo).toHaveBeenCalledTimes(1);
   });
 
-  it("se o envio falha e o servidor não deixa desfazer o pedido, a tela diz que ele continua em Seus vídeos, e não que o envio só falhou", async () => {
-    mocks.criarAction.mockResolvedValue({ ok: true, dado: { videoId: "ex-1-9" } });
-    mocks.cancelarAction.mockResolvedValue({ ok: false, erro: frasesDeIndisponivel["nesta-etapa"] });
-    mocks.enviarVideos.mockResolvedValue({ ok: false, motivo: "rede" });
+  it("no envio: volta ao que estava preenchido sem esperar o desfazer (que sem internet fica pendurado)", async () => {
+    mocks.criarAction.mockResolvedValue(criado());
+    mocks.cancelarAction.mockReturnValue(new Promise(() => {}));
+    mocks.enviarDeExemplo.mockResolvedValue({ ok: false, motivo: "rede" });
     const { props } = await prontoParaEnviar();
     await tocar(botaoEnviar());
-    expect(await screen.findByText(t.envio.falhouSemDesfazer)).toBeTruthy();
-    expect(screen.queryByText(t.envio.falhou)).toBeNull();
-    expect(screen.getByText(t.videos.nomeDoVideo(1))).toBeTruthy();
-    expect(props.aoMudarOcupado).toHaveBeenLastCalledWith(false);
-    expect(props.fecharENavegar).not.toHaveBeenCalled();
-  });
 
-  it("sem internet, desfazer o pedido estoura, e a folha não fica presa no envio", async () => {
-    mocks.criarAction.mockResolvedValue({ ok: true, dado: { videoId: "ex-1-9" } });
-    mocks.cancelarAction.mockRejectedValue(new TypeError("Failed to fetch"));
-    mocks.enviarVideos.mockResolvedValue({ ok: false, motivo: "rede" });
-    const { props } = await prontoParaEnviar();
-    await tocar(botaoEnviar());
-    expect(await screen.findByText(t.envio.falhouSemDesfazer)).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toBe(t.envio.caiu);
     expect(screen.queryByRole("button", { name: t.envio.cancelar })).toBeNull();
-    expect(botaoEnviar()).toBeTruthy();
+    expect(screen.getByText(t.videos.nomeDoVideo(1))).toBeTruthy();
+    expect(botaoEnviar().disabled).toBe(false);
     expect(props.aoMudarOcupado).toHaveBeenLastCalledWith(false);
+    expect(mocks.cancelarAction).toHaveBeenCalledWith("ex-1-9");
   });
 
-  it("Cancelar o envio quando o servidor não deixa: não diz que foi cancelado", async () => {
-    mocks.criarAction.mockResolvedValue({ ok: true, dado: { videoId: "ex-1-9" } });
+  it("no envio, sem internet o desfazer estoura, e nada trava", async () => {
+    mocks.criarAction.mockResolvedValue(criado());
+    mocks.cancelarAction.mockRejectedValue(semRede());
+    mocks.enviarDeExemplo.mockResolvedValue({ ok: false, motivo: "rede" });
+    await prontoParaEnviar();
+    await tocar(botaoEnviar());
+
+    expect(screen.getByRole("alert").textContent).toBe(t.envio.caiu);
+    expect(botaoEnviar().disabled).toBe(false);
+  });
+
+  it("tentar de novo pede outra vez o mesmo pedido e usa o id que voltar, sem desfazer antes (o servidor não gasta outra edição)", async () => {
+    const ordem: string[] = [];
+    mocks.criarAction.mockImplementation(async () => (ordem.push("criar"), criado("ex-1-9")));
+    mocks.cancelarAction.mockImplementation(async (id: string) => {
+      ordem.push(`cancelar ${id}`);
+      throw semRede();
+    });
+    mocks.lerVideoAction.mockResolvedValue(videoNo("enviando"));
+    mocks.enviarDeExemplo.mockResolvedValueOnce({ ok: false, motivo: "rede" }).mockResolvedValue({ ok: true });
+    const { props } = await prontoParaEnviar();
+
+    await tocar(botaoEnviar());
+    await tocar(botaoEnviar());
+
+    // Só o desfazer de segundo plano da primeira tentativa; a segunda pede de novo e manda para o mesmo vídeo.
+    expect(ordem).toEqual(["criar", "cancelar ex-1-9", "criar"]);
+    expect(mocks.enviarDeExemplo.mock.calls.map((c) => (c[0] as { videoId: string }).videoId)).toEqual(["ex-1-9", "ex-1-9"]);
+    expect(props.fecharENavegar).toHaveBeenCalledTimes(1);
+  });
+
+  it("se o anterior ainda está de pé e o servidor não aceita outro, desfaz o anterior e pede de novo", async () => {
+    mocks.criarAction
+      .mockResolvedValueOnce(criado("ex-1-1"))
+      .mockResolvedValueOnce({ ok: false, erro: fraseDaEdicao("em-andamento"), codigo: "em-andamento" })
+      .mockResolvedValueOnce(criado("ex-1-2"));
+    mocks.cancelarAction.mockRejectedValueOnce(semRede()).mockResolvedValue({ ok: true, dado: null });
+    mocks.lerVideoAction.mockResolvedValue(videoNo("enviando"));
+    mocks.enviarDeExemplo.mockResolvedValueOnce({ ok: false, motivo: "rede" }).mockResolvedValue({ ok: true });
+    const { props } = await prontoParaEnviar();
+
+    await tocar(botaoEnviar());
+    await tocar(botaoEnviar());
+
+    expect(mocks.cancelarAction).toHaveBeenCalledTimes(2);
+    expect(mocks.criarAction).toHaveBeenCalledTimes(3);
+    expect(mocks.enviarDeExemplo).toHaveBeenLastCalledWith(expect.objectContaining({ videoId: "ex-1-2" }));
+    expect(props.fecharENavegar).toHaveBeenCalledTimes(1);
+  });
+
+  it("com o disco cheio nada é desfeito, e tentar de novo manda para o mesmo vídeo", async () => {
+    mocks.criarAction.mockResolvedValue(criado("ex-1-9"));
+    mocks.lerVideoAction.mockResolvedValue(videoNo("enviando"));
+    mocks.enviarDeExemplo.mockResolvedValueOnce({ ok: false, motivo: "recusado", status: 503, codigo: "disco-cheio", erro: null }).mockResolvedValue({ ok: true });
+    const { props } = await prontoParaEnviar();
+
+    await tocar(botaoEnviar());
+    expect(screen.getByRole("alert").textContent).toBe(fraseDaEdicao("disco-cheio"));
+    await tocar(botaoEnviar());
+
+    expect(mocks.cancelarAction).not.toHaveBeenCalled();
+    expect(mocks.enviarDeExemplo.mock.calls.map((c) => (c[0] as { videoId: string }).videoId)).toEqual(["ex-1-9", "ex-1-9"]);
+    expect(props.fecharENavegar).toHaveBeenCalledTimes(1);
+  });
+
+  it("se a resposta se perdeu mas o vídeo chegou, tentar de novo abre o vídeo, sem pedir outro", async () => {
+    mocks.criarAction.mockResolvedValue(criado());
+    mocks.cancelarAction.mockResolvedValue({ ok: false, erro: fraseDeRecusa("nao-e-a-hora"), codigo: "nao-e-a-hora" });
+    mocks.lerVideoAction.mockResolvedValue(videoNo("editando"));
+    mocks.enviarDeExemplo.mockResolvedValue({ ok: false, motivo: "rede" });
+    const { props } = await prontoParaEnviar();
+
+    await tocar(botaoEnviar());
+    await tocar(botaoEnviar());
+
+    expect(mocks.criarAction).toHaveBeenCalledTimes(1);
+    expect(mocks.enviarDeExemplo).toHaveBeenCalledTimes(1);
+    expect(props.fecharENavegar).toHaveBeenCalledTimes(1);
+    props.fecharENavegar.mock.calls[0][0]();
+    expect(mocks.replace).toHaveBeenCalledWith("/edicao/ex-1-9");
+  });
+
+  it("se o pedido anterior falhou no servidor, tentar de novo pede outro", async () => {
+    mocks.criarAction.mockResolvedValue(criado());
+    mocks.cancelarAction.mockResolvedValue({ ok: false, erro: fraseDeRecusa("nao-e-a-hora"), codigo: "nao-e-a-hora" });
+    mocks.lerVideoAction.mockResolvedValue(videoNo("falhou"));
+    mocks.enviarDeExemplo.mockResolvedValueOnce({ ok: false, motivo: "rede" }).mockReturnValue(new Promise(() => {}));
+    await prontoParaEnviar();
+
+    await tocar(botaoEnviar());
+    await tocar(botaoEnviar());
+
+    expect(mocks.criarAction).toHaveBeenCalledTimes(2);
+    expect(mocks.enviarDeExemplo).toHaveBeenCalledTimes(2);
+  });
+
+  it("se a pessoa trocou o vídeo, o anterior que chegou não é aberto no lugar", async () => {
+    mocks.criarAction.mockResolvedValue(criado());
+    mocks.cancelarAction.mockResolvedValue({ ok: false, erro: fraseDeRecusa("nao-e-a-hora"), codigo: "nao-e-a-hora" });
+    mocks.lerVideoAction.mockResolvedValue(videoNo("editando"));
+    mocks.enviarDeExemplo.mockResolvedValueOnce({ ok: false, motivo: "rede" }).mockReturnValue(new Promise(() => {}));
+    const { props } = await prontoParaEnviar();
+    await tocar(botaoEnviar());
+
+    await tocar(screen.getByRole("button", { name: t.videos.tirar(1) }));
+    await escolherVideos(arquivo("outro.mp4"));
+    await screen.findByText(t.videos.detalhe(duracaoCurta(40), "12"));
+    await tocar(botaoEnviar());
+
+    expect(mocks.criarAction).toHaveBeenCalledTimes(2);
+    expect(props.fecharENavegar).not.toHaveBeenCalled();
+  });
+});
+
+describe("as recusas do envio do arquivo", () => {
+  async function recusado(resultado: Partial<Extract<ResultadoDoEnvio, { motivo: "recusado" }>>) {
+    mocks.criarAction.mockResolvedValue(criado());
+    mocks.cancelarAction.mockResolvedValue({ ok: true, dado: null });
+    mocks.enviarDeExemplo.mockResolvedValue({ ok: false, motivo: "recusado", status: 422, codigo: null, erro: null, ...resultado });
+    const aberta = await prontoParaEnviar();
+    await tocar(botaoEnviar());
+    return aberta;
+  }
+
+  it("um vídeo que o servidor não aceita: a frase dele, o vídeo continua escolhido e nada é desfeito", async () => {
+    await recusado({ status: 422, codigo: "sem-som", erro: fraseDaEdicao("sem-som") });
+    expect(screen.getByRole("alert").textContent).toBe(fraseDaEdicao("sem-som"));
+    expect(screen.getByText(t.videos.nomeDoVideo(1))).toBeTruthy();
+    expect(botaoEnviar().disabled).toBe(false);
+    expect(mocks.cancelarAction).not.toHaveBeenCalled();
+  });
+
+  it("sem sessão no envio: entrar de novo, sem o texto técnico", async () => {
+    await recusado({ status: 401, erro: "nao autenticado" });
+    expect(screen.getByRole("alert").textContent).toContain(t.recusa.semSessao);
+    expect(screen.queryByText(/nao autenticado/)).toBeNull();
+    expect(screen.getByRole("link", { name: t.recusa.entrar }).getAttribute("href")).toBe("/entrar");
+    expect(mocks.cancelarAction).not.toHaveBeenCalled();
+  });
+
+  it("o proxy que barra o tamanho: frase do tamanho e o pedido é desfeito", async () => {
+    await recusado({ status: 413 });
+    expect(screen.getByRole("alert").textContent).toBe(fraseDaEdicao("arquivo-grande"));
+    await waitFor(() => expect(mocks.cancelarAction).toHaveBeenCalledWith("ex-1-9"));
+  });
+
+  it("o vídeo que já tinha chegado abre a tela dele", async () => {
+    mocks.lerVideoAction.mockResolvedValue(videoNo("editando"));
+    const { props } = await recusado({ status: 409, codigo: "em-andamento", erro: fraseDaEdicao("em-andamento") });
+    expect(props.fecharENavegar).toHaveBeenCalledTimes(1);
+  });
+
+  it("com outro envio do mesmo vídeo andando, nunca desfaz (mataria o envio que anda)", async () => {
+    await recusado({ status: 409, codigo: "envio-em-curso", erro: fraseDaEdicao("envio-em-curso") });
+    expect(screen.getByRole("alert").textContent).toBe(fraseDaEdicao("envio-em-curso"));
+    expect(mocks.cancelarAction).not.toHaveBeenCalled();
+  });
+
+  it("cancelado em outra tela durante o envio: diz que foi cancelado, e o vídeo continua escolhido", async () => {
+    await recusado({ status: 409, codigo: "envio-cancelado", erro: fraseDaEdicao("envio-cancelado") });
+    expect(screen.getByRole("alert").textContent).toBe(fraseDaEdicao("envio-cancelado"));
+    expect(screen.getByText(t.videos.nomeDoVideo(1))).toBeTruthy();
+    expect(botaoEnviar().disabled).toBe(false);
+    expect(mocks.cancelarAction).not.toHaveBeenCalled();
+  });
+
+  // O servidor fecha a conexão do envio cancelado, o navegador manda de novo, e o segundo pedido ouve que este vídeo já não espera arquivo.
+  it("o envio repetido de um vídeo que saiu da aba diz que foi cancelado, nunca para esperar ele ficar pronto", async () => {
+    mocks.lerVideoAction.mockResolvedValue({ ok: false, erro: fraseDeRecusa("video-nao-achado"), codigo: "video-nao-achado" });
+    await recusado({ status: 409, codigo: "em-andamento", erro: fraseDaEdicao("em-andamento") });
+    expect(screen.getByRole("alert").textContent).toBe(fraseDaEdicao("envio-cancelado"));
+    expect(mocks.cancelarAction).not.toHaveBeenCalled();
+  });
+
+  it("o envio repetido de um vídeo que já não deu diz a razão dele", async () => {
+    mocks.lerVideoAction.mockResolvedValue(videoNo("falhou", "nao-abriu"));
+    await recusado({ status: 409, codigo: "em-andamento", erro: fraseDaEdicao("em-andamento") });
+    expect(screen.getByRole("alert").textContent).toBe(fraseDaEdicao("nao-abriu"));
+  });
+
+  it("com dois envios da conta abertos (429): a frase dele, nada é desfeito e tentar de novo manda para o mesmo vídeo", async () => {
+    mocks.lerVideoAction.mockResolvedValue(videoNo("enviando"));
+    await recusado({ status: 429, codigo: "envios-demais", erro: fraseDaEdicao("envios-demais") });
+    expect(screen.getByRole("alert").textContent).toBe(fraseDaEdicao("envios-demais"));
+    expect(mocks.cancelarAction).not.toHaveBeenCalled();
+
+    mocks.enviarDeExemplo.mockResolvedValue({ ok: true });
+    await tocar(botaoEnviar());
+
+    expect(mocks.enviarDeExemplo).toHaveBeenCalledTimes(2);
+    expect(mocks.enviarDeExemplo.mock.calls[1]?.[0]).toMatchObject({ videoId: "ex-1-9" });
+    expect(mocks.cancelarAction).not.toHaveBeenCalled();
+  });
+});
+
+describe("cancelar o envio", () => {
+  it("para na hora, desfaz o pedido e diz que foi cancelado", async () => {
+    mocks.criarAction.mockResolvedValue(criado());
+    mocks.cancelarAction.mockResolvedValue({ ok: true, dado: null });
+    const envio = envioPendurado();
+    await prontoParaEnviar();
+    await tocar(botaoEnviar());
+
+    await tocar(await screen.findByRole("button", { name: t.envio.cancelar }));
+
+    expect(envio.sinal?.aborted).toBe(true);
+    expect(screen.getByRole("alert").textContent).toBe(t.envio.cancelado);
+    expect(mocks.cancelarAction).toHaveBeenCalledWith("ex-1-9");
+    expect(botaoEnviar().disabled).toBe(false);
+  });
+
+  it("o foco do teclado não se perde: vai para Cancelar o envio enquanto envia e volta para Enviar para editar", async () => {
+    mocks.criarAction.mockResolvedValue(criado());
+    mocks.cancelarAction.mockResolvedValue({ ok: true, dado: null });
+    envioPendurado();
+    await prontoParaEnviar();
+    botaoEnviar().focus();
+    await tocar(botaoEnviar());
+
+    const cancelar = await screen.findByRole("button", { name: t.envio.cancelar });
+    expect(document.activeElement).toBe(cancelar);
+    await tocar(cancelar);
+    expect(document.activeElement).toBe(botaoEnviar());
+  });
+
+  it("quando o servidor não desfaz, não diz só que foi cancelado", async () => {
+    mocks.criarAction.mockResolvedValue(criado());
     mocks.cancelarAction.mockResolvedValue({ ok: false, erro: frasesDeIndisponivel["nesta-etapa"] });
-    mocks.enviarVideos.mockImplementation(
-      ({ sinal }: { sinal: AbortSignal }) =>
-        new Promise<ResultadoDoEnvio>((resolver) => {
-          sinal.addEventListener("abort", () => resolver({ ok: false, motivo: "cancelado" }));
-        }),
-    );
+    envioPendurado();
     await prontoParaEnviar();
     await tocar(botaoEnviar());
     await tocar(await screen.findByRole("button", { name: t.envio.cancelar }));
+
     expect(await screen.findByText(t.envio.canceladoSemDesfazer)).toBeTruthy();
     expect(screen.queryByText(t.envio.cancelado)).toBeNull();
   });
+});
 
-  it("Cancelar o envio para na hora, desfaz o pedido e diz que o envio foi cancelado", async () => {
-    mocks.criarAction.mockResolvedValue({ ok: true, dado: { videoId: "ex-1-9" } });
+describe("sair no meio", () => {
+  /** O navegador pergunta antes de fechar ou recarregar quando o aviso é cancelado. */
+  function sairPergunta(): boolean {
+    const evento = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(evento);
+    return evento.defaultPrevented;
+  }
+
+  it("com o envio andando o navegador avisa; antes e depois, não", async () => {
+    mocks.criarAction.mockResolvedValue(criado());
+    const envio = envioPendurado();
+    await prontoParaEnviar();
+    expect(sairPergunta()).toBe(false);
+
+    await tocar(botaoEnviar());
+    expect(sairPergunta()).toBe(true);
+
+    await act(async () => envio.terminar({ ok: true }));
+    expect(sairPergunta()).toBe(false);
+  });
+
+  it("enquanto o pedido está indo também avisa, e se a tela sai o envio para", async () => {
+    let responder: (r: unknown) => void = () => {};
+    mocks.criarAction.mockReturnValue(new Promise((resolver) => (responder = resolver)));
     mocks.cancelarAction.mockResolvedValue({ ok: true, dado: null });
-    mocks.enviarVideos.mockImplementation(
-      ({ sinal }: { sinal: AbortSignal }) =>
-        new Promise<ResultadoDoEnvio>((resolver) => {
-          sinal.addEventListener("abort", () => resolver({ ok: false, motivo: "cancelado" }));
-        }),
-    );
+    const envio = envioPendurado();
     await prontoParaEnviar();
     await tocar(botaoEnviar());
-    await tocar(await screen.findByRole("button", { name: t.envio.cancelar }));
-    await waitFor(() => expect(mocks.cancelarAction).toHaveBeenCalledWith("ex-1-9"));
-    expect(await screen.findByText(t.envio.cancelado)).toBeTruthy();
-    expect(botaoEnviar().disabled).toBe(false);
+    expect(sairPergunta()).toBe(true);
+
+    await act(async () => responder(criado()));
+    cleanup();
+
+    expect(envio.sinal?.aborted).toBe(true);
+    expect(sairPergunta()).toBe(false);
+  });
+});
+
+/** O que o servidor de verdade liga hoje: um vídeo por vez, o roteiro de hoje obrigatório e só "Deixar com a gente". */
+async function contextoDoServidor(extra: Partial<ContextoDoNovoVideo> = {}): Promise<ContextoDoNovoVideo> {
+  return { ...(await contextoDeExemplo()), ligado: { videosPorEdicao: 1, roteiroObrigatorio: true, jeitos: ["nada"] }, ...extra };
+}
+
+describe("com o servidor de verdade ligado", () => {
+  it("oferece um vídeo só: sem escolher vários, textos no singular, e escolher de novo troca", async () => {
+    const contexto = await contextoDoServidor();
+    await abrir(contexto, false);
+    expect(document.querySelector<HTMLInputElement>("[data-entrada-de-videos]")?.multiple).toBe(false);
+    expect(screen.getByRole("button", { name: new RegExp(t.um.escolher) })).toBeTruthy();
+    expect(screen.getByText(t.um.regras)).toBeTruthy();
+
+    await escolherVideos(arquivo("um.mp4"));
+    await screen.findByText(t.videos.detalhe(duracaoCurta(40), "12"));
+    expect(screen.getByRole("button", { name: t.um.adicionar })).toBeTruthy();
+    await escolherVideos(arquivo("dois.mp4", 20));
+
+    expect(await screen.findByText(t.videos.detalhe(duracaoCurta(40), "20"))).toBeTruthy();
+    expect(screen.queryByText(t.videos.detalhe(duracaoCurta(40), "12"))).toBeNull();
+    expect(screen.getAllByRole("button", { name: t.um.tirar() })).toHaveLength(1);
+  });
+
+  it("não oferece o que o servidor recusa: nem outro jeito de pedir, nem tirar o roteiro, nem o texto de exemplo", async () => {
+    await abrir(await contextoDoServidor(), false);
+
+    expect(screen.queryByRole("radio")).toBeNull();
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(screen.queryByText(t.avisoDoExemplo)).toBeNull();
+    expect(screen.getByRole("heading", { name: t.jeitos.tituloSemEscolha })).toBeTruthy();
+    expect(screen.getByText(t.roteiro.deHoje)).toBeTruthy();
+    expect(screen.getByText(t.nada.texto(true))).toBeTruthy();
+  });
+
+  it("manda pelo envio de verdade, nunca pelo de exemplo, com o roteiro e o tipo do arquivo", async () => {
+    const contexto = await contextoDoServidor();
+    mocks.criarAction.mockResolvedValue(criado("uuid-1"));
+    mocks.enviarVideos.mockResolvedValue({ ok: true });
+    await prontoParaEnviar(contexto, false, "meu.mp4");
+    await tocar(botaoEnviar());
+
+    expect(mocks.criarAction).toHaveBeenCalledWith(
+      expect.objectContaining({ roteiroId: contexto.roteiros[0]!.id, videos: [expect.objectContaining({ tipo: "video/mp4" })], pedido: { jeito: "nada" } }),
+    );
+    expect(mocks.enviarVideos).toHaveBeenCalledWith(expect.objectContaining({ videoId: "uuid-1" }));
+    expect(mocks.enviarDeExemplo).not.toHaveBeenCalled();
+  });
+
+  it("com dois roteiros no dia, a pessoa escolhe qual", async () => {
+    const contexto = await contextoDoServidor({ roteiros: [{ id: 7, titulo: "Primeiro roteiro" }, { id: 8, titulo: "Segundo roteiro" }] });
+    mocks.criarAction.mockResolvedValue(criado("uuid-1"));
+    mocks.enviarVideos.mockReturnValue(new Promise(() => {}));
+    await prontoParaEnviar(contexto, false);
+    expect(screen.getByRole("group", { name: t.roteiro.qual })).toBeTruthy();
+    await tocar(screen.getByRole("radio", { name: /Segundo roteiro/ }));
+    await tocar(botaoEnviar());
+
+    expect(mocks.criarAction).toHaveBeenCalledWith(expect.objectContaining({ roteiroId: 8 }));
+  });
+
+  it("sem nenhum roteiro de hoje que sirva, avisa antes, mostra onde fazer um e não deixa escolher vídeo", async () => {
+    await abrir(await contextoDoServidor({ roteiros: [] }), false);
+
+    expect(screen.getByText(t.roteiro.nenhumServe, { exact: false })).toBeTruthy();
+    expect(screen.getByRole("link", { name: t.roteiro.fazer }).getAttribute("href")).toBe("/criar");
+    expect((screen.getByRole("button", { name: new RegExp(t.um.escolher) }) as HTMLButtonElement).disabled).toBe(true);
+    expect(botaoEnviar().disabled).toBe(true);
+    expect(screen.getByText(t.motivo.semRoteiro)).toBeTruthy();
+  });
+
+  it("com o mês cheio, o motivo vem escrito e não deixa escolher vídeo", async () => {
+    await abrir(await contextoDoServidor({ podeEnviar: indisponivel("limite-do-mes") }), false);
+
+    expect(screen.getByText(frasesDeIndisponivel["limite-do-mes"])).toBeTruthy();
+    expect((screen.getByRole("button", { name: new RegExp(t.um.escolher) }) as HTMLButtonElement).disabled).toBe(true);
+    expect(botaoEnviar().disabled).toBe(true);
+  });
+
+  it("um vídeo curto demais é recusado antes de subir", async () => {
+    mocks.lerDuracaoDoVideo.mockResolvedValue(2);
+    await abrir(await contextoDoServidor(), false);
+    await escolherVideos(arquivo("curto.mp4"));
+
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toBe(fraseDaEdicao("curto"));
+    expect(botaoEnviar().disabled).toBe(true);
   });
 });

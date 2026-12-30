@@ -12,13 +12,12 @@
  *  - Nada aqui vai para log além do número da publicação.
  */
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { once } from "node:events";
-import { createWriteStream } from "node:fs";
-import { mkdir, readdir, rename, rm, stat } from "node:fs/promises";
+import { mkdir, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { config } from "@/lib/config";
+import { gravarFluxoNoDisco } from "@/lib/gravar-fluxo";
 
 /** O endereço público vale por 3 horas (o contêiner da Meta expira em 24, mas o preparo leva minutos: `PREPARO_DA_META_PRAZO_MS`). */
 export const VALIDADE_DO_ENDERECO_MS = 3 * 60 * 60 * 1000;
@@ -46,40 +45,12 @@ export class ErroDoVideoTemporario extends Error {}
  * Grava num arquivo temporário de nome único e só no fim o renomeia (`rename`, atômico) para o caminho que a rota serve: quem baixa nunca encontra o arquivo pela metade, e um envio que falha
  * apaga apenas o PRÓPRIO arquivo temporário, nunca o `pub-<id>.video` de outro envio. Em qualquer falha o arquivo parcial é apagado.
  */
-export async function guardarVideo(publicacaoId: number, corpo: ReadableStream<Uint8Array>, tamanho: number): Promise<void> {
+export async function guardarVideo(publicacaoId: number, corpo: ReadableStream<Uint8Array>, tamanho: number, prazoSemBytesMs?: number): Promise<void> {
   await mkdir(pastaDosVideos(), { recursive: true });
-  const caminho = caminhoTemporarioDoVideo(publicacaoId);
-  const saida = createWriteStream(caminho);
-  const falhouAoEscrever = new Promise<never>((_, rejeitar) => saida.once("error", (erro) => rejeitar(erro)));
-  falhouAoEscrever.catch(() => undefined);
-  const leitor = corpo.getReader();
-  let contados = 0;
   try {
-    for (;;) {
-      const { done, value } = await Promise.race([leitor.read(), falhouAoEscrever]);
-      if (done) break;
-      contados += value.byteLength;
-      if (contados > tamanho) throw new ErroDoVideoTemporario("o video e maior do que o declarado");
-      if (!saida.write(value)) await Promise.race([once(saida, "drain"), falhouAoEscrever]);
-    }
-    if (contados !== tamanho) throw new ErroDoVideoTemporario("o video e menor do que o declarado");
-    await new Promise<void>((resolver, rejeitar) => {
-      saida.once("error", rejeitar);
-      saida.end(() => resolver());
-    });
-    await rename(caminho, caminhoDoVideo(publicacaoId));
+    await gravarFluxoNoDisco({ corpo, parcial: caminhoTemporarioDoVideo(publicacaoId), destino: caminhoDoVideo(publicacaoId), tamanho, prazoSemBytesMs });
   } catch (erro) {
-    // Fecha o arquivo ANTES de apagar: apagar com ele ainda abrindo deixa o arquivo (no Windows nem apaga).
-    if (!saida.closed) {
-      await new Promise<void>((resolver) => {
-        saida.once("close", () => resolver());
-        saida.destroy();
-      });
-    }
-    await rm(caminho, { force: true }).catch(() => undefined);
-    throw erro instanceof ErroDoVideoTemporario ? erro : new ErroDoVideoTemporario("nao foi possivel guardar o video");
-  } finally {
-    leitor.releaseLock?.();
+    throw new ErroDoVideoTemporario((erro as Error).message);
   }
 }
 

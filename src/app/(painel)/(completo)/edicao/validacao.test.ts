@@ -59,3 +59,16 @@ describe("o pedido de vídeo novo que chega do navegador", () => {
     }
   });
 });
+
+describe("o arquivo do pedido de vídeo novo", () => {
+  const pedido = (extra: object) => ({ videos: [{ nome: "semextensao", duracaoS: 6, bytes: 10, ...extra }], roteiroId: 1, pedido: { jeito: "nada" } });
+
+  it("guarda o tipo que o navegador diz (o servidor usa como dica)", () => {
+    expect(pedidoDeNovoVideoSchema.parse(pedido({ tipo: "video/mp4" })).videos[0]).toEqual({ nome: "semextensao", duracaoS: 6, bytes: 10, tipo: "video/mp4" });
+  });
+
+  it("sem o tipo continua valendo, e um tipo sem fim é recusado", () => {
+    expect(pedidoDeNovoVideoSchema.safeParse(pedido({})).success).toBe(true);
+    expect(pedidoDeNovoVideoSchema.safeParse(pedido({ tipo: "x".repeat(101) })).success).toBe(false);
+  });
+});

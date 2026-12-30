@@ -364,7 +364,13 @@ export function criarServicoDeExemplo(opcoes: { agora?: () => number } = {}): Se
         uso: { usadas, limite },
         podeEnviar: usadas >= limite ? indisponivel("limite-do-mes") : DISPONIVEL,
         avisoNoCelular: indisponivel("ainda-nao-ligado"),
+        ligado: { videosPorEdicao: LIMITES_DA_ABA.videosPorEdicao, roteiroObrigatorio: false, jeitos: ["nada", "escrever", "falar", "referencia"] },
       };
+    },
+
+    // No exemplo nada é gravado, então nada conta no teto do teste.
+    async repeteEnvioAberto() {
+      return false;
     },
 
     async criar(marca, pedido): Promise<Resultado<{ videoId: IdDoVideo }>> {

@@ -22,7 +22,8 @@ const mocks = vi.hoisted(() => ({
   postarAction: vi.fn(),
 }));
 
-vi.mock("next/navigation", () => ({
+vi.mock("next/navigation", async (original) => ({
+  ...(await original<typeof import("next/navigation")>()),
   useRouter: () => ({ replace: mocks.replace, refresh: mocks.refresh, push: mocks.push }),
   usePathname: () => "/edicao/x",
   useSearchParams: () => new URLSearchParams(),
@@ -81,8 +82,47 @@ describe("a Espera", () => {
     expect(itens[0].getAttribute("aria-current")).toBe("step");
     expect(itens[1].getAttribute("aria-current")).toBeNull();
     expect(screen.getByText(t.enviandoDetalhe(1, 1, 63))).toBeTruthy();
-    expect(screen.getByRole("progressbar", { name: t.progressoDoEnvio })).toBeTruthy();
+    expect(screen.getByRole("progressbar", { name: t.progressoDoEnvio(1) })).toBeTruthy();
     expect(screen.getByRole("button", { name: t.cancelarEnvio })).toBeTruthy();
+  });
+
+  // O servidor de verdade não conta o que chegou: um vídeo "enviando" vem sem andamento. E esta tela nunca envia (o envio é da folha "Novo vídeo", que aborta ao sair), então ela só pode dizer o que é certo.
+  it("sem andamento do servidor, não finge uma barra, diz como saber se o envio parou e deixa cancelar", async () => {
+    abrir({ ...(await exemplo(1)), progresso: null });
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(screen.queryByText(/1 de 1/)).toBeNull();
+    expect(screen.queryByText("Deixe esta tela aberta até o envio terminar.")).toBeNull();
+    expect(screen.getByText(/o envio parou: cancele e envie de novo/)).toBeTruthy();
+    expect(screen.getByText(/deixe aquela tela aberta/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: textosEdicaoAba.espera.cancelarEnvio })).toBeTruthy();
+  });
+
+  it("com um vídeo só, fala no singular", async () => {
+    abrir(await exemplo(1));
+    expect(screen.getByText("Enviando seu vídeo")).toBeTruthy();
+    expect(screen.queryByText("Enviando seus vídeos")).toBeNull();
+    expect(screen.getByText("Enviando o vídeo, 63%")).toBeTruthy();
+    expect(screen.getByRole("progressbar", { name: "Envio do vídeo" })).toBeTruthy();
+  });
+
+  it("depois de chegar, um vídeo só continua no singular", async () => {
+    const tres = await exemplo(2);
+    abrir({ ...tres, quantidadeDeVideos: 1 });
+    expect(screen.getByText("Seu vídeo chegou")).toBeTruthy();
+    expect(screen.queryByText("Seus vídeos chegaram")).toBeNull();
+  });
+
+  it("depois de pedir uma mudança, um vídeo só continua no singular", async () => {
+    abrir({ ...(await exemplo(3)), quantidadeDeVideos: 1, estado: "editando", etapa: "refazendo", pedido: { texto: "Tirar o começo", feito: null, manual: false } });
+    expect(screen.getByText("Seu vídeo já está aqui")).toBeTruthy();
+    expect(screen.queryByText("Seus vídeos já estão aqui")).toBeNull();
+  });
+
+  it("com vários vídeos, fala no plural e diz em qual está", async () => {
+    abrir({ ...(await exemplo(1)), quantidadeDeVideos: 3 });
+    expect(screen.getByText("Enviando seus vídeos")).toBeTruthy();
+    expect(screen.getByText("Enviando o vídeo 2 de 3, 63%")).toBeTruthy();
+    expect(screen.getByRole("progressbar", { name: "Envio dos vídeos" })).toBeTruthy();
   });
 
   it("cancelar o envio chama o servidor e volta para a lista", async () => {
@@ -96,7 +136,7 @@ describe("a Espera", () => {
   it("se o contrato diz que cancelar não dá (o vídeo já passou do envio), o botão de cancelar não aparece", async () => {
     const enviando = await exemplo(1);
     abrir({ ...enviando, acoes: { ...enviando.acoes, cancelar: { disponivel: false, motivo: "ainda-nao-ligado" } } });
-    expect(screen.getByRole("progressbar", { name: textosEdicaoAba.espera.progressoDoEnvio })).toBeTruthy();
+    expect(screen.getByRole("progressbar", { name: textosEdicaoAba.espera.progressoDoEnvio(1) })).toBeTruthy();
     expect(screen.queryByRole("button", { name: textosEdicaoAba.espera.cancelarEnvio })).toBeNull();
   });
 
@@ -113,7 +153,7 @@ describe("a Espera", () => {
     const t = textosEdicaoAba.espera;
     const itens = within(screen.getByRole("list", { name: t.etapas })).getAllByRole("listitem");
     expect(itens[2].getAttribute("aria-current")).toBe("step");
-    expect(within(itens[0]).getByText(t.lista[0].feito)).toBeTruthy();
+    expect(within(itens[0]).getByText(t.lista(3)[0].feito)).toBeTruthy();
     expect(screen.getByText(t.plano.vazio)).toBeTruthy();
     expect(screen.getByRole("link", { name: new RegExp(t.enquantoIsso.roteiro.nome) }).getAttribute("href")).toBe("/hoje");
     expect(screen.getByRole("link", { name: new RegExp(t.enquantoIsso.outro.nome) }).getAttribute("href")).toBe("/edicao?novo=1");
@@ -202,7 +242,7 @@ describe("a Entrega", () => {
     expect((screen.getByRole("button", { name: textosEdicaoAba.pedir.enviar }) as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: textosEdicaoAba.pedir.enviar }));
     await waitFor(() => expect(mocks.pedirMudancaAction).toHaveBeenCalledWith("ex-1-3", "Tirar o começo"));
-    expect(await screen.findByText(textosEdicaoAba.espera.refazendo[1].titulo)).toBeTruthy();
+    expect(await screen.findByText(textosEdicaoAba.espera.refazendo(3)[1].titulo)).toBeTruthy();
   });
 
   it("no modo exemplo, Pedir uma mudança é só escrito: sem o botão de falar e sem a ajuda mandar falar", async () => {
@@ -377,5 +417,60 @@ describe("o vídeo que não deu", () => {
     const t = textosEdicaoAba.falha.sairDoServidor;
     expect(screen.getByText(t.titulo)).toBeTruthy();
     expect(screen.getByRole("link", { name: t.enviarDeNovo }).getAttribute("href")).toBe("/edicao?novo=1");
+  });
+});
+
+describe("sem internet, nada fica carregando", () => {
+  const semRede = () => new TypeError("Failed to fetch");
+  const botao = (nome: string | RegExp) => screen.getByRole("button", { name: nome }) as HTMLButtonElement;
+
+  it("cancelar o envio: diz que não há conexão, o botão volta, e tentar de novo funciona", async () => {
+    mocks.cancelarAction.mockRejectedValueOnce(semRede()).mockResolvedValue({ ok: true, dado: null });
+    abrir(await exemplo(1));
+    fireEvent.click(botao(textosEdicaoAba.espera.cancelarEnvio));
+
+    expect(await screen.findByText(textosEdicaoAba.entrega.semConexao)).toBeTruthy();
+    await waitFor(() => expect(botao(textosEdicaoAba.espera.cancelarEnvio).disabled).toBe(false));
+    expect(mocks.replace).not.toHaveBeenCalled();
+
+    fireEvent.click(botao(textosEdicaoAba.espera.cancelarEnvio));
+    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/edicao"));
+  });
+
+  it("aprovar: a prévia continua e o botão volta", async () => {
+    mocks.aprovarAction.mockRejectedValue(semRede());
+    abrir(await exemplo(3));
+    fireEvent.click(botao(textosEdicaoAba.entrega.aprovar));
+
+    expect(await screen.findByText(textosEdicaoAba.entrega.semConexao)).toBeTruthy();
+    await waitFor(() => expect(botao(textosEdicaoAba.entrega.aprovar).disabled).toBe(false));
+  });
+
+  it("um erro que não é de rede não vira \"sem conexão\"", async () => {
+    mocks.aprovarAction.mockRejectedValue(new Error("quebrou no servidor"));
+    abrir(await exemplo(3));
+    fireEvent.click(botao(textosEdicaoAba.entrega.aprovar));
+
+    expect(await screen.findByText(textosEdicaoAba.entrega.erroGenerico)).toBeTruthy();
+    expect(screen.queryByText(textosEdicaoAba.entrega.semConexao)).toBeNull();
+  });
+
+  it("pedir uma mudança: o que foi escrito continua, e tentar de novo manda", async () => {
+    const previa = await exemplo(3);
+    mocks.pedirMudancaAction
+      .mockRejectedValueOnce(semRede())
+      .mockResolvedValue({ ok: true, dado: { ...previa, estado: "editando", etapa: "refazendo", pedido: { texto: "Tirar o começo", feito: null, manual: false } } });
+    abrir(previa);
+    fireEvent.click(botao(new RegExp(textosEdicaoAba.entrega.caminhos.pedir.nome)));
+    fireEvent.change(await screen.findByLabelText(textosEdicaoAba.pedir.rotulo), { target: { value: "Tirar o começo" } });
+    fireEvent.click(botao(textosEdicaoAba.pedir.enviar));
+
+    expect(await screen.findByText(textosEdicaoAba.entrega.semConexao)).toBeTruthy();
+    expect((screen.getByLabelText(textosEdicaoAba.pedir.rotulo) as HTMLTextAreaElement).value).toBe("Tirar o começo");
+    await waitFor(() => expect(botao(textosEdicaoAba.pedir.enviar).disabled).toBe(false));
+
+    fireEvent.click(botao(textosEdicaoAba.pedir.enviar));
+    await waitFor(() => expect(mocks.pedirMudancaAction).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText(textosEdicaoAba.espera.refazendo(3)[1].titulo)).toBeTruthy();
   });
 });

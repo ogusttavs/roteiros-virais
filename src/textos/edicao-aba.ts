@@ -11,8 +11,17 @@ const minutosNoTotal = LIMITES_DA_ABA.duracaoTotalMaxS / 60;
 const megasPorVideo = LIMITES_DA_ABA.megasPorVideoMax;
 const tela = textosEdicao.tela;
 
+/** O que o envio de hoje ainda não faz, dito na hora da recusa (nenhuma gasta uma edição do mês). */
+export const frasesDoEnvioAindaNaoLigado = {
+  umVideoPorVez: "Por enquanto é um vídeo por vez. Deixe só um e envie.",
+  semRoteiro: "Por enquanto a edição precisa do roteiro de hoje.",
+  pedidoPorTexto: "Pedir por texto ou voz no envio ainda não funciona. Escolha Deixar com a gente e peça a mudança depois de ver a prévia.",
+  referencia: "Copiar o jeito de outro vídeo ainda não funciona. Escolha Deixar com a gente.",
+};
+
 /** Os códigos de recusa que são só da aba; os outros são os da edição de hoje (`CodigoDaEdicao`). */
 const frasesDaAba = {
+  "termos-pendentes": "Aceite os termos de uso para mandar vídeos. Abra o aplicativo de novo e toque em aceitar.",
   "video-nao-achado": "Não achamos esse vídeo. Volte para Seus vídeos e abra de novo.",
   "sem-videos": "Escolha pelo menos um vídeo para continuar.",
   "videos-demais": `Cada edição aceita até ${LIMITES_DA_ABA.videosPorEdicao} vídeos. Tire um para continuar.`,
@@ -23,7 +32,7 @@ const frasesDaAba = {
   "sem-referencia": "Não achamos esse vídeo de referência. Escolha outro da lista.",
   "linha-invalida": "Não deu para guardar essa linha do tempo. Confira os trechos e tente de novo.",
   "linha-mudou": "A edição deste vídeo mudou enquanto você mexia. Abra a linha do tempo de novo para ver a versão nova.",
-  "ainda-nao-ligado": "Esta parte ainda não funciona nesta versão.",
+  "ainda-nao-ligado": "Esta parte ainda não funciona.",
   "dados-invalidos": "Não deu para entender o pedido. Confira os dados e tente de novo.",
 } as const satisfies Record<Exclude<CodigoDeRecusa, CodigoDaEdicao>, string>;
 
@@ -34,7 +43,7 @@ export function fraseDeRecusa(codigo: CodigoDeRecusa): string {
 
 /** Por que um botão está apagado. Aparece escrito embaixo dele, sempre. */
 export const frasesDeIndisponivel: Record<MotivoDeIndisponivel, string> = {
-  "ainda-nao-ligado": "Esta parte ainda não funciona nesta versão.",
+  "ainda-nao-ligado": "Esta parte ainda não funciona.",
   "instagram-nao-ligado": "Ligue o seu Instagram na tela de Conta para publicar por aqui.",
   "limite-do-mes": fraseDaEdicao("limite-do-mes"),
   "ajustes-esgotados": fraseDaEdicao("refazer-demais"),
@@ -164,14 +173,31 @@ export const textosEdicaoAba = {
       adicionar: "Adicionar mais um vídeo",
       lendo: "Lendo o vídeo",
     },
+    /** Quando o servidor aceita um vídeo por vez: os mesmos textos, no singular. */
+    um: {
+      titulo: "Seu vídeo",
+      escolher: "Escolher o vídeo",
+      escolherAjuda: "Mande um vídeo gravado no celular. A gente corta e monta.",
+      regras: `Grave em pé, em HD (1080p). Um vídeo de até ${minutosNoTotal} minutos e ${megasPorVideo} MB. Fale perto do microfone.`,
+      nomeDoVideo: () => "Seu vídeo",
+      tirar: () => "Tirar o vídeo",
+      adicionar: "Trocar o vídeo",
+      envioTitulo: "Enviando seu vídeo",
+      progresso: "Envio do vídeo",
+    },
     roteiro: {
       titulo: "Usar o roteiro de hoje",
       ajuda: (titulo: string) => `${titulo}. A gente edita seguindo o que você escreveu: a fala, o que entra na tela e o ritmo.`,
       qual: "Qual roteiro",
+      deHoje: "O roteiro de hoje",
+      nenhumServe: "Nenhum roteiro de hoje serve para editar. A edição precisa de um roteiro de vídeo curto, com fala.",
+      fazer: "Fazer um roteiro",
     },
     jeitos: {
       grupo: "Como você quer pedir",
       titulo: "O que você quer do vídeo?",
+      /** Quando o servidor só aceita um jeito, não há o que escolher. */
+      tituloSemEscolha: "Como vamos editar",
       referencia: { nome: "Um vídeo como referência", ajuda: "Mostre um vídeo de que você gostou e a gente copia o jeito de editar." },
       falar: { nome: "Falar o que você quer", ajuda: "Grave um áudio curto contando o que quer." },
       escrever: { nome: "Escrever o que você quer", ajuda: "Conte em poucas linhas." },
@@ -218,6 +244,7 @@ export const textosEdicaoAba = {
       semArquivoDeReferencia: "Escolha o vídeo de referência, ou escolha Deixar com a gente.",
       semReferenciaDoSetor: "Escolha uma referência da lista, ou escolha Deixar com a gente.",
       aindaLendo: "Espere a gente ler os vídeos que você escolheu.",
+      semRoteiro: "Faça um roteiro de hoje para continuar.",
     },
     envio: {
       titulo: "Enviando seus vídeos",
@@ -228,10 +255,19 @@ export const textosEdicaoAba = {
       naoFechar: tela.naoFechar,
       cancelar: tela.cancelarEnvio,
       falhou: "Não deu para enviar agora. Veja se a internet está funcionando e tente de novo.",
+      /** A rede caiu: o vídeo continua escolhido e tentar de novo não gasta outra edição (o servidor aceita o pedido repetido). */
+      caiu: "A conexão caiu antes de terminar. Seu vídeo continua escolhido: quando a internet voltar, toque em Enviar para editar de novo. Isso não gasta outra edição.",
       cancelado: "O envio foi cancelado.",
       // Quando desfazer o pedido também não dá (ou a resposta se perde), ele pode ter ficado no servidor: a frase não pode dizer que foi desfeito.
-      falhouSemDesfazer: "Não deu para enviar agora, e o pedido pode ter ficado em Seus vídeos. Abra lá para ver.",
       canceladoSemDesfazer: "O envio parou, mas o pedido pode ter ficado em Seus vídeos. Abra lá para ver.",
+    },
+    /** As recusas do servidor que chegam sem frase própria para a pessoa. */
+    recusa: {
+      semSessao: "Sua sessão acabou. Entre de novo para enviar o vídeo.",
+      entrar: "Entrar de novo",
+      semAssinatura: "Para continuar, a conta precisa de uma assinatura ativa.",
+      assinar: "Ver a assinatura",
+      semPermissao: "Não deu para enviar com esta conta agora. Atualize a página e tente de novo.",
     },
     avisoDoExemplo: "Nada é enviado de verdade nesta versão de exemplo.",
   },
@@ -243,22 +279,27 @@ export const textosEdicaoAba = {
     feito: "Feito. ",
     agora: "Agora. ",
     depois: "Depois. ",
-    lista: [
-      { titulo: "Enviando seus vídeos", feito: "Seus vídeos chegaram", ajuda: tela.naoFechar },
+    lista: (quantos: number) => [
+      {
+        titulo: quantos === 1 ? "Enviando seu vídeo" : "Enviando seus vídeos",
+        feito: quantos === 1 ? "Seu vídeo chegou" : "Seus vídeos chegaram",
+        // Esta tela nunca envia (o envio é da folha "Novo vídeo") e o servidor não conta o que já chegou: ela não sabe se o envio parou ou segue em outro lugar, e diz as duas coisas.
+        ajuda: "Se a internet caiu ou a tela de envio fechou, o envio parou: cancele e envie de novo. Se ele ainda está indo em outro aparelho ou em outra janela, deixe aquela tela aberta.",
+      },
       { titulo: "Ouvindo o que você falou", feito: "O que você falou foi escrito", ajuda: "A gente escreve a fala para fazer a legenda e achar os melhores trechos." },
       { titulo: "Escolhendo o que fica", feito: "Os cortes foram escolhidos", ajuda: "A gente tira os erros e as pausas e escolhe a ordem." },
       { titulo: "Montando a prévia", feito: "A prévia ficou pronta", ajuda: "Cortes, legenda e título, em qualidade menor para ser rápido." },
     ],
-    refazendo: [
-      { titulo: "Vídeos enviados", feito: "Seus vídeos já estão aqui", ajuda: "" },
+    refazendo: (quantos: number) => [
+      { titulo: quantos === 1 ? "Vídeo enviado" : "Vídeos enviados", feito: quantos === 1 ? "Seu vídeo já está aqui" : "Seus vídeos já estão aqui", ajuda: "" },
       { titulo: "Entendendo o seu pedido", feito: "O pedido foi entendido", ajuda: "A gente muda só o que você pediu e deixa o resto como está." },
       { titulo: "Montando a prévia de novo", feito: "A prévia ficou pronta", ajuda: "Cortes, legenda e título, em qualidade menor para ser rápido." },
     ],
-    enviandoDetalhe: (atual: number, total: number, porcento: number | null) => (porcento === null ? `Enviando o vídeo ${atual} de ${total}` : `Enviando o vídeo ${atual} de ${total}, ${porcento}%`),
+    enviandoDetalhe: (atual: number, total: number, porcento: number) => (total === 1 ? `Enviando o vídeo, ${porcento}%` : `Enviando o vídeo ${atual} de ${total}, ${porcento}%`),
     naVez: tela.esperandoAVez,
     montandoPrevia: (porcento: number | null) => (porcento === null ? "Montando a prévia" : tela.montandoPrevia(porcento)),
     progressoDaPrevia: "Montagem da prévia",
-    progressoDoEnvio: "Envio dos vídeos",
+    progressoDoEnvio: (quantos: number) => (quantos === 1 ? "Envio do vídeo" : "Envio dos vídeos"),
     cancelarEnvio: tela.cancelarEnvio,
     preparando: "Leva alguns minutos e você pode sair desta tela: a gente avisa aqui quando a prévia estiver pronta.",
     plano: {
@@ -532,3 +573,6 @@ export const textosEdicaoAba = {
     faixa: (de: string, ate: string) => `${de} a ${ate}`,
   },
 } as const;
+
+/** O roteiro de hoje que a aba não oferece (vídeo longo ou sem fala) e que chegou mesmo assim no envio. */
+export const fraseDeRoteiroQueNaoSeEdita = "Esse roteiro não dá para editar: a edição precisa de um roteiro de vídeo curto, com fala. Escolha outro.";

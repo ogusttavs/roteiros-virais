@@ -368,3 +368,53 @@
   font-size: var(--tamanho-rodape);
   color: var(--cor-texto-suave);
 }
+
+/* Sem vaga no mês ou sem o roteiro obrigatório, o botão de escolher fica apagado (o motivo vem escrito). */
+.escolher:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.escolher:disabled:hover {
+  background: none;
+}
+
+.escolher:disabled:active {
+  transform: none;
+}
+
+/* O caminho para resolver um aviso (entrar, assinar, gerar o roteiro): alvo de toque de 44 px. */
+.linkDoAviso {
+  display: flex;
+  width: fit-content;
+  align-items: center;
+  min-height: var(--altura-toque);
+  font-weight: var(--peso-semibold);
+  color: inherit;
+  text-decoration: underline;
+}
+
+.roteiroDeHoje strong {
+  display: block;
+  font-size: var(--tamanho-corpo);
+  font-weight: var(--peso-semibold);
+  color: var(--cor-titulo);
+}
+
+.roteiroDeHoje span {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--tamanho-rodape);
+  color: var(--cor-texto-suave);
+}
+
+.legenda {
+  margin-bottom: var(--espaco-2);
+  padding: 0;
+  font-size: var(--tamanho-rodape);
+  color: var(--cor-texto-suave);
+}
+
+.qualRoteiro {
+  grid-template-columns: minmax(0, 1fr) auto;
+}

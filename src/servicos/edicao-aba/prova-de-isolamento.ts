@@ -158,9 +158,9 @@ export async function provarIsolamentoEntreMarcas(c: CenarioDeIsolamento): Promi
   assert.equal((await servico.contexto(marcaB)).uso.usadas, contextoB.uso.usadas, "um pedido recusado gastou uma edição do mês de B");
 
   if (!semLigar.has("criar")) {
-    // 4c. O que B cria com o que é dela (o roteiro do dia e o vídeo de referência do setor dela, quando ela tem) só aparece para B.
+    // 4c. O que B cria com o que é dela (o roteiro do dia e, quando a referência está ligada, o vídeo de referência do setor dela) só aparece para B.
     const roteiroDeB = contextoB.roteiros[0];
-    const referenciaDeB = contextoB.referenciasDoSetor[0];
+    const referenciaDeB = contextoB.ligado.jeitos.includes("referencia") ? contextoB.referenciasDoSetor[0] : undefined;
     const criado = await servico.criar(marcaB, {
       videos: [UM_ARQUIVO],
       roteiroId: roteiroDeB?.id ?? null,
@@ -176,4 +176,14 @@ export async function provarIsolamentoEntreMarcas(c: CenarioDeIsolamento): Promi
 
   // 5. O contexto: os roteiros do dia de uma marca não aparecem na outra.
   for (const r of contextoA.roteiros) assert.ok(!contextoB.roteiros.some((o) => o.id === r.id), `o roteiro ${r.id} de A apareceu no contexto de B`);
+
+  // 6. No fim (porque muda os vídeos de A): o que está ligado, o DONO consegue. Sem isto, uma ação que responde "video-nao-achado" para todo mundo passaria na parte 3.
+  const doDono: { parte: ParteSemLigar; nome: string; com: () => Promise<Resultado<unknown>> }[] = [
+    { parte: "pedirMudanca", nome: "pedirMudanca", com: () => servico.pedirMudanca(marcaA, deA.paraVer, "tirar o começo") },
+    { parte: "cancelar", nome: "cancelar", com: () => servico.cancelar(marcaA, deA.enviando) },
+  ];
+  for (const t of doDono.filter((t) => !semLigar.has(t.parte))) {
+    const r = await t.com();
+    assert.ok(r.ok, `${t.nome}: o dono do vídeo precisa conseguir (veio "${r.ok ? "" : r.codigo}")`);
+  }
 }

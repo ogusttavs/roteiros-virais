@@ -37,11 +37,39 @@ export async function gastoDeIaDaMarcaUsd(clienteId: number): Promise<number> {
   return Number(geracoes?.total ?? 0) + Number(transcricoes?.total ?? 0);
 }
 
+/** Fora dos tetos do teste: a cortesia e quem paga (assinatura `active` que vale; o `trialing` sem cartão ainda é teste). */
+async function foraDosTetos(clienteId: number, cortesia: boolean, agora: Date): Promise<boolean> {
+  if (cortesia) return true;
+  const assinaturas = await assinaturasDaMarca(clienteId);
+  return assinaturas.some((a) => a.status === "active" && assinaturaVale(a, agora));
+}
+
+/** Os tetos do teste valem para esta marca (cadastro próprio, sem cortesia e sem pagar)? Perguntar ANTES de abrir transação: usa conexões próprias do pool. */
+export async function valemOsTetosDoTeste(clienteId: number, cortesia: boolean, agora: Date = new Date()): Promise<boolean> {
+  return (await marcaEhDeCadastroProprio(clienteId)) && !(await foraDosTetos(clienteId, cortesia, agora));
+}
+
+/** As edições que contam no teto do teste: as que não falharam, de qualquer mês. Dentro de uma transação, passar o `tx`: a conta usa a conexão dela, sem pegar outra do pool. */
+export async function edicoesNoTetoDoTeste(clienteId: number, consulta: Pick<ReturnType<typeof db>, "select"> = db()): Promise<number> {
+  const [{ total }] = await consulta
+    .select({ total: count() })
+    .from(edicoes)
+    .where(and(eq(edicoes.clienteId, clienteId), sql`${edicoes.estado} <> 'falhou'`));
+  return total;
+}
+
 /**
  * Esta marca está barrada agora? `null` para quem não é de cadastro próprio, ou é e está em dia. O e-mail vem antes do teto. `gasto` diz que ação está sendo pedida: criar roteiro
  * confere o teto de roteiros, mandar vídeo para editar confere o de edições; o teto de IA vale para toda ação.
  */
-export async function barreiraDoCadastro(entrada: { clienteId: number; cortesia: boolean; gasto?: GastoQueConta; agora?: Date }): Promise<Barreira | null> {
+export async function barreiraDoCadastro(entrada: {
+  clienteId: number;
+  cortesia: boolean;
+  gasto?: GastoQueConta;
+  /** Só com `gasto: "edicao"` e só no teto: o pedido é a repetição de um envio já aberto? Repetir não abre edição nova, então o teto continua o mesmo. */
+  repetido?: () => Promise<boolean>;
+  agora?: Date;
+}): Promise<Barreira | null> {
   const agora = entrada.agora ?? new Date();
   const [cadastro] = await db()
     .select({ confirmado: user.emailVerified })
@@ -51,9 +79,7 @@ export async function barreiraDoCadastro(entrada: { clienteId: number; cortesia:
   if (!cadastro) return null;
   if (!cadastro.confirmado) return { tipo: "email" };
 
-  if (entrada.cortesia) return null;
-  const assinaturas = await assinaturasDaMarca(entrada.clienteId);
-  if (assinaturas.some((a) => a.status === "active" && assinaturaVale(a, agora))) return null;
+  if (await foraDosTetos(entrada.clienteId, entrada.cortesia, agora)) return null;
 
   if (entrada.gasto === "roteiro") {
     const [{ total: dosRoteiros }] = await db().select({ total: count() }).from(roteiros).where(eq(roteiros.clienteId, entrada.clienteId));
@@ -61,12 +87,9 @@ export async function barreiraDoCadastro(entrada: { clienteId: number; cortesia:
     const [{ total: dosCarrosseis }] = await db().select({ total: count() }).from(carrosseis).where(eq(carrosseis.clienteId, entrada.clienteId));
     if (dosRoteiros + dosCarrosseis >= TETO_DO_TESTE.roteiros) return { tipo: "teto", qual: "roteiros" };
   }
+  // Primeira barreira: quem segura o teto quando chegam pedidos juntos é `iniciarEdicao`, que conta de novo dentro da trava da marca.
   if (entrada.gasto === "edicao") {
-    const [{ total }] = await db()
-      .select({ total: count() })
-      .from(edicoes)
-      .where(and(eq(edicoes.clienteId, entrada.clienteId), sql`${edicoes.estado} <> 'falhou'`));
-    if (total >= TETO_DO_TESTE.edicoes) return { tipo: "teto", qual: "edicoes" };
+    if ((await edicoesNoTetoDoTeste(entrada.clienteId)) >= TETO_DO_TESTE.edicoes && !(await entrada.repetido?.())) return { tipo: "teto", qual: "edicoes" };
   }
   if ((await gastoDeIaDaMarcaUsd(entrada.clienteId)) >= TETO_DO_TESTE.iaUsd) return { tipo: "teto", qual: "uso" };
   return null;

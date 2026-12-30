@@ -1,3 +1,5 @@
+import { LIMITES_DA_EDICAO } from "@/config/edicao";
+import { tipoDeVideoAceito } from "@/config/publicacao";
 import type { CodigoDaEdicao } from "@/textos/edicao";
 
 import type { ContextoDoNovoVideo, MotivoDeIndisponivel, PedidoDeNovoVideo } from "./contrato";
@@ -8,8 +10,8 @@ import { LIMITES_DA_ABA } from "./limites";
  * Fica fora do componente para ter teste direto; a tela só desenha e chama estas funções. Nada aqui escreve frase: devolve códigos e a tela (e `textos/edicao-aba.ts`) escolhe as palavras.
  */
 
-/** Um vídeo que a pessoa escolheu no aparelho. `lendo` enquanto o navegador ainda não disse quanto ele dura. */
-export type ArquivoEscolhido = { chave: string; nome: string; bytes: number; duracaoS: number | null; lendo: boolean };
+/** Um vídeo que a pessoa escolheu no aparelho. `lendo` enquanto o navegador ainda não disse quanto ele dura; `tipo` é o `File.type` como o navegador dá (vai no pedido; quem decide é o servidor). */
+export type ArquivoEscolhido = { chave: string; nome: string; bytes: number; duracaoS: number | null; lendo: boolean; tipo?: string };
 
 export type JeitoNaTela = "referencia" | "falar" | "escrever" | "nada";
 export type TipoDeReferencia = "link" | "arquivo" | "setor";
@@ -28,14 +30,15 @@ export type Rascunho = {
   referenciaDoSetor: string | null;
 };
 
-/** Começa com "Deixar com a gente" marcado (o caminho mais curto, decisão D6 do desenho) e o roteiro de hoje ligado, se houver. */
+/** Começa com "Deixar com a gente" marcado (o caminho mais curto, decisão D6 do desenho) e o roteiro de hoje ligado, se houver. Só um jeito que o servidor aceita. */
 export function rascunhoInicial(contexto: ContextoDoNovoVideo): Rascunho {
   const primeiro = contexto.roteiros[0] ?? null;
+  const { jeitos } = contexto.ligado;
   return {
     videos: [],
     usarRoteiro: primeiro !== null,
     roteiroId: primeiro?.id ?? null,
-    jeito: "nada",
+    jeito: jeitos.includes("nada") ? "nada" : (jeitos[0] ?? "nada"),
     texto: "",
     fala: "",
     referencia: "link",
@@ -45,9 +48,9 @@ export function rascunhoInicial(contexto: ContextoDoNovoVideo): Rascunho {
   };
 }
 
-/** O que a escolha de um arquivo recusa antes mesmo de ler: não é vídeo, está vazio ou passa do tamanho. As frases são as da edição de hoje. */
-export function avaliarArquivo(arquivo: { type: string; size: number }): CodigoDaEdicao | null {
-  if (!arquivo.type.startsWith("video/")) return "arquivo-tipo";
+/** O que a escolha de um arquivo recusa antes mesmo de ler: o tipo que o servidor não aceita, o vazio e o que passa do tamanho. As frases são as da edição de hoje. */
+export function avaliarArquivo(arquivo: { type: string; size: number; name?: string }): CodigoDaEdicao | null {
+  if (!tipoDeVideoAceito(arquivo.type, arquivo.name)) return "arquivo-tipo";
   if (arquivo.size <= 0) return "arquivo-vazio";
   if (arquivo.size > LIMITES_DA_ABA.bytesPorVideoMax) return "arquivo-grande";
   return null;
@@ -63,9 +66,13 @@ export function algumLendo(videos: ArquivoEscolhido[]): boolean {
 
 export type ResultadoDeAdicionar = { rascunho: Rascunho; recusa: "videos-demais" | null };
 
-/** Põe os vídeos novos no fim da lista, até o limite de vídeos por edição. O que passar do limite fica de fora e a recusa avisa. */
-export function adicionarVideos(rascunho: Rascunho, novos: ArquivoEscolhido[]): ResultadoDeAdicionar {
-  const vaga = Math.max(0, LIMITES_DA_ABA.videosPorEdicao - rascunho.videos.length);
+/**
+ * Põe os vídeos novos no fim da lista, até o limite de vídeos por edição (o que o servidor aceita). O que passar do limite fica de fora e a recusa avisa.
+ * Com um vídeo por vez, escolher de novo troca o arquivo.
+ */
+export function adicionarVideos(rascunho: Rascunho, novos: ArquivoEscolhido[], maximo: number = LIMITES_DA_ABA.videosPorEdicao): ResultadoDeAdicionar {
+  if (maximo === 1 && novos.length > 0) return { rascunho: { ...rascunho, videos: [novos[0]!] }, recusa: novos.length > 1 ? "videos-demais" : null };
+  const vaga = Math.max(0, maximo - rascunho.videos.length);
   const cabem = novos.slice(0, vaga);
   return { rascunho: { ...rascunho, videos: [...rascunho.videos, ...cabem] }, recusa: cabem.length < novos.length ? "videos-demais" : null };
 }
@@ -79,20 +86,38 @@ export function registrarDuracao(rascunho: Rascunho, chave: string, duracaoS: nu
   return { ...rascunho, videos: rascunho.videos.map((v) => (v.chave === chave ? { ...v, duracaoS, lendo: false } : v)) };
 }
 
-/** Os vídeos juntos passam do limite de minutos? Só conta os que já foram lidos. */
+/** A folga do servidor para o tamanho do vídeo: o iPhone grava "3 minutos" como 180,03 s. */
+const TOLERANCIA_S = LIMITES_DA_EDICAO.duracaoToleranciaS;
+
+/** Os vídeos juntos passam do limite de minutos? Só conta os que já foram lidos. Um vídeo só tem a mesma folga do servidor. */
 export function passouDosMinutos(videos: ArquivoEscolhido[]): boolean {
-  return somaDasDuracoes(videos) > LIMITES_DA_ABA.duracaoTotalMaxS;
+  const folga = videos.length === 1 ? TOLERANCIA_S : 0;
+  return somaDasDuracoes(videos) > LIMITES_DA_ABA.duracaoTotalMaxS + folga;
 }
 
 /** O que falta para o botão acender. A tela mostra a frase de cada um embaixo do botão apagado. */
 export type MotivoDoBotao =
   | { tipo: "servidor"; motivo: MotivoDeIndisponivel }
-  | { tipo: "falta"; falta: "videos" | "lendo" | "minutos" | "texto" | "fala" | "link" | "arquivo-de-referencia" | "referencia-do-setor" };
+  | { tipo: "falta"; falta: "roteiro" | "videos" | "lendo" | "curto" | "longo" | "minutos" | "texto" | "fala" | "link" | "arquivo-de-referencia" | "referencia-do-setor" };
+
+/**
+ * O roteiro que vai no pedido. Quando o servidor exige um, é sempre um dos de hoje (o escolhido, ou o primeiro); quando não exige, só o que a pessoa deixou ligado. Nunca um id que o
+ * servidor não ofereceu.
+ */
+export function roteiroDoPedido(rascunho: Rascunho, contexto: ContextoDoNovoVideo): number | null {
+  const escolhido = contexto.roteiros.find((r) => r.id === rascunho.roteiroId);
+  if (contexto.ligado.roteiroObrigatorio) return (escolhido ?? contexto.roteiros[0])?.id ?? null;
+  return rascunho.usarRoteiro && escolhido ? escolhido.id : null;
+}
 
 export function motivoDoBotao(rascunho: Rascunho, contexto: ContextoDoNovoVideo): MotivoDoBotao | null {
   if (!contexto.podeEnviar.disponivel) return { tipo: "servidor", motivo: contexto.podeEnviar.motivo };
+  // Sem roteiro de hoje e com o roteiro obrigatório, escolher o vídeo não adianta: a frase diz isso antes.
+  if (contexto.ligado.roteiroObrigatorio && contexto.roteiros.length === 0) return { tipo: "falta", falta: "roteiro" };
   if (rascunho.videos.length === 0) return { tipo: "falta", falta: "videos" };
   if (algumLendo(rascunho.videos)) return { tipo: "falta", falta: "lendo" };
+  if (rascunho.videos.some((v) => v.duracaoS !== null && v.duracaoS < LIMITES_DA_ABA.duracaoPorVideoMinS)) return { tipo: "falta", falta: "curto" };
+  if (rascunho.videos.some((v) => v.duracaoS !== null && v.duracaoS > LIMITES_DA_ABA.duracaoPorVideoMaxS + TOLERANCIA_S)) return { tipo: "falta", falta: "longo" };
   if (passouDosMinutos(rascunho.videos)) return { tipo: "falta", falta: "minutos" };
   switch (rascunho.jeito) {
     case "escrever":
@@ -112,8 +137,8 @@ export function motivoDoBotao(rascunho: Rascunho, contexto: ContextoDoNovoVideo)
 export function montarPedido(rascunho: Rascunho, contexto: ContextoDoNovoVideo): PedidoDeNovoVideo | null {
   if (motivoDoBotao(rascunho, contexto) !== null) return null;
   const maximo = LIMITES_DA_ABA.pedidoMaxCaracteres;
-  const roteiroId = rascunho.usarRoteiro && contexto.roteiros.some((r) => r.id === rascunho.roteiroId) ? rascunho.roteiroId : null;
-  const videos = rascunho.videos.map((v) => ({ nome: v.nome, duracaoS: v.duracaoS, bytes: v.bytes }));
+  const roteiroId = roteiroDoPedido(rascunho, contexto);
+  const videos = rascunho.videos.map((v) => ({ nome: v.nome, duracaoS: v.duracaoS, bytes: v.bytes, ...(v.tipo ? { tipo: v.tipo } : {}) }));
 
   switch (rascunho.jeito) {
     case "nada":

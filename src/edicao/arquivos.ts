@@ -12,11 +12,11 @@
  *  - A limpeza (`jobs/limpar-edicoes.ts`) apaga pela data de guarda e varre o que não tem dono no banco (processo que caiu no meio, linha apagada).
  */
 import { randomBytes } from "node:crypto";
-import { once } from "node:events";
-import { createWriteStream } from "node:fs";
 import { mkdir, open, readdir, rename, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+import { gravarFluxoNoDisco } from "@/lib/gravar-fluxo";
 
 export function pastaDaEdicao(): string {
   return process.env.EDICAO_PASTA || join(tmpdir(), "roteiros-edicao");
@@ -126,46 +126,19 @@ export class ErroDoArquivoDeEdicao extends Error {
 
 /**
  * Grava o corpo do pedido em disco, em fluxo, como `bruto/ed-<id>.video`. O tamanho tem de bater EXATAMENTE com o declarado ao abrir a edição. Em qualquer falha o arquivo parcial é apagado.
- * Devolve o nome relativo.
+ * O `sinal` ("cancelar") interrompe na hora, mesmo com o navegador parado sem mandar nada. Quando a função termina, bem ou mal, o arquivo já está FECHADO. Devolve o nome relativo.
  */
-export async function guardarBruto(edicaoId: number, corpo: ReadableStream<Uint8Array>, tamanho: number): Promise<string> {
+export async function guardarBruto(edicaoId: number, corpo: ReadableStream<Uint8Array>, tamanho: number, sinal?: AbortSignal, prazoSemBytesMs?: number): Promise<string> {
   const relativo = nomeRelativoDoBruto(edicaoId);
   const final = caminhoNoVolume(relativo);
   await mkdir(join(pastaDaEdicao(), SUBPASTA_DO_BRUTO), { recursive: true });
   const parcial = join(pastaDaEdicao(), SUBPASTA_DO_BRUTO, `ed-${edicaoId}.${randomBytes(6).toString("hex")}.parte`);
-  const saida = createWriteStream(parcial);
-  const falhouAoEscrever = new Promise<never>((_, rejeitar) => saida.once("error", (erro) => rejeitar(erro)));
-  falhouAoEscrever.catch(() => undefined);
-  const leitor = corpo.getReader();
-  let contados = 0;
   try {
-    for (;;) {
-      const { done, value } = await Promise.race([leitor.read(), falhouAoEscrever]);
-      if (done) break;
-      contados += value.byteLength;
-      if (contados > tamanho) throw new ErroDoArquivoDeEdicao("o video e maior do que o declarado");
-      if (!saida.write(value)) await Promise.race([once(saida, "drain"), falhouAoEscrever]);
-    }
-    if (contados !== tamanho) throw new ErroDoArquivoDeEdicao("o video e menor do que o declarado");
-    await new Promise<void>((resolver, rejeitar) => {
-      saida.once("error", rejeitar);
-      saida.end(() => resolver());
-    });
-    await rename(parcial, final);
-    return relativo;
+    await gravarFluxoNoDisco({ corpo, parcial, destino: final, tamanho, sinal, prazoSemBytesMs });
   } catch (erro) {
-    // Fecha o arquivo ANTES de apagar: apagar com ele ainda aberto deixa o arquivo (no Windows nem apaga).
-    if (!saida.closed) {
-      await new Promise<void>((resolver) => {
-        saida.once("close", () => resolver());
-        saida.destroy();
-      });
-    }
-    await rm(parcial, { force: true }).catch(() => undefined);
-    throw erro instanceof ErroDoArquivoDeEdicao ? erro : new ErroDoArquivoDeEdicao("nao foi possivel guardar o video");
-  } finally {
-    leitor.releaseLock?.();
+    throw new ErroDoArquivoDeEdicao((erro as Error).message);
   }
+  return relativo;
 }
 
 /** Os primeiros bytes (até `quantos`) do arquivo no volume, para conferir o formato pelo conteúdo. Arquivo que não abre devolve vazio. */
@@ -197,6 +170,18 @@ export async function apagarArquivoDaEdicao(relativo: string | null): Promise<bo
   } catch {
     return false;
   }
+}
+
+/**
+ * Apaga o que o envio de uma edição deixou no volume: o bruto já no nome final e os parciais (`ed-<id>.<12 hex>.parte`). O nome sai só do número da edição; quem chama confere antes que ela é da marca.
+ * Não lança: um arquivo ainda aberto pelo envio em curso é apagado por ele mesmo (`guardarBruto` e a conferência do recebimento) ou pela varredura.
+ */
+export async function apagarEnvioDaEdicao(edicaoId: number): Promise<void> {
+  await apagarArquivoDaEdicao(nomeRelativoDoBruto(edicaoId));
+  const pasta = join(pastaDaEdicao(), SUBPASTA_DO_BRUTO);
+  const desteEnvio = new RegExp(`^ed-${edicaoId}\\.[0-9a-f]{12}\\.parte$`);
+  const nomes = await readdir(pasta).catch(() => [] as string[]);
+  await Promise.all(nomes.filter((nome) => desteEnvio.test(nome)).map((nome) => rm(join(pasta, nome), { force: true }).catch(() => undefined)));
 }
 
 export async function arquivoExiste(relativo: string | null): Promise<boolean> {

@@ -1,4 +1,4 @@
-import { LIMITES_DA_EDICAO, REFAZERES_POR_EDICAO } from "@/config/edicao";
+import { LIMITES_DA_EDICAO, RECEBIMENTOS_ABERTOS_POR_MARCA, REFAZERES_POR_EDICAO } from "@/config/edicao";
 import type { EstadoDaEdicao } from "@/db/schema";
 
 /**
@@ -14,12 +14,15 @@ export type CodigoDaEdicao =
   | "arquivo-grande"
   | "limite-do-mes"
   | "teto-do-mes"
+  | "teto-do-teste"
   | "em-andamento"
   | "envio-em-curso"
+  | "envios-demais"
   | "nao-achou"
   | "nao-comecou"
   | "envio-interrompido"
   | "envio-parado"
+  | "envio-cancelado"
   | "nao-abriu"
   | "sem-video"
   | "sem-som"
@@ -50,12 +53,16 @@ export const textosEdicao = {
     "arquivo-grande": `O vídeo passa de ${LIMITES_DA_EDICAO.megasMax} MB. Grave um vídeo mais curto ou em qualidade HD (1080p) e tente de novo.`,
     "limite-do-mes": `Você já usou as ${LIMITES_DA_EDICAO.edicoesPorMes} edições deste mês. Elas voltam no primeiro dia do mês que vem.`,
     "teto-do-mes": "As edições deste mês acabaram para a sua conta. Elas voltam no primeiro dia do mês que vem.",
+    // A mesma frase do portão (`textosCadastro.limiteDoTesteCurto`), repetida aqui porque este arquivo vai para o navegador e o do cadastro lê a configuração do servidor.
+    "teto-do-teste": "Você chegou ao limite do teste. Para continuar, assine o plano.",
     "em-andamento": "Já tem um vídeo seu sendo enviado ou editado para este roteiro. Espere ele ficar pronto.",
     "envio-em-curso": "Este vídeo já está sendo enviado. Espere ele terminar.",
+    "envios-demais": `Já há ${RECEBIMENTOS_ABERTOS_POR_MARCA} vídeos da sua conta sendo enviados. Espere um deles terminar e tente de novo.`,
     "nao-achou": "Não achamos essa edição. Volte para o roteiro e comece de novo.",
     "nao-comecou": "Não foi possível começar agora. Tente de novo em instantes.",
     "envio-interrompido": "O envio do vídeo foi interrompido antes de terminar. Escolha o vídeo e envie de novo.",
     "envio-parado": "O envio do vídeo ficou parado por muito tempo. Escolha o vídeo e envie de novo.",
+    "envio-cancelado": "O envio foi cancelado.",
     "nao-abriu": "Não conseguimos abrir esse vídeo. Grave de novo ou escolha outro arquivo.",
     "sem-video": "Esse arquivo não tem imagem. Escolha um vídeo gravado no celular.",
     "sem-som": "O vídeo está sem som, e a edição segue o que você fala. Grave de novo com o microfone ligado.",

@@ -189,6 +189,8 @@ export type DepsDaPublicacao = {
   agora?: () => Date;
   /** Quem agenda a próxima conferência (o padrão põe na fila `publicar-instagram`). Os testes trocam para não depender da fila. */
   agendar?: (publicacaoId: number, emSegundos: number) => Promise<void>;
+  /** Quanto o envio do vídeo pode ficar sem chegar byte (o padrão está em `config/publicacao.ts`). Só os testes encurtam. */
+  prazoSemBytesMs?: number;
 };
 
 async function agendarNaFila(publicacaoId: number, emSegundos: number): Promise<void> {
@@ -468,7 +470,7 @@ async function receberPeloInstagram(
 ): Promise<ResultadoDoVideo> {
   const { linha, conta, publicacaoId, clienteId, semStatus } = ctx;
   try {
-    await guardarVideo(publicacaoId, ctx.corpo, linha.tamanhoBytes);
+    await guardarVideo(publicacaoId, ctx.corpo, linha.tamanhoBytes, deps.prazoSemBytesMs);
   } catch (erro) {
     logger.warn({ clienteId, publicacaoId, motivo: erro instanceof Error ? erro.message : "erro" }, "publicar: o video nao chegou inteiro");
     await falhar(linha, { codigo: "envio-interrompido" }, agora);
