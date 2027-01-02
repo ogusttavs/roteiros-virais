@@ -1,5 +1,5 @@
 /**
- * A conexão caiu no envio: antes de dizer isso, a tela pergunta ao servidor o que houve com o vídeo (`lerVideoAction`).
+ * O envio parou sem dizer se o vídeo chegou (a conexão caiu, ou veio um erro do caminho): antes de dizer qualquer coisa, a tela pergunta ao servidor o que houve com ele (`lerVideoAction`).
  *
  * Uma pergunta por vez e com prazo: o Next enfileira as ações do servidor, então uma pergunta presa não pode ganhar outra por cima (quem chega depois espera a mesma). Só há o que esperar quando o
  * navegador mandou o arquivo inteiro: antes disso o servidor não tem como terminar.

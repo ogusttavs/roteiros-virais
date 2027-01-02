@@ -258,15 +258,20 @@ export const textosEdicaoAba = {
       /** A rede caiu: o vídeo continua escolhido e tentar de novo não gasta outra edição (o servidor aceita o pedido repetido). */
       caiu: "A conexão caiu antes de terminar. Seu vídeo continua escolhido: quando a internet voltar, toque em Enviar para editar de novo. Isso não gasta outra edição.",
       cancelado: "O envio foi cancelado.",
-      // A conexão caiu: antes de dizer isso, a tela pergunta ao servidor o que houve com o vídeo.
+      // O envio parou sem dizer se o vídeo chegou (a conexão caiu, ou veio um erro do caminho): a tela pergunta ao servidor. As três frases abaixo valem para os dois casos.
       conferindo: "Conferindo",
-      conferindoAviso: "A conexão caiu. Estamos conferindo se o vídeo chegou. Não feche esta tela.",
+      conferindoAviso: "O envio parou. Estamos conferindo se o vídeo chegou. Não feche esta tela.",
       aindaRecebendo:
-        "A conexão caiu e ainda não terminamos de receber seu vídeo. Espere um minuto e toque em Enviar para editar: se ele já tiver chegado, a gente abre, sem gastar outra edição.",
+        "Ainda não terminamos de receber seu vídeo. Espere um minuto e toque em Enviar para editar: se ele já tiver chegado, a gente abre, sem gastar outra edição.",
       semConferir:
-        "A conexão caiu no fim do envio e não deu para conferir se o vídeo chegou. Quando a internet voltar, toque em Enviar para editar: se ele já tiver chegado, a gente abre, sem gastar outra edição.",
+        "O envio parou no fim e não deu para conferir se o vídeo chegou. Espere um pouco e toque em Enviar para editar: se ele já tiver chegado, a gente abre, sem gastar outra edição.",
       // Quando desfazer o pedido também não dá (ou a resposta se perde), ele pode ter ficado no servidor: a frase não pode dizer que foi desfeito.
       canceladoSemDesfazer: "O envio parou, mas o pedido pode ter ficado em Seus vídeos. Abra lá para ver.",
+      // Depois da queda a pessoa mudou o vídeo, o roteiro ou o pedido: o anterior não passa pelo novo, e o novo não é mandado sem ela saber que o anterior conta.
+      anteriorChegou: "O envio anterior chegou e já está em Seus vídeos, contando como uma edição. Se enviar o que está escolhido agora, conta como outra.",
+      verAnterior: "Ver o vídeo anterior",
+      anteriorAindaChegando: "O envio anterior ainda pode estar chegando. Espere um minuto e toque em Enviar para editar de novo: se ele tiver chegado, a gente avisa antes de mandar o novo.",
+      anteriorSemConferir: "Ainda não deu para conferir se o envio anterior chegou. Espere um pouco e toque em Enviar para editar de novo: antes de mandar o novo, a gente confere.",
     },
     /** As recusas do servidor que chegam sem frase própria para a pessoa. */
     recusa: {

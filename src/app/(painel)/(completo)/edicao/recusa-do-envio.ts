@@ -7,7 +7,8 @@ import { textosCadastro } from "@/textos/cadastro";
 import { fraseDaEdicao, textosEdicao, type CodigoDaEdicao } from "@/textos/edicao";
 import { fraseDeRecusa, textosEdicaoAba } from "@/textos/edicao-aba";
 
-export type AvisoDeErro = { frase: string; link?: { href: string; rotulo: string } };
+/** `aoTocar`: quando o link sai pela folha em vez de navegar direto. */
+export type AvisoDeErro = { frase: string; link?: { href: string; rotulo: string; aoTocar?: () => void } };
 
 const ehCodigoDaEdicao = (codigo: string): codigo is CodigoDaEdicao => Object.prototype.hasOwnProperty.call(textosEdicao.frases, codigo);
 

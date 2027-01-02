@@ -139,6 +139,7 @@ export function BibliotecaTela({ inicial, contexto, abrirNovo, deExemplo }: Prop
         aoMudarOcupado={(estaOcupado) => {
           ocupado.current = estaOcupado;
         }}
+        aoAnteriorChegar={() => void atualizar().catch(() => undefined)}
         contexto={contexto}
         agora={agora}
         deExemplo={deExemplo}
