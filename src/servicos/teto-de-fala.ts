@@ -39,18 +39,33 @@ function liberarVaga(clienteId: number): void {
   else emAndamento.delete(clienteId);
 }
 
+async function gastoDeHoje(clienteId: number): Promise<number> {
+  const [linha] = await db()
+    .select({ segundos: falaPorDia.segundos })
+    .from(falaPorDia)
+    .where(and(eq(falaPorDia.clienteId, clienteId), eq(falaPorDia.data, hojeISO())));
+  return linha?.segundos ?? 0;
+}
+
 /**
  * Separa `segundos` do teto de hoje antes de gastar. Quem chama encerra a reserva sempre (`encerrarFala`), dando certo ou não. `segundos` pode vir
- * como função: ela roda com a vaga já ocupada (é onde a fala é decodificada e medida), e a vaga volta se ela falhar.
+ * como função: ela roda com a vaga já ocupada (é onde a fala é decodificada e medida), e a vaga volta se ela falhar. Marca sem sobra nem para o
+ * `minimo` que se cobra é recusada antes de a função rodar, para não gastar processador com quem não pode transcrever.
  */
 export async function reservarFala(
   clienteId: number,
   segundosOuMedir: number | (() => Promise<number>),
-  { teto = config.transcricao.falaSegundosPorDia, previa = false }: { teto?: number; previa?: boolean } = {},
+  { teto = config.transcricao.falaSegundosPorDia, previa = false, minimo = 1 }: { teto?: number; previa?: boolean; minimo?: number } = {},
 ): Promise<ReservaDeFala> {
   ocuparVaga(clienteId, previa);
   try {
-    const segundos = typeof segundosOuMedir === "function" ? await segundosOuMedir() : segundosOuMedir;
+    let segundos: number;
+    if (typeof segundosOuMedir === "function") {
+      if ((await gastoDeHoje(clienteId)) + minimo > teto) throw new ErroTetoDeFala("teto de fala do dia atingido.");
+      segundos = await segundosOuMedir();
+    } else {
+      segundos = segundosOuMedir;
+    }
     // A primeira linha do dia entra sem a condição do `setWhere`: a conta contra o teto vem antes.
     if (segundos > teto) throw new ErroTetoDeFala("teto de fala do dia atingido.");
     const data = hojeISO();

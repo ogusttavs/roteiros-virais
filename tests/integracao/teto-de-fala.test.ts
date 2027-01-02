@@ -122,6 +122,7 @@ describe("reservarFala e encerrarFala", () => {
     await expect(reservarFala(marca, outra, { teto: 10_000 })).rejects.toThrow(ErroFalasDemaisJuntas);
     expect(outra).not.toHaveBeenCalled();
 
+    await vi.waitFor(() => expect(soltar).toHaveLength(FALAS_JUNTAS_MAXIMAS));
     soltar.forEach((resolver) => resolver(1));
     for (const pedido of pedidos) await encerrarFala(await pedido, 0);
   });
@@ -135,6 +136,24 @@ describe("reservarFala e encerrarFala", () => {
     expect(await gasto(marca)).toEqual([]);
     await encerrarFala(await reservarFala(marca, async () => 7, { teto: 100 }), 7);
     expect(await gasto(marca)).toEqual([7]);
+  });
+
+  it("marca sem sobra no teto e recusada antes de medir o audio", async () => {
+    const marca = await criarMarca();
+    await encerrarFala(await reservarFala(marca, 95, { teto: 100 }), 95);
+    const medir = vi.fn(async () => 1);
+
+    // Sobram 5 s e o minimo cobrado e 10: nem chega a medir.
+    await expect(reservarFala(marca, medir, { teto: 100, minimo: 10 })).rejects.toThrow(ErroTetoDeFala);
+    // No teto exato, sem falar em minimo, tambem nao.
+    await encerrarFala(await reservarFala(marca, 5, { teto: 100 }), 5);
+    await expect(reservarFala(marca, medir, { teto: 100 })).rejects.toThrow(ErroTetoDeFala);
+    expect(medir).not.toHaveBeenCalled();
+
+    // Com folga, mede como sempre; as recusas nao prenderam vaga.
+    for (let i = 0; i < FALAS_JUNTAS_MAXIMAS + 1; i += 1) await encerrarFala(await reservarFala(marca, medir, { teto: 200, minimo: 10 }), 0);
+    expect(medir).toHaveBeenCalledTimes(FALAS_JUNTAS_MAXIMAS + 1);
+    expect(await gasto(marca)).toEqual([100]);
   });
 
   it("o teto e por dia do Brasil, e o acerto volta para o dia da reserva", async () => {

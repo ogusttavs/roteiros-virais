@@ -180,7 +180,7 @@ export async function transcreverAudioEnviado(
         temporarios.push(somDecodificado);
         return Math.max(SEGUNDOS_MINIMOS_COBRADOS_GROQ, Math.ceil(segundos));
       },
-      { previa },
+      { previa, minimo: SEGUNDOS_MINIMOS_COBRADOS_GROQ },
     );
 
     let ouvido;
