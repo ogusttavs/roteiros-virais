@@ -180,7 +180,7 @@ export function SemanaConteudo({ dias: diasDoServidor, datas }: Props) {
       />
       <div className={[hojeStyles.pePlano, styles.peSemana].join(" ")}>
         <p className={styles.legendaSugerido}>
-          <i className={[hojeStyles.marcaStory, styles.marcaSugerida].join(" ")} aria-hidden="true" />
+          <i className={styles.marcaSugerida} aria-hidden="true" />
           {textosHoje.agenda.planejador.legendaSugerido}
         </p>
         <button type="button" className={[hojeStyles.botaoTexto, hojeStyles.soCelular].join(" ")} onClick={aoAbrirContarAgenda}>

@@ -12,8 +12,11 @@ export type ResultadoDoEnvio =
   | { ok: false; motivo: "cancelado" }
   /** A conexão caiu. `enviouTudo`: o navegador já tinha mandado o arquivo inteiro, e o servidor pode tê-lo recebido; antes disso ele não tem como ter. */
   | { ok: false; motivo: "rede"; enviouTudo: boolean }
-  /** O servidor respondeu e recusou. `codigo` e `erro` vêm do corpo da resposta, quando ele é o do aplicativo (401, 402 e 403 não têm código). */
-  | { ok: false; motivo: "recusado"; status: number; codigo: string | null; erro: string | null };
+  /**
+   * O servidor, ou quem está no meio do caminho, respondeu e recusou. `codigo` e `erro` vêm do corpo da resposta, quando ele é o do aplicativo (401, 402 e 403 não têm código). `enviouTudo` como na
+   * rede que cai: um erro do proxy pode chegar com o vídeo inteiro no servidor.
+   */
+  | { ok: false; motivo: "recusado"; status: number; codigo: string | null; erro: string | null; enviouTudo: boolean };
 
 export type PedidoDeEnvio = {
   videoId: string;
@@ -35,7 +38,7 @@ function lerCorpo(texto: string): { codigo: string | null; erro: string | null }
 
 export function enviarVideos({ videoId, arquivos, aoProgredir, sinal }: PedidoDeEnvio): Promise<ResultadoDoEnvio> {
   const [primeiro, ...outros] = arquivos;
-  if (!primeiro || outros.length > 0) return Promise.resolve({ ok: false, motivo: "recusado", status: 409, codigo: "videos-demais", erro: null });
+  if (!primeiro || outros.length > 0) return Promise.resolve({ ok: false, motivo: "recusado", status: 409, codigo: "videos-demais", erro: null, enviouTudo: false });
   if (sinal.aborted) return Promise.resolve({ ok: false, motivo: "cancelado" });
 
   return new Promise((resolver) => {
@@ -63,7 +66,7 @@ export function enviarVideos({ videoId, arquivos, aoProgredir, sinal }: PedidoDe
         aoProgredir(0, 100);
         return terminar({ ok: true });
       }
-      terminar({ ok: false, motivo: "recusado", status: xhr.status, ...lerCorpo(xhr.responseText) });
+      terminar({ ok: false, motivo: "recusado", status: xhr.status, enviouTudo, ...lerCorpo(xhr.responseText) });
     };
     xhr.onerror = () => terminar({ ok: false, motivo: "rede", enviouTudo });
     xhr.ontimeout = () => terminar({ ok: false, motivo: "rede", enviouTudo });

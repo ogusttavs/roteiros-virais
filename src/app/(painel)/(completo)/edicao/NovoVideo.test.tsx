@@ -66,13 +66,23 @@ async function abrir(contexto?: ContextoDoNovoVideo, deExemplo = true) {
     aoFechar: vi.fn(),
     fecharENavegar: vi.fn(),
     aoMudarOcupado: vi.fn(),
+    aoAnteriorChegar: vi.fn(),
   };
   const dados = contexto ?? (await contextoDeExemplo());
   // O aviso de "sem conexão" do app é observado: a tela só o dá quando o servidor não respondeu.
   const rede = { semConexao: false, avisarFalhaDeRede: mocks.avisarFalhaDeRede, avisarRedeOk: () => undefined };
   render(
     <ConexaoContext.Provider value={rede}>
-      <NovoVideo aberto aoFechar={props.aoFechar} fecharENavegar={props.fecharENavegar} aoMudarOcupado={props.aoMudarOcupado} contexto={dados} agora={new Date(AGORA).toISOString()} deExemplo={deExemplo} />
+      <NovoVideo
+        aberto
+        aoFechar={props.aoFechar}
+        fecharENavegar={props.fecharENavegar}
+        aoMudarOcupado={props.aoMudarOcupado}
+        aoAnteriorChegar={props.aoAnteriorChegar}
+        contexto={dados}
+        agora={new Date(AGORA).toISOString()}
+        deExemplo={deExemplo}
+      />
     </ConexaoContext.Provider>,
   );
   return { props, contexto: dados };
@@ -107,6 +117,18 @@ function botaoEnviar(): HTMLButtonElement {
 function jeito(nome: string) {
   return screen.getByRole("radio", { name: new RegExp(nome) }) as HTMLInputElement;
 }
+
+/** Passa o tempo do relógio do teste. */
+async function passar(ms: number) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+}
+
+const alerta = () => screen.queryByRole("alert")?.textContent ?? null;
+
+/** Passa do prazo de toda a conferência depois da queda. */
+const PRAZO_PASSADO = 31_000;
 
 beforeEach(() => {
   for (const m of Object.values(mocks)) m.mockReset();
@@ -558,26 +580,24 @@ describe("a rede que cai", () => {
     await screen.findByText(t.videos.detalhe(duracaoCurta(40), "12"));
     await tocar(botaoEnviar());
 
+    // Primeiro a tela avisa que o anterior chegou; só o segundo toque manda o novo.
+    expect(screen.getByRole("alert").textContent).toContain(t.envio.anteriorChegou);
+    expect(mocks.criarAction).toHaveBeenCalledTimes(1);
+    expect(props.fecharENavegar).not.toHaveBeenCalled();
+
+    await tocar(botaoEnviar());
+
     expect(mocks.criarAction).toHaveBeenCalledTimes(2);
     expect(props.fecharENavegar).not.toHaveBeenCalled();
   });
 });
 
 describe("a conexão cai no fim do envio: antes de culpar a internet, a tela pergunta o que houve", () => {
-  /** Passa do prazo de toda a conferência. */
-  const PRAZO_PASSADO = 31_000;
-
   /** O envio cai depois que o arquivo foi todo (`enviouTudo`) ou no meio. */
   function quedaNoEnvio(enviouTudo = true) {
     mocks.criarAction.mockResolvedValue(criado());
     mocks.cancelarAction.mockResolvedValue({ ok: true, dado: null });
     mocks.enviarDeExemplo.mockResolvedValueOnce({ ok: false, motivo: "rede", enviouTudo });
-  }
-
-  async function passar(ms: number) {
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(ms);
-    });
   }
 
   /** O vídeo é escolhido com o relógio de verdade (a leitura da duração espera); o envio corre no relógio do teste. */
@@ -588,8 +608,6 @@ describe("a conexão cai no fim do envio: antes de culpar a internet, a tela per
     await passar(0);
     return aberta;
   }
-
-  const alerta = () => screen.queryByRole("alert")?.textContent ?? null;
 
   it("o vídeo chegou: abre a tela dele, sem erro nenhum e sem desfazer", async () => {
     quedaNoEnvio();
@@ -780,6 +798,22 @@ describe("a conexão cai no fim do envio: antes de culpar a internet, a tela per
     expect(mocks.criarAction).toHaveBeenCalledTimes(1);
   });
 
+  it("tentar de novo com a sessão vencida: manda entrar de novo, em vez de repetir que não deu para conferir", async () => {
+    quedaNoEnvio();
+    mocks.lerVideoAction.mockRejectedValue(new Error("An unexpected response was received from the server."));
+    await enviarComRelogio();
+    await passar(PRAZO_PASSADO);
+
+    mocks.getSession.mockResolvedValue({ data: null, error: null });
+    await tocar(botaoEnviar());
+    await passar(0);
+
+    expect(alerta()).toContain(t.recusa.semSessao);
+    expect(screen.getByRole("link", { name: t.recusa.entrar }).getAttribute("href")).toBe("/entrar");
+    expect(mocks.criarAction).toHaveBeenCalledTimes(1);
+    expect(mocks.cancelarAction).not.toHaveBeenCalled();
+  });
+
   it("cancelar durante a conferência: diz que foi cancelado e desfaz", async () => {
     quedaNoEnvio();
     mocks.lerVideoAction.mockReturnValue(new Promise(() => {}));
@@ -799,6 +833,246 @@ describe("a conexão cai no fim do envio: antes de culpar a internet, a tela per
 
     cleanup();
     await passar(PRAZO_PASSADO);
+    expect(mocks.cancelarAction).not.toHaveBeenCalled();
+  });
+});
+
+describe("depois da queda a pessoa muda o pedido: o vídeo anterior não passa pelo novo", () => {
+  const ROTEIROS = [
+    { id: 7, titulo: "Primeiro roteiro" },
+    { id: 8, titulo: "Segundo roteiro" },
+  ];
+  /** A primeira tentativa: o envio cai e a conferência não consegue perguntar nada (a internet foi embora). */
+  async function caiuSemConferir(enviouTudo = true) {
+    mocks.criarAction.mockResolvedValue(criado("uuid-1"));
+    mocks.cancelarAction.mockResolvedValue({ ok: true, dado: null });
+    mocks.enviarVideos.mockResolvedValueOnce({ ok: false, motivo: "rede", enviouTudo }).mockReturnValue(new Promise(() => {}));
+    mocks.lerVideoAction.mockRejectedValue(semRede());
+    const contexto = await contextoDoServidor({ roteiros: ROTEIROS });
+    const aberta = await prontoParaEnviar(contexto, false);
+    vi.useFakeTimers();
+    await tocar(botaoEnviar());
+    await passar(PRAZO_PASSADO);
+    mocks.criarAction.mockResolvedValue(criado("uuid-2"));
+    return aberta;
+  }
+
+  /** Com a internet de volta, a pessoa troca o roteiro (o arquivo fica) e toca de novo. */
+  async function outroRoteiro() {
+    await tocar(screen.getByRole("radio", { name: /Segundo roteiro/ }));
+    await tocar(botaoEnviar());
+    await passar(0);
+  }
+
+  it("o anterior chegou: não abre no lugar do novo, avisa com o caminho até ele e atualiza a lista", async () => {
+    const { props } = await caiuSemConferir();
+    mocks.lerVideoAction.mockResolvedValue(videoNo("editando"));
+    await outroRoteiro();
+
+    expect(alerta()).toContain(t.envio.anteriorChegou);
+    expect(props.fecharENavegar).not.toHaveBeenCalled();
+    expect(mocks.criarAction).toHaveBeenCalledTimes(1);
+    expect(mocks.cancelarAction).not.toHaveBeenCalled();
+    expect(props.aoAnteriorChegar).toHaveBeenCalledTimes(1);
+    expect(mocks.refresh).toHaveBeenCalledTimes(1);
+
+    await tocar(screen.getByRole("link", { name: t.envio.verAnterior }));
+    expect(props.fecharENavegar).toHaveBeenCalledTimes(1);
+    props.fecharENavegar.mock.calls[0][0]();
+    expect(mocks.replace).toHaveBeenCalledWith("/edicao/uuid-1");
+  });
+
+  it("depois do aviso, o segundo toque manda o novo, sem desfazer o que chegou", async () => {
+    const { props } = await caiuSemConferir();
+    mocks.lerVideoAction.mockResolvedValue(videoNo("editando"));
+    await outroRoteiro();
+    expect(mocks.criarAction).toHaveBeenCalledTimes(1);
+    await tocar(botaoEnviar());
+    await passar(0);
+    expect(props.fecharENavegar).not.toHaveBeenCalled();
+
+    expect(mocks.criarAction).toHaveBeenCalledTimes(2);
+    expect(mocks.criarAction).toHaveBeenLastCalledWith(expect.objectContaining({ roteiroId: 8 }));
+    expect(mocks.enviarVideos).toHaveBeenLastCalledWith(expect.objectContaining({ videoId: "uuid-2" }));
+    expect(mocks.cancelarAction).not.toHaveBeenCalled();
+  });
+
+  it("sem resposta sobre um anterior que foi inteiro, não pede outro, mesmo depois do prazo do servidor", async () => {
+    await caiuSemConferir();
+    await passar(10 * 60_000);
+    await outroRoteiro();
+    await passar(PRAZO_PASSADO);
+
+    expect(mocks.criarAction).toHaveBeenCalledTimes(1);
+    expect(mocks.cancelarAction).not.toHaveBeenCalled();
+    expect(alerta()).toBe(t.envio.anteriorSemConferir);
+    expect(botaoEnviar().disabled).toBe(false);
+  });
+
+  it("com a sessão vencida, manda entrar de novo também quando o pedido mudou", async () => {
+    await caiuSemConferir();
+    mocks.getSession.mockResolvedValue({ data: null, error: null });
+    await outroRoteiro();
+
+    expect(alerta()).toContain(t.recusa.semSessao);
+    expect(mocks.criarAction).toHaveBeenCalledTimes(1);
+    expect(mocks.cancelarAction).not.toHaveBeenCalled();
+  });
+
+  it("o anterior ainda pode estar chegando: manda esperar, sem desfazer e sem pedir outro", async () => {
+    await caiuSemConferir();
+    mocks.lerVideoAction.mockResolvedValue(videoNo("enviando"));
+    await outroRoteiro();
+
+    expect(alerta()).toBe(t.envio.anteriorAindaChegando);
+    expect(mocks.criarAction).toHaveBeenCalledTimes(1);
+    expect(mocks.cancelarAction).not.toHaveBeenCalled();
+  });
+
+  it("o anterior que nunca foi inteiro é desfeito antes de pedir o outro", async () => {
+    mocks.cancelarAction.mockRejectedValueOnce(semRede());
+    await caiuSemConferir(false);
+    mocks.lerVideoAction.mockResolvedValue(videoNo("enviando"));
+    const ordem: string[] = [];
+    mocks.criarAction.mockImplementation(async () => (ordem.push("criar"), criado("uuid-2")));
+    mocks.cancelarAction.mockImplementation(async (id: string) => (ordem.push(`cancelar ${id}`), { ok: true, dado: null }));
+    await outroRoteiro();
+
+    expect(ordem).toEqual(["cancelar uuid-1", "criar"]);
+  });
+
+  it("se o desfazer não passa, o novo não é pedido", async () => {
+    mocks.cancelarAction.mockRejectedValueOnce(semRede());
+    await caiuSemConferir(false);
+    mocks.lerVideoAction.mockResolvedValue(videoNo("enviando"));
+    mocks.cancelarAction.mockRejectedValue(semRede());
+    await outroRoteiro();
+
+    expect(mocks.criarAction).toHaveBeenCalledTimes(1);
+    expect(alerta()).toBe(t.envio.caiu);
+  });
+
+  it("o servidor não deixa desfazer porque o vídeo chegou nesse meio tempo: avisa em vez de pedir outro", async () => {
+    mocks.cancelarAction.mockRejectedValueOnce(semRede());
+    await caiuSemConferir(false);
+    mocks.lerVideoAction.mockResolvedValueOnce(videoNo("enviando")).mockResolvedValue(videoNo("editando"));
+    mocks.cancelarAction.mockResolvedValue({ ok: false, erro: fraseDeRecusa("nao-e-a-hora"), codigo: "nao-e-a-hora" });
+    await outroRoteiro();
+
+    expect(alerta()).toContain(t.envio.anteriorChegou);
+    expect(mocks.criarAction).toHaveBeenCalledTimes(1);
+  });
+
+  it("mudar só o que se pede (o texto) também é outro pedido", async () => {
+    mocks.criarAction.mockResolvedValue(criado());
+    mocks.cancelarAction.mockResolvedValue({ ok: false, erro: fraseDeRecusa("nao-e-a-hora"), codigo: "nao-e-a-hora" });
+    mocks.enviarDeExemplo.mockResolvedValueOnce({ ok: false, motivo: "rede", enviouTudo: false }).mockReturnValue(new Promise(() => {}));
+    mocks.lerVideoAction.mockRejectedValueOnce(semRede()).mockResolvedValue(videoNo("editando"));
+    const { props } = await prontoParaEnviar();
+    await tocar(botaoEnviar());
+
+    await tocar(jeito(t.jeitos.escrever.nome));
+    fireEvent.change(screen.getByLabelText(t.escrever.rotulo), { target: { value: "Cortar o começo" } });
+    await tocar(botaoEnviar());
+
+    expect(alerta()).toContain(t.envio.anteriorChegou);
+    expect(mocks.criarAction).toHaveBeenCalledTimes(1);
+    expect(props.fecharENavegar).not.toHaveBeenCalled();
+  });
+});
+
+describe("o servidor responde erro no envio: antes de desfazer, a tela pergunta o que houve", () => {
+  type Recusa = Extract<ResultadoDoEnvio, { motivo: "recusado" }>;
+
+  /** Por padrão, um 502 do proxy (sem o corpo do aplicativo) depois de o arquivo ir inteiro. */
+  async function comErro(resultado: Partial<Recusa> = {}) {
+    mocks.criarAction.mockResolvedValue(criado());
+    mocks.cancelarAction.mockResolvedValue({ ok: true, dado: null });
+    mocks.enviarDeExemplo.mockResolvedValueOnce({ ok: false, motivo: "recusado", status: 502, codigo: null, erro: null, enviouTudo: true, ...resultado });
+    const aberta = await prontoParaEnviar();
+    vi.useFakeTimers();
+    await tocar(botaoEnviar());
+    await passar(0);
+    return aberta;
+  }
+
+  it.each([502, 504])("um %i do proxy com o vídeo inteiro no servidor: abre o vídeo, sem desfazer nem dizer erro", async (status) => {
+    mocks.lerVideoAction.mockResolvedValue(videoNo("editando"));
+    const { props } = await comErro({ status });
+
+    expect(props.fecharENavegar).toHaveBeenCalledTimes(1);
+    expect(alerta()).toBeNull();
+    expect(mocks.cancelarAction).not.toHaveBeenCalled();
+    props.fecharENavegar.mock.calls[0][0]();
+    expect(mocks.replace).toHaveBeenCalledWith("/edicao/ex-1-9");
+  });
+
+  it("enquanto pergunta, a tela continua no envio e diz que está conferindo", async () => {
+    mocks.lerVideoAction.mockReturnValue(new Promise(() => {}));
+    await comErro();
+
+    expect(screen.getByRole("status").textContent).toContain(t.envio.conferindoAviso);
+    expect(screen.queryByRole("button", { name: t.enviar })).toBeNull();
+  });
+
+  it("o vídeo ainda está chegando: pergunta até o prazo, não desfaz, e o próximo toque espera", async () => {
+    mocks.lerVideoAction.mockResolvedValue(videoNo("enviando"));
+    await comErro();
+    await passar(PRAZO_PASSADO);
+
+    expect(alerta()).toBe(t.envio.aindaRecebendo);
+    expect(mocks.cancelarAction).not.toHaveBeenCalled();
+
+    await tocar(botaoEnviar());
+    await passar(0);
+    expect(alerta()).toBe(t.envio.aindaRecebendo);
+    expect(mocks.criarAction).toHaveBeenCalledTimes(1);
+    expect(mocks.cancelarAction).not.toHaveBeenCalled();
+  });
+
+  it("sem resposta sobre o vídeo: não desfaz, e o app não é dado como sem conexão", async () => {
+    mocks.lerVideoAction.mockRejectedValue(new Error("An unexpected response was received from the server."));
+    await comErro();
+    await passar(PRAZO_PASSADO);
+
+    expect(alerta()).toBe(t.envio.semConferir);
+    expect(mocks.cancelarAction).not.toHaveBeenCalled();
+    expect(mocks.avisarFalhaDeRede).not.toHaveBeenCalled();
+  });
+
+  it("o erro do próprio aplicativo é a resposta final: uma pergunta só, a frase de sempre e o pedido desfeito", async () => {
+    mocks.lerVideoAction.mockResolvedValue(videoNo("enviando"));
+    await comErro({ status: 500, erro: fraseDaEdicao("nao-comecou") });
+
+    expect(mocks.lerVideoAction).toHaveBeenCalledTimes(1);
+    expect(alerta()).toBe(t.envio.falhou);
+    expect(mocks.cancelarAction).toHaveBeenCalledWith("ex-1-9");
+    expect(botaoEnviar().disabled).toBe(false);
+    expect(mocks.avisarFalhaDeRede).not.toHaveBeenCalled();
+  });
+
+  it("o erro antes de o arquivo ir inteiro: uma pergunta só, a frase de sempre e o pedido desfeito", async () => {
+    mocks.lerVideoAction.mockResolvedValue(videoNo("enviando"));
+    await comErro({ enviouTudo: false });
+
+    expect(mocks.lerVideoAction).toHaveBeenCalledTimes(1);
+    expect(alerta()).toBe(t.envio.falhou);
+    expect(mocks.cancelarAction).toHaveBeenCalledWith("ex-1-9");
+  });
+
+  it("o vídeo não deu: diz o motivo dele, e não há o que desfazer", async () => {
+    mocks.lerVideoAction.mockResolvedValue(videoNo("falhou", "nao-abriu"));
+    await comErro();
+
+    expect(alerta()).toBe(fraseDaEdicao("nao-abriu"));
+    expect(mocks.cancelarAction).not.toHaveBeenCalled();
+  });
+
+  it("o 503 do disco cheio continua como antes: não pergunta nem desfaz", async () => {
+    await comErro({ status: 503, codigo: "disco-cheio" });
+
+    expect(alerta()).toBe(fraseDaEdicao("disco-cheio"));
+    expect(mocks.lerVideoAction).not.toHaveBeenCalled();
     expect(mocks.cancelarAction).not.toHaveBeenCalled();
   });
 });
