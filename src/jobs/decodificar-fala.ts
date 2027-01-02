@@ -12,6 +12,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
 import { comecaComoMp4OuMov } from "@/edicao/entrada-segura";
+import { comVezDeDecodificar, ErroServidorOcupado } from "@/lib/vagas-de-decodificacao";
 
 const execFileAsync = promisify(execFile);
 
@@ -75,7 +76,8 @@ export async function decodificarFala(
   caminho: string,
   bytes: Uint8Array,
   limiteSegundos: number,
-  prazoMs: number = LIMITE_DA_DECODIFICACAO_MS,
+  /** `marca` é de quem é o áudio: o processo decodifica poucos de cada vez, um por marca (`lib/vagas-de-decodificacao.ts`). */
+  { marca, prazoMs = LIMITE_DA_DECODIFICACAO_MS, esperaMs }: { marca: number; prazoMs?: number; esperaMs?: number },
 ): Promise<{ wav: Buffer; segundos: number }> {
   const formato = formatoDaFala(bytes);
   if (!formato) throw new ErroAudioIlegivel("formato de audio desconhecido");
@@ -89,13 +91,13 @@ export async function decodificarFala(
 
   let som: Buffer;
   try {
-    ({ stdout: som } = await execFileAsync("ffmpeg", argumentos, {
-      encoding: "buffer",
-      maxBuffer: (limiteSegundos + 2) * BYTES_POR_SEGUNDO,
-      timeout: prazoMs,
-      killSignal: "SIGKILL",
-    }));
+    ({ stdout: som } = await comVezDeDecodificar(
+      marca,
+      () => execFileAsync("ffmpeg", argumentos, { encoding: "buffer", maxBuffer: (limiteSegundos + 2) * BYTES_POR_SEGUNDO, timeout: prazoMs, killSignal: "SIGKILL" }),
+      esperaMs,
+    ));
   } catch (erro) {
+    if (erro instanceof ErroServidorOcupado) throw erro;
     const falha = erro as { code?: unknown; killed?: boolean; stdout?: Buffer };
     if (falha.killed) throw new ErroDecodificacao("o ffmpeg passou do prazo ao decodificar a fala");
     // Código numérico: o ffmpeg rodou e reclamou do arquivo, e vale o que ele conseguiu ler. Outra coisa (sem ffmpeg, sem memória) é do servidor.

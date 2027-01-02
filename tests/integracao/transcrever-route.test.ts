@@ -23,6 +23,7 @@ import { db, getPool } from "@/db";
 import { clientes, consumoApi, membrosMarca, nichos, falaPorDia, user } from "@/db/schema";
 import { ErroGroqTempoLimite, transcreverAudio } from "@/jobs/groq-api";
 import { sessaoAtual } from "@/lib/sessao";
+import { comVezDeDecodificar } from "@/lib/vagas-de-decodificacao";
 import { textosMomento } from "@/textos/momento";
 
 import { resetarSchema } from "../../scripts/resetar-schema";
@@ -73,7 +74,7 @@ beforeAll(async () => {
   await criarUsuarioDeTeste("transcrever-rota", nicho.id);
   await criarUsuarioDeTeste("transcrever-rota-limite-previa", nicho.id);
   await criarUsuarioDeTeste("transcrever-rota-limite-definitiva", nicho.id);
-  for (const id of ["teto-medido", "teto-curto", "teto-cheio", "teto-falha", "teto-prazo", "teto-vazia", "teto-longo", "teto-grande", "teto-vagas", "teto-ilegivel", "teto-som"]) await criarUsuarioDeTeste(id, nicho.id);
+  for (const id of ["teto-medido", "teto-curto", "teto-cheio", "teto-falha", "teto-prazo", "teto-vazia", "teto-longo", "teto-grande", "teto-vagas", "teto-ilegivel", "teto-som", "teto-ocupado"]) await criarUsuarioDeTeste(id, nicho.id);
   // A primeira importação da rota é lenta a frio: paga aqui, para o primeiro teste não estourar o tempo e deixar o pedido rodando por cima do seguinte.
   await import("@/app/api/transcrever/route");
 }, 60_000);
@@ -217,6 +218,25 @@ describe("POST /api/transcrever, o teto diario de fala por marca", { timeout: 30
     expect(recebido.bytes).toBeGreaterThan(31_000);
     expect(recebido.bytes).toBeLessThan(34_000);
     expect(existsSync(recebido.caminho)).toBe(false);
+  });
+
+  it("servidor ocupado decodificando: 503 com frase clara, sem chamar a Groq e sem gastar o teto", async () => {
+    transcreverAudioMock.mockClear();
+    const soltar: (() => void)[] = [];
+    const ocupadas = [901, 902, 903].map((marca) => comVezDeDecodificar(marca, () => new Promise<void>((resolver) => soltar.push(resolver))));
+    const antes = temporarios();
+    try {
+      const { status, corpo } = await enviar("teto-ocupado");
+
+      expect(status).toBe(503);
+      expect(corpo.erro).toBe(textosMomento.servidorOcupado);
+    } finally {
+      soltar.forEach((s) => s());
+      await Promise.all(ocupadas);
+    }
+    expect(transcreverAudioMock).not.toHaveBeenCalled();
+    expect(await gastoDe("teto-ocupado")).toEqual([]);
+    expect(temporarios()).toEqual(antes);
   });
 
   it("arquivo acima de 8 MB: 413, sem chamar a Groq e sem gastar o teto", async () => {

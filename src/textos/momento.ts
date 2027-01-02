@@ -40,6 +40,7 @@ export const textosMomento = {
   tetoDeFala: "Você chegou ao limite de gravação de voz por hoje. Amanhã ele volta; por enquanto, é só escrever.",
   audioIlegivel: "Não conseguimos ler esse áudio. Grave de novo, por favor.",
   audioLongo: "Essa gravação ficou longa demais. Grave um pedaço mais curto.",
+  servidorOcupado: "Tem muita gente gravando agora. Espere um instante e tente de novo.",
   tentarDeNovo: "Tentar de novo",
   erroGerar: "Não conseguimos escrever o roteiro agora. A falha foi nossa; o que você contou continua aqui.",
   /** V9c, item 1: o controle segmentado Reels/Story, abaixo do objetivo (`sugerirFormatoPeloObjetivo`). */

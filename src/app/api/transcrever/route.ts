@@ -4,6 +4,7 @@ import { lerFormularioComTeto } from "@/lib/formulario-com-teto";
 import { logger } from "@/lib/log";
 import { recusaDaCobranca } from "@/lib/portao-cobranca";
 import { sessaoAtual } from "@/lib/sessao";
+import { ErroServidorOcupado } from "@/lib/vagas-de-decodificacao";
 import { MENSAGEM_VER_COMO_DESLIGADO, modoVerComoLigado } from "@/lib/ver-como";
 import { clienteAtivoDoUsuario } from "@/servicos/clientes";
 import { ErroMomento, LIMITE_TAMANHO_AUDIO_BYTES, transcreverAudioEnviado } from "@/servicos/momento";
@@ -117,6 +118,10 @@ export async function POST(request: Request) {
     }
     if (erro instanceof ErroFalasDemaisJuntas) {
       return NextResponse.json({ erro: "muitos pedidos de transcricao em pouco tempo; espere um instante." }, { status: 429 });
+    }
+    if (erro instanceof ErroServidorOcupado) {
+      logger.warn({ clienteId: cliente.id, motivo: erro.message }, "transcricao recusada: servidor ocupado decodificando");
+      return NextResponse.json({ erro: textosMomento.servidorOcupado }, { status: 503 });
     }
     logger.error({ err: erro, clienteId: cliente.id }, "nao foi possivel transcrever o audio");
     return NextResponse.json({ erro: "nao conseguimos entender o audio agora, tente de novo" }, { status: 502 });

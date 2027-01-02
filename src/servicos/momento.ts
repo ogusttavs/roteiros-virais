@@ -175,7 +175,7 @@ export async function transcreverAudioEnviado(
       async () => {
         const enviado = await salvarAudioTemporario(bytes, tipoMime);
         temporarios.push(enviado);
-        const { wav, segundos } = await decodificarFala(enviado, bytes, LIMITE_SEGUNDOS_TRANSCRITOS);
+        const { wav, segundos } = await decodificarFala(enviado, bytes, LIMITE_SEGUNDOS_TRANSCRITOS, { marca: clienteId });
         somDecodificado = await salvarAudioTemporario(wav, "audio/wav");
         temporarios.push(somDecodificado);
         return Math.max(SEGUNDOS_MINIMOS_COBRADOS_GROQ, Math.ceil(segundos));

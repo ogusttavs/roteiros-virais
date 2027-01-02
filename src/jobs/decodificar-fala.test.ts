@@ -24,7 +24,7 @@ function gerar(nome: string, argumentos: string[]): string {
   return caminho;
 }
 const tom = (segundos: number) => ["-f", "lavfi", "-i", `sine=frequency=300:sample_rate=48000:duration=${segundos}`];
-const ler = (caminho: string, prazoMs?: number) => decodificarFala(caminho, readFileSync(caminho), 180, prazoMs);
+const ler = (caminho: string, prazoMs?: number) => decodificarFala(caminho, readFileSync(caminho), 180, { marca: 1, prazoMs });
 
 // Prazo folgado: o ffmpeg roda de verdade (um dos casos codifica 400 s) e o CI divide o processador com o resto da suite.
 describe("decodificarFala", { timeout: 30_000 }, () => {
