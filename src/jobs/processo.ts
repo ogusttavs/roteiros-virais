@@ -14,6 +14,8 @@ import { readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
+import { ambienteDoFfmpeg } from "@/lib/ambiente-do-ffmpeg";
+
 const execFileAsync = promisify(execFile);
 
 /** O processo passou do limite e foi morto. Só o nome do comando e o limite, nunca os argumentos. */
@@ -30,7 +32,7 @@ export class ErroTempoLimite extends Error {
 export type ExecutorDeProcesso = (
   comando: string,
   argumentos: string[],
-  opcoes: { timeout: number; killSignal: NodeJS.Signals },
+  opcoes: { timeout: number; killSignal: NodeJS.Signals; env?: NodeJS.ProcessEnv },
 ) => Promise<{ stdout: string; stderr: string }>;
 
 /**
@@ -48,8 +50,10 @@ export async function executarComLimite(
   /** Só para o teste trocar o processo de verdade por uma função que ele controla. */
   executar: ExecutorDeProcesso = execFileAsync as unknown as ExecutorDeProcesso,
 ): Promise<{ stdout: string; stderr: string }> {
+  // O ffmpeg e o ffprobe abrem arquivo de fora: nunca recebem as chaves do ambiente.
+  const ambiente = comando === "ffmpeg" || comando === "ffprobe" ? { env: ambienteDoFfmpeg() } : {};
   try {
-    return await executar(comando, argumentos, { timeout: limiteMs, killSignal: "SIGKILL" });
+    return await executar(comando, argumentos, { timeout: limiteMs, killSignal: "SIGKILL", ...ambiente });
   } catch (erro) {
     if (foiEncerradoPeloLimite(erro)) throw new ErroTempoLimite(comando, limiteMs);
     throw erro;

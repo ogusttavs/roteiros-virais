@@ -12,6 +12,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
 import { comecaComoMp4OuMov } from "@/edicao/entrada-segura";
+import { ambienteDoFfmpeg } from "@/lib/ambiente-do-ffmpeg";
 import { comVezDeDecodificar, ErroServidorOcupado } from "@/lib/vagas-de-decodificacao";
 
 const execFileAsync = promisify(execFile);
@@ -66,13 +67,6 @@ function cabecalhoWav(bytesDeSom: number): Buffer {
   cabecalho.write("data", 36);
   cabecalho.writeUInt32LE(bytesDeSom, 40);
   return cabecalho;
-}
-
-/** O ffmpeg lê um arquivo de quem está do outro lado: recebe só o que precisa para rodar, nunca as chaves que o aplicativo tem no ambiente. */
-function ambienteDoFfmpeg(): NodeJS.ProcessEnv {
-  const { PATH, SystemRoot } = process.env;
-  // O tipo do Next exige `NODE_ENV`, que o ffmpeg não usa.
-  return { PATH, ...(SystemRoot ? { SystemRoot } : {}) } as unknown as NodeJS.ProcessEnv;
 }
 
 /**

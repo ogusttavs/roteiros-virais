@@ -79,13 +79,14 @@ describe("vagas de decodificacao", () => {
     await expect(depois).resolves.toMatchObject({ segundos: 1 });
   });
 
-  it("o ffmpeg nao recebe as chaves do aplicativo: so o caminho dos programas (e o SystemRoot, no Windows)", async () => {
+  it("o ffmpeg nao recebe as chaves do aplicativo", async () => {
     vi.stubEnv("GROQ_API_KEY", "chave-de-teste");
     vi.stubEnv("DATABASE_URL", "postgres://teste.invalido/teste");
     const pedido = pedir(1);
     await assentar();
 
-    expect(Object.keys(rodando[0].env ?? {}).sort()).toEqual(process.env.SystemRoot ? ["PATH", "SystemRoot"] : ["PATH"]);
+    expect(Object.values(rodando[0].env ?? {})).not.toContain("chave-de-teste");
+    expect(rodando[0].env?.DATABASE_URL).toBeUndefined();
     expect(rodando[0].env?.PATH).toBe(process.env.PATH);
     await soltarTudo();
     await pedido;

@@ -7,11 +7,29 @@ import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { apagarSobrasDoDownload, ErroTempoLimite, executarComLimite } from "./processo";
 
 describe("executarComLimite", () => {
+  it("o ffmpeg e o ffprobe nao recebem as chaves do ambiente; os outros programas seguem com o ambiente de sempre", async () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "segredo-de-teste");
+    const recebidos = new Map<string, NodeJS.ProcessEnv | undefined>();
+    const executar = async (comando: string, _argumentos: string[], opcoes: { env?: NodeJS.ProcessEnv }) => {
+      recebidos.set(comando, opcoes.env);
+      return { stdout: "", stderr: "" };
+    };
+
+    for (const comando of ["ffmpeg", "ffprobe", "yt-dlp"]) await executarComLimite(comando, [], 1_000, executar);
+    vi.unstubAllEnvs();
+
+    for (const comando of ["ffmpeg", "ffprobe"]) {
+      expect(recebidos.get(comando)?.PATH).toBe(process.env.PATH);
+      expect(Object.values(recebidos.get(comando) ?? {})).not.toContain("segredo-de-teste");
+    }
+    expect(recebidos.get("yt-dlp")).toBeUndefined();
+  });
+
   it("um processo que passa do limite é morto e vira ErroTempoLimite, rápido, sem esperar o processo acabar", async () => {
     const comeco = Date.now();
 
