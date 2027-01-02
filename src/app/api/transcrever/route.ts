@@ -24,7 +24,7 @@ import { textosMomento } from "@/textos/momento";
  * mesmo com duas gravações simultâneas na mesma conta).
  *
  * Estes limites são só contra rajada. O que segura o gasto é o teto diário de segundos por marca, no banco (`servicos/teto-de-fala.ts`),
- * que conta a duração que a Groq mede.
+ * que conta a duração medida no servidor antes de a Groq ouvir (`jobs/decodificar-fala.ts`) e acertada pela que ela devolve.
  */
 const JANELA_LIMITE_MS = 2 * 60 * 1000;
 const CHAMADAS_MAXIMAS_PREVIA_NA_JANELA = 40;

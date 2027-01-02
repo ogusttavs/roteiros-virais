@@ -112,6 +112,31 @@ describe("reservarFala e encerrarFala", () => {
     await encerrarFala(reserva, 0);
   });
 
+  it("a vaga vem antes de medir: com as vagas cheias, a medida nem roda", async () => {
+    const marca = await criarMarca();
+    const soltar: ((segundos: number) => void)[] = [];
+    const medir = () => new Promise<number>((resolver) => soltar.push(resolver));
+    const pedidos = Array.from({ length: FALAS_JUNTAS_MAXIMAS }, () => reservarFala(marca, medir, { teto: 10_000 }));
+    const outra = vi.fn(async () => 1);
+
+    await expect(reservarFala(marca, outra, { teto: 10_000 })).rejects.toThrow(ErroFalasDemaisJuntas);
+    expect(outra).not.toHaveBeenCalled();
+
+    soltar.forEach((resolver) => resolver(1));
+    for (const pedido of pedidos) await encerrarFala(await pedido, 0);
+  });
+
+  it("a medida falha: nada e reservado e a vaga volta", async () => {
+    const marca = await criarMarca();
+    for (let i = 0; i < FALAS_JUNTAS_MAXIMAS + 2; i += 1) {
+      await expect(reservarFala(marca, () => Promise.reject(new Error("nao e audio")), { teto: 100 })).rejects.toThrow("nao e audio");
+    }
+
+    expect(await gasto(marca)).toEqual([]);
+    await encerrarFala(await reservarFala(marca, async () => 7, { teto: 100 }), 7);
+    expect(await gasto(marca)).toEqual([7]);
+  });
+
   it("o teto e por dia do Brasil, e o acerto volta para o dia da reserva", async () => {
     const marca = await criarMarca();
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-03-10T23:59:00-03:00") });

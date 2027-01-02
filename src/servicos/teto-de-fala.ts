@@ -1,10 +1,11 @@
 /**
  * Teto diário de segundos de fala transcrita por marca. A Groq cobra por segundo de áudio e o navegador declara a duração que quiser, então a
- * conta é a que a Groq mede: reserva antes de chamar, acerta depois e devolve se a chamada falhar. Fica no banco, para um reinício não zerar, e
- * a reserva é uma só escrita com a condição junto, para pedidos ao mesmo tempo não passarem do teto.
+ * conta não usa o declarado: o servidor mede o áudio antes (`jobs/decodificar-fala.ts`), reserva essa duração, acerta pelo que a Groq ouviu e
+ * devolve se a chamada falhar. Fica no banco, para um reinício não zerar, e a reserva é uma só escrita com a condição junto, para pedidos ao mesmo
+ * tempo não passarem do teto.
  *
- * A duração de um áudio só se sabe depois de a Groq o ouvir. Por isso, além do teto, há um máximo de pedidos ao mesmo tempo por marca (em
- * memória, o aplicativo é um processo só): sem ele, uma rajada de pedidos passaria inteira antes de o primeiro acertar a conta.
+ * Há também um máximo de pedidos ao mesmo tempo por marca (em memória, o aplicativo é um processo só), que vale desde antes de decodificar:
+ * uma marca não põe mais que esse tanto de ffmpeg para rodar junto.
  */
 import { and, eq, sql } from "drizzle-orm";
 
@@ -39,15 +40,17 @@ function liberarVaga(clienteId: number): void {
 }
 
 /**
- * Separa `segundos` do teto de hoje antes de gastar. Quem chama encerra a reserva sempre (`encerrarFala`), dando certo ou não.
+ * Separa `segundos` do teto de hoje antes de gastar. Quem chama encerra a reserva sempre (`encerrarFala`), dando certo ou não. `segundos` pode vir
+ * como função: ela roda com a vaga já ocupada (é onde a fala é decodificada e medida), e a vaga volta se ela falhar.
  */
 export async function reservarFala(
   clienteId: number,
-  segundos: number,
+  segundosOuMedir: number | (() => Promise<number>),
   { teto = config.transcricao.falaSegundosPorDia, previa = false }: { teto?: number; previa?: boolean } = {},
 ): Promise<ReservaDeFala> {
   ocuparVaga(clienteId, previa);
   try {
+    const segundos = typeof segundosOuMedir === "function" ? await segundosOuMedir() : segundosOuMedir;
     // A primeira linha do dia entra sem a condição do `setWhere`: a conta contra o teto vem antes.
     if (segundos > teto) throw new ErroTetoDeFala("teto de fala do dia atingido.");
     const data = hojeISO();

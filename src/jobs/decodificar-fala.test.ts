@@ -1,0 +1,100 @@
+/**
+ * `decodificarFala` com o ffmpeg de verdade (a CI instala): os áudios são gerados aqui, numa pasta temporária.
+ */
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { decodificarFala, ErroAudioIlegivel, ErroAudioLongo, ErroDecodificacao, formatoDaFala } from "./decodificar-fala";
+
+let pasta: string;
+beforeAll(() => {
+  pasta = mkdtempSync(join(tmpdir(), "fala-teste-"));
+});
+afterAll(() => {
+  rmSync(pasta, { recursive: true, force: true });
+});
+
+function gerar(nome: string, argumentos: string[]): string {
+  const caminho = join(pasta, nome);
+  execFileSync("ffmpeg", ["-nostdin", "-v", "error", "-y", ...argumentos, caminho]);
+  return caminho;
+}
+const tom = (segundos: number) => ["-f", "lavfi", "-i", `sine=frequency=300:sample_rate=48000:duration=${segundos}`];
+const ler = (caminho: string, prazoMs?: number) => decodificarFala(caminho, readFileSync(caminho), 180, prazoMs);
+
+describe("decodificarFala", () => {
+  it.each([
+    ["fala.webm", ["-c:a", "libopus"]],
+    ["fala.m4a", ["-c:a", "aac"]],
+    ["fala.ogg", ["-c:a", "libopus"]],
+    ["fala.mp3", ["-c:a", "libmp3lame"]],
+    ["fala.aac", ["-c:a", "aac", "-f", "adts"]],
+  ])("le %s e devolve um WAV de 16 kHz com a duracao contada em amostras", async (nome, codec) => {
+    const { wav, segundos } = await ler(gerar(nome, [...tom(3), ...codec]));
+
+    expect(segundos).toBeGreaterThan(2.9);
+    expect(segundos).toBeLessThan(3.2);
+    expect(wav.toString("latin1", 0, 4) + wav.toString("latin1", 8, 12)).toBe("RIFFWAVE");
+    expect(wav.readUInt32LE(24)).toBe(16_000);
+    expect(wav.readUInt32LE(40)).toBe(wav.byteLength - 44);
+    expect((wav.byteLength - 44) / 32_000).toBe(segundos);
+  });
+
+  it("audio longo bem comprimido (cabe com folga em 8 MB): recusa como longo", async () => {
+    const caminho = gerar("longo.webm", [...tom(400), "-c:a", "libopus", "-b:a", "6k"]);
+    expect(readFileSync(caminho).byteLength).toBeLessThan(1024 * 1024);
+
+    await expect(ler(caminho)).rejects.toThrow(ErroAudioLongo);
+  });
+
+  it("duas faixas de audio: vale so a primeira, e so ela vai adiante", async () => {
+    const caminho = gerar("duas.webm", [...tom(1), ...tom(5), "-map", "0:a", "-map", "1:a", "-c:a", "libopus"]);
+
+    const { segundos } = await ler(caminho);
+
+    expect(segundos).toBeLessThan(1.2);
+  });
+
+  it("salto no relogio do arquivo: conta as amostras, sem cortar nem inventar som", async () => {
+    const salto = "asetpts=if(gte(N\\,96000)\\,PTS+3600/TB\\,PTS)";
+    const caminho = gerar("salto.webm", [...tom(4), "-af", salto, "-c:a", "libopus"]);
+
+    const { segundos } = await ler(caminho);
+
+    expect(segundos).toBeGreaterThan(3.9);
+    expect(segundos).toBeLessThan(4.2);
+  });
+
+  it("lista de arquivos no lugar do audio (ffconcat, m3u8): o ffmpeg nem e chamado", async () => {
+    gerar("de-outra-marca.webm", [...tom(2), "-c:a", "libopus"]);
+    for (const [nome, conteudo] of [
+      ["lista.webm", "ffconcat version 1.0\nfile de-outra-marca.webm\n"],
+      ["lista.m4a", "#EXTM3U\n#EXTINF:2,\nde-outra-marca.webm\n"],
+    ]) {
+      const caminho = join(pasta, nome);
+      writeFileSync(caminho, conteudo);
+      expect(formatoDaFala(readFileSync(caminho))).toBeNull();
+      await expect(ler(caminho)).rejects.toThrow(ErroAudioIlegivel);
+    }
+  });
+
+  it("o que nao e audio (lixo com cara de webm, video sem som, arquivo minusculo) e ilegivel", async () => {
+    const lixo = join(pasta, "lixo.webm");
+    writeFileSync(lixo, Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(500, 7)]));
+    const mudo = gerar("mudo.mp4", ["-f", "lavfi", "-i", "testsrc=duration=1:size=64x64", "-c:v", "mpeg4"]);
+    const curto = join(pasta, "curto.webm");
+    writeFileSync(curto, Buffer.from("abc"));
+
+    for (const caminho of [lixo, mudo, curto]) await expect(ler(caminho)).rejects.toThrow(ErroAudioIlegivel);
+  });
+
+  it("passou do prazo: o ffmpeg e morto e o erro e do servidor, nao do audio", async () => {
+    const caminho = gerar("prazo.webm", [...tom(60), "-c:a", "libopus"]);
+
+    await expect(ler(caminho, 1)).rejects.toThrow(ErroDecodificacao);
+  });
+});

@@ -38,6 +38,8 @@ export const textosMomento = {
   erroTranscricao: "Não conseguimos ouvir o áudio agora. Tente de novo ou escreva direto.",
   /** Teto diário de gravação de voz por marca (a rota de transcrição responde com esta frase). */
   tetoDeFala: "Você chegou ao limite de gravação de voz por hoje. Amanhã ele volta; por enquanto, é só escrever.",
+  audioIlegivel: "Não conseguimos ler esse áudio. Grave de novo, por favor.",
+  audioLongo: "Essa gravação ficou longa demais. Grave um pedaço mais curto.",
   tentarDeNovo: "Tentar de novo",
   erroGerar: "Não conseguimos escrever o roteiro agora. A falha foi nossa; o que você contou continua aqui.",
   /** V9c, item 1: o controle segmentado Reels/Story, abaixo do objetivo (`sugerirFormatoPeloObjetivo`). */

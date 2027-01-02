@@ -5,7 +5,9 @@
  * rede de verdade) e devolve só o texto transcrito; separar em campos (momento, agenda) ou
  * organizar a fala (briefing) é responsabilidade de quem chama depois.
  */
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { eq } from "drizzle-orm";
@@ -21,6 +23,7 @@ import { db, getPool } from "@/db";
 import { clientes, consumoApi, membrosMarca, nichos, falaPorDia, user } from "@/db/schema";
 import { ErroGroqTempoLimite, transcreverAudio } from "@/jobs/groq-api";
 import { sessaoAtual } from "@/lib/sessao";
+import { textosMomento } from "@/textos/momento";
 
 import { resetarSchema } from "../../scripts/resetar-schema";
 
@@ -36,13 +39,23 @@ function requisicao(forma: FormData): Request {
   return new Request("http://localhost/api/transcrever", { method: "POST", body: forma });
 }
 
-function formaComAudio(duracaoS = "12"): FormData {
-  const bytes = readFileSync(AUDIO_FIXTURE);
+function formaComAudio(duracaoS = "12", caminho = AUDIO_FIXTURE): FormData {
+  const bytes = readFileSync(caminho);
   const forma = new FormData();
   forma.append("audio", new File([bytes], "audio-pequeno.webm", { type: "audio/webm" }));
   forma.append("duracaoS", duracaoS);
   return forma;
 }
+
+/** Áudios de verdade, gerados aqui (o ffmpeg vem na CI): um de 30 s e um de 400 s, bem comprimido. */
+let pastaDeAudios: string;
+const audioDe = (segundos: number) => path.join(pastaDeAudios, `${segundos}.webm`);
+function gerarAudio(segundos: number): void {
+  const entrada = ["-f", "lavfi", "-i", `sine=frequency=300:sample_rate=48000:duration=${segundos}`];
+  execFileSync("ffmpeg", ["-nostdin", "-v", "error", "-y", ...entrada, "-c:a", "libopus", "-b:a", "6k", audioDe(segundos)]);
+}
+/** Os temporários que a transcrição cria (o enviado e o decodificado). */
+const temporarios = () => readdirSync(tmpdir()).filter((nome) => nome.startsWith("momento-")).sort();
 
 /** M4, item 0b: um usuario novo por teste de limite, para nunca herdar chamada de outro teste. */
 async function criarUsuarioDeTeste(id: string, nichoId: number) {
@@ -52,17 +65,21 @@ async function criarUsuarioDeTeste(id: string, nichoId: number) {
 }
 
 beforeAll(async () => {
+  pastaDeAudios = mkdtempSync(path.join(tmpdir(), "rota-fala-"));
+  gerarAudio(30);
+  gerarAudio(400);
   await resetarSchema(db());
   const [nicho] = await db().insert(nichos).values({ slug: "transcrever-rota-teste", nome: "Transcrever rota teste" }).returning();
   await criarUsuarioDeTeste("transcrever-rota", nicho.id);
   await criarUsuarioDeTeste("transcrever-rota-limite-previa", nicho.id);
   await criarUsuarioDeTeste("transcrever-rota-limite-definitiva", nicho.id);
-  for (const id of ["teto-medido", "teto-curto", "teto-cheio", "teto-falha", "teto-prazo", "teto-vazia", "teto-longo", "teto-grande", "teto-vagas"]) await criarUsuarioDeTeste(id, nicho.id);
+  for (const id of ["teto-medido", "teto-curto", "teto-cheio", "teto-falha", "teto-prazo", "teto-vazia", "teto-longo", "teto-grande", "teto-vagas", "teto-ilegivel", "teto-som"]) await criarUsuarioDeTeste(id, nicho.id);
   // A primeira importação da rota é lenta a frio: paga aqui, para o primeiro teste não estourar o tempo e deixar o pedido rodando por cima do seguinte.
   await import("@/app/api/transcrever/route");
 }, 60_000);
 
 afterAll(async () => {
+  rmSync(pastaDeAudios, { recursive: true, force: true });
   await getPool().end();
 });
 
@@ -79,10 +96,10 @@ async function gastoDe(usuarioId: string): Promise<number[]> {
 const ouvido = (duracaoS: number, texto = "texto qualquer") => ({ texto, idiomaDetectado: "pt" as const, semFala: false, duracaoS });
 
 describe("POST /api/transcrever, o teto diario de fala por marca", () => {
-  async function enviar(usuarioId: string, duracaoS = "5"): Promise<{ status: number; corpo: Record<string, unknown> }> {
+  async function enviar(usuarioId: string, duracaoS = "5", audio = AUDIO_FIXTURE): Promise<{ status: number; corpo: Record<string, unknown> }> {
     vi.mocked(sessaoAtual).mockResolvedValue(sessaoDe(usuarioId));
     const { POST } = await import("@/app/api/transcrever/route");
-    const resposta = await POST(requisicao(formaComAudio(duracaoS)));
+    const resposta = await POST(requisicao(formaComAudio(duracaoS, audio)));
     return { status: resposta.status, corpo: (await resposta.json()) as Record<string, unknown> };
   }
 
@@ -133,13 +150,14 @@ describe("POST /api/transcrever, o teto diario de fala por marca", () => {
     expect(await gastoDe("teto-falha")).toEqual([0]);
   });
 
-  it("a Groq passa do tempo: a reserva fica, porque o audio pode ter sido processado e cobrado", async () => {
+  it("a Groq passa do tempo: a reserva fica, e ela e a duracao medida no servidor", async () => {
     transcreverAudioMock.mockRejectedValue(new ErroGroqTempoLimite("passou do tempo"));
 
-    const { status } = await enviar("teto-prazo");
+    const { status } = await enviar("teto-prazo", "1", audioDe(30));
 
     expect(status).toBe(502);
-    expect(await gastoDe("teto-prazo")).toEqual([120]);
+    const [gasto] = await gastoDe("teto-prazo");
+    expect([30, 31]).toContain(gasto);
   });
 
   it("transcricao vazia ou sem duracao: conta mesmo assim", async () => {
@@ -148,17 +166,56 @@ describe("POST /api/transcrever, o teto diario de fala por marca", () => {
     const { status } = await enviar("teto-vazia");
 
     expect(status).toBe(422);
-    expect(await gastoDe("teto-vazia")).toEqual([120]);
+    expect(await gastoDe("teto-vazia")).toEqual([10]);
   });
 
-  it("audio muito mais longo do que a tela grava: o texto nao volta, e a conta leva tudo", async () => {
-    transcreverAudioMock.mockResolvedValue(ouvido(3_600, "uma hora de conversa"));
+  it("declarar 1 s e mandar um audio longo bem comprimido: nao chega a Groq e nao gasta o teto", async () => {
+    transcreverAudioMock.mockClear();
+    const antes = temporarios();
 
-    const { status, corpo } = await enviar("teto-longo", "1");
+    const { status, corpo } = await enviar("teto-longo", "1", audioDe(400));
 
+    expect(transcreverAudioMock).not.toHaveBeenCalled();
     expect(status).toBe(422);
-    expect(JSON.stringify(corpo)).not.toContain("uma hora de conversa");
-    expect(await gastoDe("teto-longo")).toEqual([3_600]);
+    expect(corpo.erro).toBe(textosMomento.audioLongo);
+    expect(await gastoDe("teto-longo")).toEqual([]);
+    expect(temporarios()).toEqual(antes);
+  });
+
+  it("o que nao e audio (aqui, uma lista de arquivos): frase clara, sem chamar a Groq", async () => {
+    transcreverAudioMock.mockClear();
+    const antes = temporarios();
+    vi.mocked(sessaoAtual).mockResolvedValue(sessaoDe("teto-ilegivel"));
+    const { POST } = await import("@/app/api/transcrever/route");
+    const forma = new FormData();
+    forma.append("audio", new File(["ffconcat version 1.0\nfile /etc/hostname\n"], "fala.webm", { type: "audio/webm" }));
+    forma.append("duracaoS", "5");
+
+    const resposta = await POST(requisicao(forma));
+
+    expect(resposta.status).toBe(422);
+    expect(await resposta.json()).toEqual({ erro: textosMomento.audioIlegivel });
+    expect(transcreverAudioMock).not.toHaveBeenCalled();
+    expect(await gastoDe("teto-ilegivel")).toEqual([]);
+    expect(temporarios()).toEqual(antes);
+  });
+
+  it("a Groq recebe o som decodificado no servidor, nao o arquivo enviado, e ele e apagado depois", async () => {
+    let recebido = { caminho: "", inicio: "", bytes: 0 };
+    transcreverAudioMock.mockImplementationOnce(async (caminho) => {
+      const conteudo = readFileSync(caminho);
+      recebido = { caminho, inicio: conteudo.toString("latin1", 0, 4), bytes: conteudo.byteLength };
+      return ouvido(1);
+    });
+
+    const { status } = await enviar("teto-som");
+
+    expect(status).toBe(200);
+    expect(recebido.inicio).toBe("RIFF");
+    // 1 s em 16 kHz, um canal, 16 bits.
+    expect(recebido.bytes).toBeGreaterThan(31_000);
+    expect(recebido.bytes).toBeLessThan(34_000);
+    expect(existsSync(recebido.caminho)).toBe(false);
   });
 
   it("arquivo acima de 8 MB: 413, sem chamar a Groq e sem gastar o teto", async () => {
@@ -258,7 +315,7 @@ describe("POST /api/transcrever", () => {
       // A chamada definitiva (sem "previa") do mesmo usuario: limite a parte, continua liberada.
       const respostaDefinitiva = await POST(requisicao(formaComAudio("5")));
       expect(respostaDefinitiva.status).toBe(200);
-    });
+    }, 60_000);
 
     it("a chamada definitiva tem o seu proprio limite, mais apertado (10 na janela)", async () => {
       vi.mocked(sessaoAtual).mockResolvedValue(sessaoDe("transcrever-rota-limite-definitiva"));
@@ -275,7 +332,7 @@ describe("POST /api/transcrever", () => {
       // Um pedaco de previa do mesmo usuario: limite a parte, continua liberado.
       const respostaPrevia = await POST(requisicao(formaDePrevia()));
       expect(respostaPrevia.status).toBe(200);
-    });
+    }, 60_000);
 
     it("com a Groq lenta, os pedacos de previa acumulados nao tiram a vaga da fala definitiva", async () => {
       vi.mocked(sessaoAtual).mockResolvedValue(sessaoDe("teto-vagas"));

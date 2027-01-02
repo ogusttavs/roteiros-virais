@@ -29,10 +29,12 @@ import { gerarEstruturado } from "@/ia/cliente";
 import * as lerMomentoIA from "@/ia/prompts/lerMomento";
 import { registrarGeracao } from "@/ia/registro";
 import { apagarAudio } from "@/jobs/audio";
+import { decodificarFala, ErroAudioIlegivel, ErroAudioLongo } from "@/jobs/decodificar-fala";
 import { ErroGroqTempoLimite, transcreverAudio } from "@/jobs/groq-api";
 import { hojeISO } from "@/lib/config";
 import { logger } from "@/lib/log";
-import { encerrarFala, reservarFala } from "@/servicos/teto-de-fala";
+import { encerrarFala, reservarFala, type ReservaDeFala } from "@/servicos/teto-de-fala";
+import { textosMomento } from "@/textos/momento";
 
 export class ErroMomento extends Error {}
 
@@ -47,16 +49,16 @@ export const LIMITE_SEGUNDOS_AUDIO = 120;
 export const LIMITE_TAMANHO_AUDIO_BYTES = 8 * 1024 * 1024;
 
 /**
- * Passou disto, o texto nem volta. A tela para em 2 minutos (o relógio do celular pode atrasar um pouco), então um áudio bem mais longo só chega
- * de quem passou por cima dela; o que a Groq ouviu entra na conta do teto.
+ * Passou disto, o áudio nem vai para a Groq (`jobs/decodificar-fala.ts` mede antes). A tela para em 2 minutos (o relógio do celular pode atrasar um
+ * pouco), então um áudio bem mais longo só chega de quem passou por cima dela.
  */
 export const LIMITE_SEGUNDOS_TRANSCRITOS = 180;
 
 /**
  * `MediaRecorder` grava webm/opus no Chrome e no Android, mp4/aac no Safari
  * (PROXIMO.md, item 3: "aceitar os dois com mimeType"). A extensão é só
- * para o arquivo temporário ter um nome legível; a Groq detecta o formato
- * pelo conteúdo, não pela extensão.
+ * para o arquivo temporário ter um nome legível: o ffmpeg decide o formato
+ * pelos primeiros bytes, e a Groq recebe o WAV que ele gera.
  */
 const EXTENSAO_POR_TIPO_MIME: Record<string, string> = {
   "audio/webm": "webm",
@@ -64,6 +66,7 @@ const EXTENSAO_POR_TIPO_MIME: Record<string, string> = {
   "audio/aac": "aac",
   "audio/mpeg": "mp3",
   "audio/ogg": "ogg",
+  "audio/wav": "wav",
 };
 
 export function extensaoDoTipoMime(tipoMime: string): string {
@@ -141,11 +144,12 @@ export type ResultadoTranscricao = { transcricao: string };
 
 /**
  * `/api/momento/transcrever` (V9a e V9b, "mesma rota" para o momento e para
- * a agenda): salva o blob enviado, chama a Groq, e sempre apaga o arquivo
- * temporário (sucesso ou erro). Devolve só o texto transcrito; separar em
- * campos (momento ou agenda) é responsabilidade de quem chama, depois desta
- * função. `duracaoS` vem do navegador e só serve para recusar cedo: o que
- * entra no teto diário da marca (`teto-de-fala.ts`) é o que a Groq mede.
+ * a agenda): decodifica o áudio enviado no servidor, chama a Groq com o som
+ * decodificado, e sempre apaga os temporários (sucesso ou erro). Devolve só o
+ * texto transcrito; separar em campos (momento ou agenda) é responsabilidade
+ * de quem chama, depois desta função. `duracaoS` vem do navegador e só serve
+ * para recusar cedo: o teto diário da marca (`teto-de-fala.ts`) reserva o que
+ * o servidor mediu e acerta pelo que a Groq mede.
  */
 export async function transcreverAudioEnviado(
   bytes: Buffer,
@@ -159,15 +163,29 @@ export async function transcreverAudioEnviado(
     throw new ErroMomento(`audio maior que o limite de ${LIMITE_SEGUNDOS_AUDIO}s: ${duracaoS}s`);
   }
 
-  const reserva = await reservarFala(clienteId, LIMITE_SEGUNDOS_AUDIO, { previa });
+  const temporarios: string[] = [];
+  let reserva: ReservaDeFala | undefined;
   // 0 devolve a reserva: é o que vale se algo falhar antes de a Groq ouvir o áudio.
   let usados = 0;
-  let caminho: string | undefined;
   try {
-    caminho = await salvarAudioTemporario(bytes, tipoMime);
+    let somDecodificado = "";
+    // A vaga da marca vem antes do ffmpeg; o que se reserva é a duração medida aqui, com o mínimo que a Groq cobra.
+    reserva = await reservarFala(
+      clienteId,
+      async () => {
+        const enviado = await salvarAudioTemporario(bytes, tipoMime);
+        temporarios.push(enviado);
+        const { wav, segundos } = await decodificarFala(enviado, bytes, LIMITE_SEGUNDOS_TRANSCRITOS);
+        somDecodificado = await salvarAudioTemporario(wav, "audio/wav");
+        temporarios.push(somDecodificado);
+        return Math.max(SEGUNDOS_MINIMOS_COBRADOS_GROQ, Math.ceil(segundos));
+      },
+      { previa },
+    );
+
     let ouvido;
     try {
-      ouvido = await transcreverAudio(caminho, "pt");
+      ouvido = await transcreverAudio(somDecodificado, "pt");
     } catch (erro) {
       // Tempo esgotado: o áudio pode ter sido ouvido e cobrado; devolver deixaria repetir isso de graça.
       if (erro instanceof ErroGroqTempoLimite) usados = reserva.segundos;
@@ -182,18 +200,21 @@ export async function transcreverAudioEnviado(
       logger.error({ err: erro }, "nao foi possivel registrar o consumo da groq (momento)");
     });
 
-    if (ouvido.duracaoS > LIMITE_SEGUNDOS_TRANSCRITOS) {
-      throw new ErroMomento("esse audio e maior do que conseguimos ouvir, grave um pedaco mais curto");
-    }
     if (!ouvido.texto.trim()) {
       throw new ErroMomento("a transcricao veio vazia.");
     }
 
     return { transcricao: ouvido.texto };
+  } catch (erro) {
+    if (erro instanceof ErroAudioIlegivel) throw new ErroMomento(textosMomento.audioIlegivel);
+    if (erro instanceof ErroAudioLongo) throw new ErroMomento(textosMomento.audioLongo);
+    throw erro;
   } finally {
-    await encerrarFala(reserva, usados).catch((erro) => {
-      logger.error({ err: erro, clienteId }, "nao foi possivel acertar o teto de fala");
-    });
-    if (caminho) await apagarAudio(caminho);
+    if (reserva) {
+      await encerrarFala(reserva, usados).catch((erro) => {
+        logger.error({ err: erro, clienteId }, "nao foi possivel acertar o teto de fala");
+      });
+    }
+    await Promise.all(temporarios.map(apagarAudio));
   }
 }
