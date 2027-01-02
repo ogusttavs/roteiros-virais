@@ -12,6 +12,7 @@ import { montarTextoParaIA, textosBriefing } from "@/textos/briefing";
 import { textosComuns } from "@/textos/comuns";
 import { AnaliseQuatroPartes } from "@/ui/componentes/AnaliseQuatroPartes";
 import { AreaTexto } from "@/ui/componentes/AreaTexto";
+import { AvisoDoTetoDeVoz } from "@/ui/componentes/AvisoDoTetoDeVoz";
 import { Botao } from "@/ui/componentes/Botao";
 import { intervalosDeColchetes } from "@/ui/componentes/Colchetes";
 import { Nota } from "@/ui/componentes/Nota";
@@ -149,9 +150,10 @@ function CampoComMicrofone({
         <p className={styles.copiado} role="status">
           {t.copiadoParaIA}
         </p>
-      ) : (
+      ) : gravador.avisoDoTeto ? null : (
         <p className={styles.dicaFalar}>{t.dicaResponderFalando}</p>
       )}
+      <AvisoDoTetoDeVoz frase={gravador.avisoDoTeto} />
       {/*
         P2b, item 1 e 3: a prévia ao vivo, abaixo do campo, enquanto grava ou enquanto organiza a
         fala. M4, item 0d: "polite" fazia o leitor de tela repetir o texto a cada atualização.

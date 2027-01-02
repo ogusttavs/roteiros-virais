@@ -61,6 +61,12 @@ const ESPERA_RECONHECIMENTO_MS = 5_000;
 /** Item 2b: tamanho do pedaço que vai para `/api/transcrever` enquanto grava. */
 const DURACAO_PEDACO_MS = 5_000;
 
+/** A rota de transcrição responde 429 com `codigo: "teto_diario"` quando a marca passou do teto do dia de gravação de voz; a frase para a pessoa é a que vem em `erro`. */
+function fraseDoTeto(dados: unknown): string | null {
+  const resposta = dados as { codigo?: unknown; erro?: unknown } | null;
+  return resposta?.codigo === "teto_diario" && typeof resposta.erro === "string" && resposta.erro ? resposta.erro : null;
+}
+
 export type FaseGravador = "inicial" | "gravando" | "transcrevendo";
 export type ErroGravador = "audioVazio" | "falhaTranscricao" | null;
 
@@ -90,6 +96,8 @@ export type ResultadoUseGravadorDeAudio = {
    * curto e deixa a pessoa conferir.
    */
   avisoPreviaComoReserva: boolean;
+  /** A frase da rota quando o teto do dia de gravação de voz acabou (`null` enquanto não acabou). Quem chama a mostra como aviso, em qualquer fase. */
+  avisoDoTeto: string | null;
   iniciarGravacao: () => Promise<void>;
   pararGravacao: () => void;
 };
@@ -102,6 +110,9 @@ export function useGravadorDeAudio({ nomeArquivo = "audio", limiteSegundos = LIM
   const [previa, setPrevia] = useState("");
   const [previaPorReconhecimentoDoAparelho, setPreviaPorReconhecimentoDoAparelho] = useState(false);
   const [avisoPreviaComoReserva, setAvisoPreviaComoReserva] = useState(false);
+  const [avisoDoTeto, setAvisoDoTeto] = useState<string | null>(null);
+  /** Depois do teto, a prévia por pedaços para de pedir (cada pedaço só voltaria com a mesma recusa). Um áudio definitivo que passa desfaz isto. */
+  const semPreviaPorTetoRef = useRef(false);
   // Espelha `previa` para `transcrever` ler o valor mais recente (a função é recriada a cada
   // render, mas `onstop` guarda a referência de quando a gravação começou).
   const previaRef = useRef("");
@@ -176,6 +187,11 @@ export function useGravadorDeAudio({ nomeArquivo = "audio", limiteSegundos = LIM
     pedacoGravadorRef.current = null;
   }
 
+  function atingiuOTeto(frase: string) {
+    semPreviaPorTetoRef.current = true;
+    setAvisoDoTeto(frase);
+  }
+
   function enviarPedaco(blob: Blob, tipoMime: string, indice: number) {
     if (blob.size === 0) return;
     const forma = new FormData();
@@ -188,6 +204,8 @@ export function useGravadorDeAudio({ nomeArquivo = "audio", limiteSegundos = LIM
     fetch("/api/transcrever", { method: "POST", body: forma })
       .then((resposta) => resposta.json().catch(() => null))
       .then((dados: { transcricao: string } | { erro: string } | null) => {
+        const teto = fraseDoTeto(dados);
+        if (teto) return atingiuOTeto(teto);
         if (!dados || "erro" in dados || !dados.transcricao) return;
         pedacoTextosRef.current[indice] = dados.transcricao;
         atualizarPrevia(previaMontada(pedacoTextosRef.current.filter(Boolean).join(" ")));
@@ -198,6 +216,8 @@ export function useGravadorDeAudio({ nomeArquivo = "audio", limiteSegundos = LIM
   }
 
   function gravarProximoPedaco(stream: MediaStream, tipoMime: string) {
+    // Depois do teto o intervalo segue até parar de gravar, mas não abre mais pedaço nenhum.
+    if (semPreviaPorTetoRef.current) return;
     if (pedacoPararTimerRef.current) {
       clearTimeout(pedacoPararTimerRef.current);
       pedacoPararTimerRef.current = null;
@@ -211,7 +231,8 @@ export function useGravadorDeAudio({ nomeArquivo = "audio", limiteSegundos = LIM
     pedacoIndiceRef.current += 1;
     const gravadorDoPedaco = new MediaRecorder(stream, { mimeType: tipoMime });
     gravadorDoPedaco.ondataavailable = (evento) => {
-      if (evento.data.size > 0) enviarPedaco(evento.data, tipoMime, indice);
+      // O pedaço que já estava gravando quando o teto chegou não é mandado.
+      if (!semPreviaPorTetoRef.current && evento.data.size > 0) enviarPedaco(evento.data, tipoMime, indice);
     };
     gravadorDoPedaco.start();
     pedacoGravadorRef.current = gravadorDoPedaco;
@@ -221,6 +242,7 @@ export function useGravadorDeAudio({ nomeArquivo = "audio", limiteSegundos = LIM
   }
 
   function iniciarPreviaPorPedacos(stream: MediaStream, tipoMime: string) {
+    if (semPreviaPorTetoRef.current) return;
     pedacoIndiceRef.current = 0;
     pedacoTextosRef.current = [];
     gravarProximoPedaco(stream, tipoMime);
@@ -349,6 +371,8 @@ export function useGravadorDeAudio({ nomeArquivo = "audio", limiteSegundos = LIM
     try {
       const resposta = await fetch("/api/transcrever", { method: "POST", body: forma });
       const dados = (await resposta.json().catch(() => null)) as { transcricao: string } | { erro: string } | null;
+      const teto = fraseDoTeto(dados);
+      if (teto) atingiuOTeto(teto);
       const transcricao = resposta.ok && dados && "transcricao" in dados ? dados.transcricao.trim() : "";
       if (!transcricao) {
         const previaDeReserva = previaRef.current.trim();
@@ -357,9 +381,12 @@ export function useGravadorDeAudio({ nomeArquivo = "audio", limiteSegundos = LIM
           await onTranscritoRef.current(previaDeReserva, segundosRef.current);
           return;
         }
-        setErro("falhaTranscricao");
+        // Com o teto, a frase dele é o recado inteiro; "não conseguimos ouvir" é dos outros erros.
+        if (!teto) setErro("falhaTranscricao");
         return;
       }
+      semPreviaPorTetoRef.current = false;
+      setAvisoDoTeto(null);
       await onTranscritoRef.current(transcricao, segundosRef.current);
     } catch {
       const previaDeReserva = previaRef.current.trim();
@@ -377,6 +404,7 @@ export function useGravadorDeAudio({ nomeArquivo = "audio", limiteSegundos = LIM
   async function iniciarGravacao() {
     setErro(null);
     setAvisoPreviaComoReserva(false);
+    setAvisoDoTeto(null);
     atualizarPrevia("");
     setPreviaPorReconhecimentoDoAparelho(false);
     const tipoMime = tipoMimeSuportado();
@@ -433,6 +461,7 @@ export function useGravadorDeAudio({ nomeArquivo = "audio", limiteSegundos = LIM
     previa,
     previaPorReconhecimentoDoAparelho,
     avisoPreviaComoReserva,
+    avisoDoTeto,
     iniciarGravacao,
     pararGravacao,
   };
