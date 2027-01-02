@@ -73,8 +73,9 @@ const TIPOS_DE_REFERENCIA: TipoDeReferencia[] = ["link", "arquivo", "setor"];
 
 /** Uma tentativa de envio: o vídeo pedido, o arquivo e o que foi pedido junto (roteiro e jeito de pedir), para uma tentativa nunca passar por outra. */
 type Envio = { videoId: string; arquivo: File | undefined; pedido: string };
-/** A tentativa que ninguém confirmou desfeita (a rede caiu, a pessoa cancelou). `caiuEm`: a conexão caiu depois que o arquivo foi inteiro. */
+/** A tentativa que ninguém confirmou desfeita (a rede caiu, a pessoa cancelou). `caiuEm`: o envio parou depois que o arquivo foi inteiro, e o servidor ainda podia estar recebendo. */
 type Pendente = Envio & { caiuEm?: number };
+type Recusado = Extract<ResultadoDoEnvio, { motivo: "recusado" }>;
 
 /** O pedido sem o arquivo: o arquivo é comparado por ele mesmo. */
 const assinaturaDoPedido = (pedido: PedidoDeNovoVideo) => JSON.stringify([pedido.roteiroId, pedido.pedido]);
@@ -118,7 +119,7 @@ export function NovoVideo({ aberto, aoFechar, fecharENavegar, aoMudarOcupado, ao
   const [fase, setFase] = useState<"preencher" | "enviando">("preencher");
   const [criando, setCriando] = useState(false);
   const [subindo, setSubindo] = useState(false);
-  /** A conexão caiu no envio e a tela está perguntando ao servidor o que houve. */
+  /** O envio parou sem dizer se o vídeo chegou, e a tela está perguntando ao servidor o que houve. */
   const [conferindo, setConferindo] = useState(false);
   const [erro, setErro] = useState<AvisoDeErro | null>(null);
   const [progresso, setProgresso] = useState<number[]>([]);
@@ -259,18 +260,23 @@ export function NovoVideo({ aberto, aoFechar, fecharENavegar, aoMudarOcupado, ao
     });
   }
 
-  /** A conexão caiu no envio: pergunta ao servidor o que houve antes de dizer qualquer coisa. Só desfaz o que com certeza não chegou inteiro. */
-  async function depoisDaQueda(envio: Envio, enviouTudo: boolean) {
+  /**
+   * A conexão caiu no envio, ou veio um erro que não diz se o vídeo chegou (o proxy pode responder 502 com ele inteiro no servidor): pergunta o que houve antes de dizer qualquer coisa. Só desfaz
+   * o que com certeza não chegou inteiro. `recusa`: a resposta de erro, quando houve uma.
+   */
+  async function conferirOQueHouve(envio: Envio, enviouTudo: boolean, recusa?: Recusado) {
     const { videoId } = envio;
     const desta = tentativa.current;
     const controle = new AbortController();
     aborto.current = controle;
+    // Com a frase do aplicativo, o erro é a resposta final dele: não há o que esperar. Sem ela (o proxy), o servidor pode seguir recebendo.
+    const podeEstarChegando = enviouTudo && !recusa?.erro;
     // Guardado antes de perguntar: se algo interromper aqui, o próximo toque resolve.
-    pendente.current = { ...envio, caiuEm: enviouTudo ? Date.now() : undefined };
+    pendente.current = { ...envio, caiuEm: podeEstarChegando ? Date.now() : undefined };
     setConferindo(true);
     let situacao: SituacaoDoEnvio;
     try {
-      situacao = await conferirEnvio({ perguntar: (limiteMs) => perguntar(videoId, limiteMs, controle.signal), enviouTudo, sinal: controle.signal });
+      situacao = await conferirEnvio({ perguntar: (limiteMs) => perguntar(videoId, limiteMs, controle.signal), enviouTudo: podeEstarChegando, sinal: controle.signal });
     } finally {
       aborto.current = null;
       setConferindo(false);
@@ -288,12 +294,13 @@ export function NovoVideo({ aberto, aoFechar, fecharENavegar, aoMudarOcupado, ao
       pendente.current = null;
       return setErro({ frase: fraseDaEdicao(situacao.falha) });
     }
-    // O app só diz que está sem conexão quando o servidor não respondeu.
-    const avisarDaQueda = (frase: string) => setErro({ frase: situacao.tipo === "sem-resposta" ? tratarFalha(new TypeError("Failed to fetch"), t.envio.falhou, frase) : frase });
+    // O app só diz que está sem conexão quando a conexão caiu e o servidor continua sem responder.
+    const avisarDaQueda = (frase: string) => setErro({ frase: !recusa && situacao.tipo === "sem-resposta" ? tratarFalha(new TypeError("Failed to fetch"), t.envio.falhou, frase) : frase });
     // Pode estar inteiro no servidor: nada é desfeito, e o próximo toque confere de novo.
-    if (enviouTudo && situacao.tipo === "recebendo") return setErro({ frase: t.envio.aindaRecebendo });
-    if (enviouTudo && situacao.tipo === "sem-resposta") return avisarDaQueda(t.envio.semConferir);
-    avisarDaQueda(t.envio.caiu);
+    if (podeEstarChegando && situacao.tipo === "recebendo") return setErro({ frase: t.envio.aindaRecebendo });
+    if (podeEstarChegando && situacao.tipo === "sem-resposta") return avisarDaQueda(t.envio.semConferir);
+    if (recusa) setErro(avisoDaRecusaDoEnvio(recusa));
+    else avisarDaQueda(t.envio.caiu);
     desfazerDepois(envio);
   }
 
@@ -367,7 +374,7 @@ export function NovoVideo({ aberto, aoFechar, fecharENavegar, aoMudarOcupado, ao
     return parar(t.envio.anteriorSemConferir);
   }
 
-  async function tratarRecusa(envio: Envio, recusa: Extract<ResultadoDoEnvio, { motivo: "recusado" }>) {
+  async function tratarRecusa(envio: Envio, recusa: Recusado) {
     const { videoId } = envio;
     // Este vídeo já não espera arquivo (o servidor também responde assim quando o navegador repete um envio que ele fechou por ter sido cancelado): quem diz o que houve é o próprio vídeo.
     if (recusa.codigo === "em-andamento") {
@@ -380,8 +387,8 @@ export function NovoVideo({ aberto, aoFechar, fecharENavegar, aoMudarOcupado, ao
     }
     // O que o servidor não encerrou fica para resolver na próxima tentativa (400 e 422 ele já encerrou; um 409 é outro envio do mesmo vídeo, que não se desfaz).
     if (![400, 409, 422].includes(recusa.status)) pendente.current = envio;
-    // O proxy barrou o tamanho, ou o servidor falhou sem dizer por quê: desfaz já, sem esperar. Com o disco cheio o pedido continua de pé, para mandar para o mesmo vídeo.
-    if (recusa.status === 413 || (recusa.status >= 500 && recusa.status !== 503)) desfazerDepois(envio);
+    // O proxy barrou o tamanho: desfaz já, sem esperar. Com o disco cheio o pedido continua de pé, para mandar para o mesmo vídeo.
+    if (recusa.status === 413) desfazerDepois(envio);
     setErro(avisoDaRecusaDoEnvio(recusa));
   }
 
@@ -406,7 +413,9 @@ export function NovoVideo({ aberto, aoFechar, fecharENavegar, aoMudarOcupado, ao
 
     if (resultado.ok) return abrirVideo(videoId);
     // A tela segue no envio enquanto confere o que houve.
-    if (resultado.motivo === "rede") return depoisDaQueda(envio, resultado.enviouTudo);
+    if (resultado.motivo === "rede") return conferirOQueHouve(envio, resultado.enviouTudo);
+    // Um erro 5xx não diz se o vídeo chegou: confere antes de desfazer. O 503 é o disco cheio, em que nada é desfeito.
+    if (resultado.motivo === "recusado" && resultado.status >= 500 && resultado.status !== 503) return conferirOQueHouve(envio, resultado.enviouTudo, resultado);
     setFase("preencher");
     if (resultado.motivo === "recusado") return tratarRecusa(envio, resultado);
     avisarCancelado(envio, tentativa.current);

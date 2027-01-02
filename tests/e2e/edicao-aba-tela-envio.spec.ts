@@ -288,6 +288,26 @@ test.describe("o envio pela tela, com o servidor de verdade", () => {
       expect((await edicoesDaMarca(conta)).map((e) => e.id)).toEqual([numero]);
     });
 
+    test("o proxy responde 502 com o vídeo inteiro no servidor: a tela pergunta, abre o vídeo e nada é desfeito", async ({ page }) => {
+      const conta = await criarConta("proxy-502");
+      await prepararDia(conta);
+      await entrar(page, conta);
+      await abrirNovoVideo(page);
+      const enviar = await escolher(page, grande);
+      const conteudo = readFileSync(grande.caminho);
+      await page.route("**/api/edicao-aba/*/video", async (rota) => {
+        if (rota.request().method() !== "PUT") return rota.continue();
+        // O servidor recebe o arquivo inteiro e confere; quem está no meio do caminho responde 502 no lugar dele.
+        await rota.fetch({ postData: conteudo, timeout: 60_000 });
+        await rota.fulfill({ status: 502, contentType: "text/html", body: "<html><body>502 Bad Gateway</body></html>" });
+      });
+
+      await enviar.click();
+
+      const numero = await chegouInteiro(page, conta, grande);
+      expect((await edicoesDaMarca(conta)).map((e) => e.id)).toEqual([numero]);
+    });
+
     /**
      * Dois roteiros hoje; o servidor recebe o vídeo inteiro e a internet do aparelho vai embora antes da resposta; com ela de volta, a pessoa troca o roteiro e toca de novo. Devolve a edição que já
      * tinha chegado.

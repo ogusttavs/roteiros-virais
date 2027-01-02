@@ -136,7 +136,7 @@ describe("enviarVideos (o envio de verdade)", () => {
     const { resultado, andamento } = pedido();
     ultimo().responder(422, { erro: "O vídeo não tem som.", codigo: "sem-som" });
 
-    await expect(resultado).resolves.toEqual({ ok: false, motivo: "recusado", status: 422, codigo: "sem-som", erro: "O vídeo não tem som." });
+    await expect(resultado).resolves.toEqual({ ok: false, motivo: "recusado", status: 422, codigo: "sem-som", erro: "O vídeo não tem som.", enviouTudo: false });
     expect(andamento.map(([, p]) => p)).not.toContain(100);
   });
 
@@ -144,7 +144,15 @@ describe("enviarVideos (o envio de verdade)", () => {
     const { resultado } = pedido();
     ultimo().responder(413, "<html><body>413 Request Entity Too Large</body></html>");
 
-    await expect(resultado).resolves.toEqual({ ok: false, motivo: "recusado", status: 413, codigo: null, erro: null });
+    await expect(resultado).resolves.toEqual({ ok: false, motivo: "recusado", status: 413, codigo: null, erro: null, enviouTudo: false });
+  });
+
+  it("a recusa que chega depois de o arquivo ir inteiro diz isso (o 502 do proxy pode vir com o vídeo já no servidor)", async () => {
+    const { resultado } = pedido();
+    ultimo().upload.onload?.();
+    ultimo().responder(502, "<html><body>502 Bad Gateway</body></html>");
+
+    await expect(resultado).resolves.toEqual({ ok: false, motivo: "recusado", status: 502, codigo: null, erro: null, enviouTudo: true });
   });
 
   it("o servidor aceita um arquivo por vídeo: com mais de um, nada é mandado", async () => {
