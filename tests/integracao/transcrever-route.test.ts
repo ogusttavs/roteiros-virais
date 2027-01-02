@@ -95,7 +95,8 @@ async function gastoDe(usuarioId: string): Promise<number[]> {
 
 const ouvido = (duracaoS: number, texto = "texto qualquer") => ({ texto, idiomaDetectado: "pt" as const, semFala: false, duracaoS });
 
-describe("POST /api/transcrever, o teto diario de fala por marca", () => {
+// Prazo folgado: cada pedido decodifica com o ffmpeg de verdade (um deles um audio de 400 s).
+describe("POST /api/transcrever, o teto diario de fala por marca", { timeout: 30_000 }, () => {
   async function enviar(usuarioId: string, duracaoS = "5", audio = AUDIO_FIXTURE): Promise<{ status: number; corpo: Record<string, unknown> }> {
     vi.mocked(sessaoAtual).mockResolvedValue(sessaoDe(usuarioId));
     const { POST } = await import("@/app/api/transcrever/route");

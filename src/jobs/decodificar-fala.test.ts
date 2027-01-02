@@ -26,7 +26,8 @@ function gerar(nome: string, argumentos: string[]): string {
 const tom = (segundos: number) => ["-f", "lavfi", "-i", `sine=frequency=300:sample_rate=48000:duration=${segundos}`];
 const ler = (caminho: string, prazoMs?: number) => decodificarFala(caminho, readFileSync(caminho), 180, prazoMs);
 
-describe("decodificarFala", () => {
+// Prazo folgado: o ffmpeg roda de verdade (um dos casos codifica 400 s) e o CI divide o processador com o resto da suite.
+describe("decodificarFala", { timeout: 30_000 }, () => {
   it.each([
     ["fala.webm", ["-c:a", "libopus"]],
     ["fala.m4a", ["-c:a", "aac"]],
