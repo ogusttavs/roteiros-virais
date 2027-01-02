@@ -22,15 +22,17 @@ import { join } from "node:path";
 
 import { sql } from "drizzle-orm";
 
+import { SEGUNDOS_MINIMOS_COBRADOS_GROQ } from "@/config/precos-ia";
 import { db } from "@/db";
 import { consumoApi } from "@/db/schema";
 import { gerarEstruturado } from "@/ia/cliente";
 import * as lerMomentoIA from "@/ia/prompts/lerMomento";
 import { registrarGeracao } from "@/ia/registro";
 import { apagarAudio } from "@/jobs/audio";
-import { transcreverAudio } from "@/jobs/groq-api";
+import { ErroGroqTempoLimite, transcreverAudio } from "@/jobs/groq-api";
 import { hojeISO } from "@/lib/config";
 import { logger } from "@/lib/log";
+import { encerrarFala, reservarFala } from "@/servicos/teto-de-fala";
 
 export class ErroMomento extends Error {}
 
@@ -38,13 +40,17 @@ export class ErroMomento extends Error {}
 export const LIMITE_SEGUNDOS_AUDIO = 120;
 
 /**
- * Item 0.2 da revisão do PR #55 (V9b): o mesmo limite de arquivo que a
- * própria Groq impõe. Sem isso, um `duracaoS` mentiroso (o navegador manda,
- * a rota confiava sem conferir) deixava passar um arquivo de qualquer
- * tamanho antes mesmo de escrever no disco. A rota confere isto antes de ler
- * `audio.arrayBuffer()`, pelo `size` do próprio `File` do FormData.
+ * O maior arquivo que a rota aceita. A maior gravação das telas é de 2 minutos (`useGravadorDeAudio`), e o navegador grava áudio a bem menos de
+ * 320 kbit/s (4,8 MB em 2 minutos): 8 MB é folga, e não os 25 MB da Groq. A rota confere isto antes de ler `audio.arrayBuffer()`, pelo `size`
+ * do próprio `File` do FormData (item 0.2 da revisão do PR #55).
  */
-export const LIMITE_TAMANHO_AUDIO_BYTES = 25 * 1024 * 1024;
+export const LIMITE_TAMANHO_AUDIO_BYTES = 8 * 1024 * 1024;
+
+/**
+ * Passou disto, o texto nem volta. A tela para em 2 minutos (o relógio do celular pode atrasar um pouco), então um áudio bem mais longo só chega
+ * de quem passou por cima dela; o que a Groq ouviu entra na conta do teto.
+ */
+export const LIMITE_SEGUNDOS_TRANSCRITOS = 180;
 
 /**
  * `MediaRecorder` grava webm/opus no Chrome e no Android, mp4/aac no Safari
@@ -78,8 +84,7 @@ export async function salvarAudioTemporario(bytes: Buffer, tipoMime: string): Pr
  * vídeo"). Divergência registrada em `TODO.md`: `jobs/transcrever.ts` não
  * grava em `consumo_api` hoje, só no resumo do job
  * (`custoEstimadoGroqUsd`); esta é a primeira vez que a Groq entra nessa
- * tabela. `unidades` são segundos de áudio, o dado que a folha já tem (o
- * cronômetro da gravação), sem precisar abrir o arquivo para medir duração.
+ * tabela. `unidades` são segundos de áudio, como a Groq mediu.
  */
 async function registrarConsumoGroq(segundos: number): Promise<void> {
   const unidades = Math.max(1, Math.round(segundos));
@@ -137,35 +142,58 @@ export type ResultadoTranscricao = { transcricao: string };
 /**
  * `/api/momento/transcrever` (V9a e V9b, "mesma rota" para o momento e para
  * a agenda): salva o blob enviado, chama a Groq, e sempre apaga o arquivo
- * temporário (sucesso ou erro). `duracaoS` vem do cronômetro do navegador
- * (o front sabe a duração exata; abrir o arquivo para medir de novo seria
- * redundante). Devolve só o texto transcrito; separar em campos (momento ou
- * agenda) é responsabilidade de quem chama, depois desta função.
+ * temporário (sucesso ou erro). Devolve só o texto transcrito; separar em
+ * campos (momento ou agenda) é responsabilidade de quem chama, depois desta
+ * função. `duracaoS` vem do navegador e só serve para recusar cedo: o que
+ * entra no teto diário da marca (`teto-de-fala.ts`) é o que a Groq mede.
  */
 export async function transcreverAudioEnviado(
   bytes: Buffer,
   tipoMime: string,
   duracaoS: number,
+  clienteId: number,
+  /** Pedaço da prévia ao vivo: tem menos vagas juntas que a fala definitiva (`teto-de-fala.ts`). */
+  previa = false,
 ): Promise<ResultadoTranscricao> {
   if (duracaoS > LIMITE_SEGUNDOS_AUDIO) {
     throw new ErroMomento(`audio maior que o limite de ${LIMITE_SEGUNDOS_AUDIO}s: ${duracaoS}s`);
   }
 
-  const caminho = await salvarAudioTemporario(bytes, tipoMime);
+  const reserva = await reservarFala(clienteId, LIMITE_SEGUNDOS_AUDIO, { previa });
+  // 0 devolve a reserva: é o que vale se algo falhar antes de a Groq ouvir o áudio.
+  let usados = 0;
+  let caminho: string | undefined;
   try {
-    const { texto } = await transcreverAudio(caminho, "pt");
-    await registrarConsumoGroq(duracaoS).catch((erro) => {
+    caminho = await salvarAudioTemporario(bytes, tipoMime);
+    let ouvido;
+    try {
+      ouvido = await transcreverAudio(caminho, "pt");
+    } catch (erro) {
+      // Tempo esgotado: o áudio pode ter sido ouvido e cobrado; devolver deixaria repetir isso de graça.
+      if (erro instanceof ErroGroqTempoLimite) usados = reserva.segundos;
+      throw erro;
+    }
+    // Sem duração na resposta, vale o reservado: de graça, nunca. No teto entra o que a Groq cobra (o mínimo por pedido incluído).
+    const ouvidosS = ouvido.duracaoS > 0 ? Math.ceil(ouvido.duracaoS) : reserva.segundos;
+    usados = Math.max(SEGUNDOS_MINIMOS_COBRADOS_GROQ, ouvidosS);
+    await registrarConsumoGroq(ouvidosS).catch((erro) => {
       // Nunca derruba a transcrição por causa da cota (mesmo espírito de curva-cliente.ts): registrar é
       // um bônus para acompanhar custo, não uma condição para a pessoa conseguir o roteiro.
       logger.error({ err: erro }, "nao foi possivel registrar o consumo da groq (momento)");
     });
 
-    if (!texto.trim()) {
+    if (ouvido.duracaoS > LIMITE_SEGUNDOS_TRANSCRITOS) {
+      throw new ErroMomento("esse audio e maior do que conseguimos ouvir, grave um pedaco mais curto");
+    }
+    if (!ouvido.texto.trim()) {
       throw new ErroMomento("a transcricao veio vazia.");
     }
 
-    return { transcricao: texto };
+    return { transcricao: ouvido.texto };
   } finally {
-    await apagarAudio(caminho);
+    await encerrarFala(reserva, usados).catch((erro) => {
+      logger.error({ err: erro, clienteId }, "nao foi possivel acertar o teto de fala");
+    });
+    if (caminho) await apagarAudio(caminho);
   }
 }

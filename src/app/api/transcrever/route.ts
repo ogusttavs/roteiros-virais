@@ -7,6 +7,8 @@ import { sessaoAtual } from "@/lib/sessao";
 import { MENSAGEM_VER_COMO_DESLIGADO, modoVerComoLigado } from "@/lib/ver-como";
 import { clienteAtivoDoUsuario } from "@/servicos/clientes";
 import { ErroMomento, LIMITE_TAMANHO_AUDIO_BYTES, transcreverAudioEnviado } from "@/servicos/momento";
+import { ErroFalasDemaisJuntas, ErroTetoDeFala } from "@/servicos/teto-de-fala";
+import { textosMomento } from "@/textos/momento";
 
 /**
  * P2b, item 2b: a prévia ao vivo sem reconhecimento do navegador manda um pedaço de 5 segundos a
@@ -20,6 +22,9 @@ import { ErroMomento, LIMITE_TAMANHO_AUDIO_BYTES, transcreverAudioEnviado } from
  * independentes: os pedaços de prévia (`previa=1` no formulário, até 24 esperados, 40 de folga) e
  * a chamada definitiva, que manda o áudio inteiro uma vez por gravação (10 em 2 minutos é folgado
  * mesmo com duas gravações simultâneas na mesma conta).
+ *
+ * Estes limites são só contra rajada. O que segura o gasto é o teto diário de segundos por marca, no banco (`servicos/teto-de-fala.ts`),
+ * que conta a duração que a Groq mede.
  */
 const JANELA_LIMITE_MS = 2 * 60 * 1000;
 const CHAMADAS_MAXIMAS_PREVIA_NA_JANELA = 40;
@@ -101,11 +106,17 @@ export async function POST(request: Request) {
 
   try {
     const bytes = Buffer.from(await audio.arrayBuffer());
-    const resultado = await transcreverAudioEnviado(bytes, audio.type, duracaoS);
+    const resultado = await transcreverAudioEnviado(bytes, audio.type, duracaoS, cliente.id, ehPedacoDePrevia);
     return NextResponse.json(resultado);
   } catch (erro) {
     if (erro instanceof ErroMomento) {
       return NextResponse.json({ erro: erro.message }, { status: 422 });
+    }
+    if (erro instanceof ErroTetoDeFala) {
+      return NextResponse.json({ erro: textosMomento.tetoDeFala, codigo: "teto_diario" }, { status: 429 });
+    }
+    if (erro instanceof ErroFalasDemaisJuntas) {
+      return NextResponse.json({ erro: "muitos pedidos de transcricao em pouco tempo; espere um instante." }, { status: 429 });
     }
     logger.error({ err: erro, clienteId: cliente.id }, "nao foi possivel transcrever o audio");
     return NextResponse.json({ erro: "nao conseguimos entender o audio agora, tente de novo" }, { status: 502 });

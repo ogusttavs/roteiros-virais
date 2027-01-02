@@ -66,7 +66,7 @@ beforeEach(() => {
   vi.mocked(apagarAudio).mockReset().mockResolvedValue(undefined);
   vi.mocked(transcreverAudio)
     .mockReset()
-    .mockResolvedValue({ texto: "[exemplo] transcricao fake", idiomaDetectado: "pt", semFala: false });
+    .mockResolvedValue({ texto: "[exemplo] transcricao fake", idiomaDetectado: "pt", semFala: false, duracaoS: 30 });
 });
 
 afterEach(async () => {

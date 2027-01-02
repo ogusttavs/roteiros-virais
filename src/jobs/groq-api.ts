@@ -70,6 +70,8 @@ export type ResultadoTranscricaoGroq = {
   idiomaDetectado: Idioma;
   /** true quando a média de `no_speech_prob` passou do limiar; `texto` já vem vazio nesse caso. */
   semFala: boolean;
+  /** Em segundos de áudio, como a Groq mediu (0 quando a resposta não disse). */
+  duracaoS: number;
 };
 
 /**
@@ -85,11 +87,12 @@ export async function transcreverAudio(
   idiomaConhecido?: "pt" | "en" | "es",
   limiteMs: number = config.transcricao.groqLimiteS * 1000,
 ): Promise<ResultadoTranscricaoGroq> {
-  const { resultado, semFala } = await chamarGroq(caminhoArquivo, { idiomaConhecido }, limiteMs);
+  const { resultado, semFala, duracaoS } = await chamarGroq(caminhoArquivo, { idiomaConhecido }, limiteMs);
   return {
     texto: semFala ? "" : resultado.text.trim(),
     idiomaDetectado: idiomaDoRotuloGroq(resultado.language),
     semFala,
+    duracaoS,
   };
 }
 

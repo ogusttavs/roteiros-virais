@@ -176,7 +176,7 @@ describe("rodarTranscrever", () => {
     await criarVideo("yt-longo-demais", { velocidadeRelativa: 50, publicadoEm: diasAtras(3), duracaoS: 600 });
     vi.mocked(baixarLegendaYoutube).mockResolvedValue(LEGENDA_LONGA);
     vi.mocked(baixarAudio).mockResolvedValue("/tmp/audio-fake.mp3");
-    vi.mocked(transcreverAudio).mockResolvedValue({ texto: "texto transcrito pela groq", idiomaDetectado: "pt", semFala: false });
+    vi.mocked(transcreverAudio).mockResolvedValue({ texto: "texto transcrito pela groq", idiomaDetectado: "pt", semFala: false, duracaoS: 30 });
 
     await rodarTranscrever();
 
@@ -196,7 +196,7 @@ describe("rodarTranscrever", () => {
     });
     vi.mocked(baixarLegendaYoutube).mockResolvedValue(null);
     vi.mocked(baixarAudio).mockResolvedValue("/tmp/audio-fake.mp3");
-    vi.mocked(transcreverAudio).mockResolvedValue({ texto: "texto transcrito pela groq", idiomaDetectado: "pt", semFala: false });
+    vi.mocked(transcreverAudio).mockResolvedValue({ texto: "texto transcrito pela groq", idiomaDetectado: "pt", semFala: false, duracaoS: 30 });
 
     const resumo = await rodarTranscrever();
     expect(resumo.transcritosPorGroq).toBe(1);
@@ -215,7 +215,7 @@ describe("rodarTranscrever", () => {
     await criarVideo("yt-legenda-curta", { velocidadeRelativa: 3, publicadoEm: diasAtras(3) });
     vi.mocked(baixarLegendaYoutube).mockResolvedValue("E ai, tudo bem com voce hoje?");
     vi.mocked(baixarAudio).mockResolvedValue("/tmp/audio-fake.mp3");
-    vi.mocked(transcreverAudio).mockResolvedValue({ texto: "texto transcrito pela groq", idiomaDetectado: "pt", semFala: false });
+    vi.mocked(transcreverAudio).mockResolvedValue({ texto: "texto transcrito pela groq", idiomaDetectado: "pt", semFala: false, duracaoS: 30 });
 
     const resumo = await rodarTranscrever();
     expect(resumo.transcritosPorLegenda).toBe(0);
@@ -298,7 +298,7 @@ describe("rodarTranscrever", () => {
     await criarVideo("yt-transcricao-vazia", { velocidadeRelativa: 3, publicadoEm: diasAtras(3), ...comMarcaDeInfraAntiga() });
     vi.mocked(baixarLegendaYoutube).mockResolvedValue(null);
     vi.mocked(baixarAudio).mockResolvedValue("/tmp/audio-fake.mp3");
-    vi.mocked(transcreverAudio).mockResolvedValue({ texto: "", idiomaDetectado: "pt", semFala: false });
+    vi.mocked(transcreverAudio).mockResolvedValue({ texto: "", idiomaDetectado: "pt", semFala: false, duracaoS: 30 });
 
     const resumo = await rodarTranscrever();
     expect(resumo.falhas).toBe(1);
@@ -318,7 +318,7 @@ describe("rodarTranscrever", () => {
     await criarVideo("yt-sem-fala-confirmado", { velocidadeRelativa: 3, publicadoEm: diasAtras(3) });
     vi.mocked(baixarLegendaYoutube).mockResolvedValue(null);
     vi.mocked(baixarAudio).mockResolvedValue("/tmp/audio-fake.mp3");
-    vi.mocked(transcreverAudio).mockResolvedValue({ texto: "", idiomaDetectado: "pt", semFala: true });
+    vi.mocked(transcreverAudio).mockResolvedValue({ texto: "", idiomaDetectado: "pt", semFala: true, duracaoS: 30 });
 
     const resumo = await rodarTranscrever();
     expect(resumo.falhas).toBe(0);
@@ -386,7 +386,7 @@ describe("rodarTranscrever, V2a item 1: vaga perdida nao conta", () => {
       if (url.includes("/falha-")) throw new ErroAudio("falha simulada no download");
       return "/tmp/audio-fake.mp3";
     });
-    vi.mocked(transcreverAudio).mockResolvedValue({ texto: "texto transcrito pela groq", idiomaDetectado: "pt", semFala: false });
+    vi.mocked(transcreverAudio).mockResolvedValue({ texto: "texto transcrito pela groq", idiomaDetectado: "pt", semFala: false, duracaoS: 30 });
 
     const resumo = await rodarTranscrever();
     expect(resumo.transcritosPorLegenda).toBe(40);
@@ -550,7 +550,7 @@ describe("rodarTranscrever, V2a item 3: instagram pela media direta", () => {
       midiaUrlEm: new Date(Date.now() - 1 * HORA_MS),
     });
     vi.mocked(baixarAudio).mockResolvedValue("/tmp/audio-fake.mp3");
-    vi.mocked(transcreverAudio).mockResolvedValue({ texto: "texto transcrito", idiomaDetectado: "pt", semFala: false });
+    vi.mocked(transcreverAudio).mockResolvedValue({ texto: "texto transcrito", idiomaDetectado: "pt", semFala: false, duracaoS: 30 });
 
     await rodarTranscrever();
     expect(baixarAudio).toHaveBeenCalledWith(midiaUrl, "instagram");
@@ -566,7 +566,7 @@ describe("rodarTranscrever, V2a item 3: instagram pela media direta", () => {
       midiaUrlEm: new Date(Date.now() - 21 * HORA_MS),
     });
     vi.mocked(baixarAudio).mockResolvedValue("/tmp/audio-fake.mp3");
-    vi.mocked(transcreverAudio).mockResolvedValue({ texto: "texto transcrito", idiomaDetectado: "pt", semFala: false });
+    vi.mocked(transcreverAudio).mockResolvedValue({ texto: "texto transcrito", idiomaDetectado: "pt", semFala: false, duracaoS: 30 });
 
     await rodarTranscrever();
     expect(baixarAudio).toHaveBeenCalledWith("https://exemplo.invalido/insta-vencido", "instagram");
@@ -576,7 +576,7 @@ describe("rodarTranscrever, V2a item 3: instagram pela media direta", () => {
   it("sem midiaUrl nenhuma, usa a url da pagina normalmente", async () => {
     await criarVideo("insta-sem-midia", { plataforma: "instagram", foraDaCurva: 5, publicadoEm: diasAtras(10) });
     vi.mocked(baixarAudio).mockResolvedValue("/tmp/audio-fake.mp3");
-    vi.mocked(transcreverAudio).mockResolvedValue({ texto: "texto transcrito", idiomaDetectado: "pt", semFala: false });
+    vi.mocked(transcreverAudio).mockResolvedValue({ texto: "texto transcrito", idiomaDetectado: "pt", semFala: false, duracaoS: 30 });
 
     await rodarTranscrever();
     expect(baixarAudio).toHaveBeenCalledWith("https://exemplo.invalido/insta-sem-midia", "instagram");
@@ -808,7 +808,7 @@ describe("rodarTranscrever, M5c: o tempo limite por vídeo", () => {
     });
     vi.mocked(baixarLegendaYoutube).mockResolvedValue(LEGENDA_LONGA);
     vi.mocked(baixarAudio).mockResolvedValue("/tmp/audio-depois-do-limite.mp3");
-    vi.mocked(transcreverAudio).mockResolvedValue({ texto: "o que foi dito no video com fala de verdade", idiomaDetectado: "pt", semFala: false });
+    vi.mocked(transcreverAudio).mockResolvedValue({ texto: "o que foi dito no video com fala de verdade", idiomaDetectado: "pt", semFala: false, duracaoS: 30 });
 
     const resumo = await rodarTranscrever();
 
@@ -1131,7 +1131,7 @@ describe("rodarTranscrever, hotfix do proxy: o proxy que falha pausa o job intei
     await criarSetorComVideos("proxy-terceiro-setor", ["ig-terceiro-1"], "instagram");
     vi.mocked(baixarLegendaYoutube).mockRejectedValue(new ErroLegendaDoProxy("proxy sem trafego", "proxy sem trafego: a legenda passou pelo proxy e ele recusou"));
     vi.mocked(baixarAudio).mockImplementation(async () => audioDe(MIL_BYTES));
-    vi.mocked(transcreverAudio).mockResolvedValue({ texto: "texto do instagram", idiomaDetectado: "pt", semFala: false });
+    vi.mocked(transcreverAudio).mockResolvedValue({ texto: "texto do instagram", idiomaDetectado: "pt", semFala: false, duracaoS: 30 });
 
     const resumo = await rodarTranscrever();
 
@@ -1209,7 +1209,7 @@ describe("rodarTranscrever, hotfix do proxy: o proxy que falha pausa o job intei
     await criarSetorComVideos("proxy-medicao-ig", ["ig-medido-1"], "instagram");
     vi.mocked(baixarLegendaYoutube).mockResolvedValue(null);
     vi.mocked(baixarAudio).mockImplementation(async (url: string) => audioDe(url.includes("/ig-") ? 2 * MIL_BYTES : url.includes("/tt-") ? 1_500_000 : 3 * MIL_BYTES));
-    vi.mocked(transcreverAudio).mockResolvedValue({ texto: "texto transcrito pela groq", idiomaDetectado: "pt", semFala: false });
+    vi.mocked(transcreverAudio).mockResolvedValue({ texto: "texto transcrito pela groq", idiomaDetectado: "pt", semFala: false, duracaoS: 30 });
 
     const resumo = await rodarTranscrever();
 

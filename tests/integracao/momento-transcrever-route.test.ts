@@ -9,6 +9,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/sessao", () => ({ sessaoAtual: vi.fn() }));
@@ -18,7 +19,7 @@ vi.mock("@/jobs/groq-api", async (importarOriginal) => {
 });
 
 import { db, getPool } from "@/db";
-import { clientes, membrosMarca, nichos, user } from "@/db/schema";
+import { clientes, membrosMarca, nichos, falaPorDia, user } from "@/db/schema";
 import { transcreverAudio } from "@/jobs/groq-api";
 import { sessaoAtual } from "@/lib/sessao";
 
@@ -88,7 +89,7 @@ describe("POST /api/momento/transcrever", () => {
     expect(resposta.status).toBe(400);
   });
 
-  it("arquivo maior que 25 MB: recusa com 413, sem chamar a Groq, mesmo com duracaoS mentindo que e curto", async () => {
+  it("arquivo maior que o limite (8 MB): recusa com 413, sem chamar a Groq, mesmo com duracaoS mentindo que e curto", async () => {
     vi.mocked(sessaoAtual).mockResolvedValue(sessaoDe("momento-rota"));
     transcreverAudioMock.mockClear();
     const { POST } = await import("@/app/api/momento/transcrever/route");
@@ -107,6 +108,7 @@ describe("POST /api/momento/transcrever", () => {
       texto: "Eu tô aqui no aeroporto, cinco da manhã. Acabei de passar pela segurança, vou embarcar para a feira de fornecedores. Dá para mostrar a fila do check-in e a mala de amostras que eu levo.",
       idiomaDetectado: "pt",
       semFala: false,
+      duracaoS: 30,
     });
     const { POST } = await import("@/app/api/momento/transcrever/route");
 
@@ -132,7 +134,7 @@ describe("POST /api/momento/transcrever", () => {
 
   it("transcricao vazia: recusa com 422", async () => {
     vi.mocked(sessaoAtual).mockResolvedValue(sessaoDe("momento-rota"));
-    transcreverAudioMock.mockResolvedValue({ texto: "   ", idiomaDetectado: null, semFala: false });
+    transcreverAudioMock.mockResolvedValue({ texto: "   ", idiomaDetectado: null, semFala: false, duracaoS: 30 });
     const { POST } = await import("@/app/api/momento/transcrever/route");
 
     const resposta = await POST(requisicao(formaComAudio("5")));
@@ -148,5 +150,23 @@ describe("POST /api/momento/transcrever", () => {
     const corpo = (await resposta.json()) as { erro: string };
     expect(resposta.status).toBe(502);
     expect(corpo.erro).not.toMatch(/ECONNREFUSED/);
+  });
+
+  it("o teto diario vale nesta rota tambem: 429, sem chamar a Groq", async () => {
+    vi.mocked(sessaoAtual).mockResolvedValue(sessaoDe("momento-rota"));
+    const [{ clienteId }] = await db().select({ clienteId: membrosMarca.clienteId }).from(membrosMarca).where(eq(membrosMarca.usuarioId, "momento-rota"));
+    const { hojeISO } = await import("@/lib/config");
+    await db()
+      .insert(falaPorDia)
+      .values({ clienteId, data: hojeISO(), segundos: 14_399 })
+      .onConflictDoUpdate({ target: [falaPorDia.clienteId, falaPorDia.data], set: { segundos: 14_399 } });
+    transcreverAudioMock.mockClear();
+    const { POST } = await import("@/app/api/momento/transcrever/route");
+
+    const resposta = await POST(requisicao(formaComAudio("5")));
+
+    expect(resposta.status).toBe(429);
+    expect(((await resposta.json()) as { codigo: string }).codigo).toBe("teto_diario");
+    expect(transcreverAudioMock).not.toHaveBeenCalled();
   });
 });

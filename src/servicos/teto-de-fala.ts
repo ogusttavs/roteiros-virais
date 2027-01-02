@@ -1,0 +1,83 @@
+/**
+ * Teto diário de segundos de fala transcrita por marca. A Groq cobra por segundo de áudio e o navegador declara a duração que quiser, então a
+ * conta é a que a Groq mede: reserva antes de chamar, acerta depois e devolve se a chamada falhar. Fica no banco, para um reinício não zerar, e
+ * a reserva é uma só escrita com a condição junto, para pedidos ao mesmo tempo não passarem do teto.
+ *
+ * A duração de um áudio só se sabe depois de a Groq o ouvir. Por isso, além do teto, há um máximo de pedidos ao mesmo tempo por marca (em
+ * memória, o aplicativo é um processo só): sem ele, uma rajada de pedidos passaria inteira antes de o primeiro acertar a conta.
+ */
+import { and, eq, sql } from "drizzle-orm";
+
+import { db } from "@/db";
+import { falaPorDia } from "@/db/schema";
+import { config, hojeISO } from "@/lib/config";
+
+/** O teto do dia foi atingido (ou a reserva não cabe no que sobra). */
+export class ErroTetoDeFala extends Error {}
+/** A marca já tem o máximo de falas sendo ouvidas agora. */
+export class ErroFalasDemaisJuntas extends Error {}
+
+/** A tela manda a prévia em pedaços de 5 s e a fala inteira no fim; duas pessoas gravando ao mesmo tempo ficam bem abaixo disto. */
+export const FALAS_JUNTAS_MAXIMAS = 6;
+/** A prévia não ocupa as duas últimas vagas: com a Groq lenta os pedaços se acumulam, e a fala definitiva não pode perder o lugar para um deles (M4, item 0b). */
+export const PREVIAS_JUNTAS_MAXIMAS = FALAS_JUNTAS_MAXIMAS - 2;
+
+export type ReservaDeFala = { clienteId: number; data: string; segundos: number };
+
+const emAndamento = new Map<number, number>();
+
+function ocuparVaga(clienteId: number, previa: boolean): void {
+  const agora = emAndamento.get(clienteId) ?? 0;
+  if (agora >= (previa ? PREVIAS_JUNTAS_MAXIMAS : FALAS_JUNTAS_MAXIMAS)) throw new ErroFalasDemaisJuntas("muitas falas ao mesmo tempo nesta marca.");
+  emAndamento.set(clienteId, agora + 1);
+}
+
+function liberarVaga(clienteId: number): void {
+  const resta = (emAndamento.get(clienteId) ?? 1) - 1;
+  if (resta > 0) emAndamento.set(clienteId, resta);
+  else emAndamento.delete(clienteId);
+}
+
+/**
+ * Separa `segundos` do teto de hoje antes de gastar. Quem chama encerra a reserva sempre (`encerrarFala`), dando certo ou não.
+ */
+export async function reservarFala(
+  clienteId: number,
+  segundos: number,
+  { teto = config.transcricao.falaSegundosPorDia, previa = false }: { teto?: number; previa?: boolean } = {},
+): Promise<ReservaDeFala> {
+  ocuparVaga(clienteId, previa);
+  try {
+    // A primeira linha do dia entra sem a condição do `setWhere`: a conta contra o teto vem antes.
+    if (segundos > teto) throw new ErroTetoDeFala("teto de fala do dia atingido.");
+    const data = hojeISO();
+    const linhas = await db()
+      .insert(falaPorDia)
+      .values({ clienteId, data, segundos })
+      .onConflictDoUpdate({
+        target: [falaPorDia.clienteId, falaPorDia.data],
+        set: { segundos: sql`${falaPorDia.segundos} + ${segundos}`, atualizadoEm: new Date() },
+        setWhere: sql`${falaPorDia.segundos} + ${segundos} <= ${teto}`,
+      })
+      .returning({ segundos: falaPorDia.segundos });
+    if (linhas.length === 0) throw new ErroTetoDeFala("teto de fala do dia atingido.");
+    return { clienteId, data, segundos };
+  } catch (erro) {
+    liberarVaga(clienteId);
+    throw erro;
+  }
+}
+
+/** Troca o reservado pelo que foi usado de verdade (0 devolve tudo), no dia da reserva. */
+export async function encerrarFala(reserva: ReservaDeFala, segundosUsados: number): Promise<void> {
+  try {
+    const diferenca = segundosUsados - reserva.segundos;
+    if (diferenca === 0) return;
+    await db()
+      .update(falaPorDia)
+      .set({ segundos: sql`greatest(0, ${falaPorDia.segundos} + ${diferenca})`, atualizadoEm: new Date() })
+      .where(and(eq(falaPorDia.clienteId, reserva.clienteId), eq(falaPorDia.data, reserva.data)));
+  } finally {
+    liberarVaga(reserva.clienteId);
+  }
+}

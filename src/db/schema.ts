@@ -20,6 +20,7 @@ import {
   jsonb,
   numeric,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -2656,6 +2657,24 @@ export const consumoApi = pgTable(
     atualizadoEm: timestamp("atualizado_em", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("consumo_api_fonte_data").on(t.fonte, t.data)],
+);
+
+/**
+ * Segundos de fala transcritos por marca e por dia (teto diario, `servicos/teto-de-fala.ts`). A Groq cobra por segundo de audio e o navegador
+ * declara a duracao que quiser, entao a conta e a que a Groq mede. Fica no banco para um reinicio nao zerar.
+ */
+export const falaPorDia = pgTable(
+  "fala_por_dia",
+  {
+    clienteId: integer("cliente_id")
+      .notNull()
+      .references(() => clientes.id, { onDelete: "cascade" }),
+    /** O dia do Brasil (`hojeISO`). */
+    data: date("data").notNull(),
+    segundos: integer("segundos").notNull().default(0),
+    atualizadoEm: timestamp("atualizado_em", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.clienteId, t.data] })],
 );
 
 /**
