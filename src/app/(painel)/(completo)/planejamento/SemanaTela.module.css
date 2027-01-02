@@ -212,8 +212,13 @@
   color: var(--cor-texto-dica);
 }
 
+/* O ponto da legenda: a forma do ponto de story da Agenda (`.marcaStory`), no cinza. Numa classe só, para a cor não depender da ordem em que as folhas carregam. */
 .marcaSugerida {
-  border-color: var(--cor-texto-dica);
+  display: block;
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border: 1.5px solid var(--cor-texto-dica);
+  border-radius: var(--raio-pill);
 }
 
 .erroMover {
