@@ -108,6 +108,11 @@ describe("verificarAmbienteSeguro", () => {
     expect(() => verificarAmbienteSeguro({ DATABASE_URL: url })).toThrow(ResetProibidoError);
   });
 
+  it("com dois ?host=, vale o ultimo, como o pg faz", () => {
+    const url = "postgres://u:p@localhost:5432/roteiros_teste?host=localhost&host=meu-vps.exemplo.com";
+    expect(() => verificarAmbienteSeguro({ DATABASE_URL: url })).toThrow(ResetProibidoError);
+  });
+
   it("nenhuma mensagem de erro leva a senha nem o endereco", () => {
     const segredo = "Segredo-do-teste-123";
     const enderecos = [
@@ -120,6 +125,8 @@ describe("verificarAmbienteSeguro", () => {
       // Senha com "/" depois de digitos: o `new URL` aceita e poe um pedaco dela no lugar do nome do banco.
       `postgres://postgres:12/${segredo}@localhost:5432/roteiros`,
       `postgres://postgres:12/${segredo}@localhost:5432/roteiros_teste`,
+      // Senha com "@" e "/" sem codificar: o `pg` le um pedaco dela como o host.
+      `postgres://usuario:a@${segredo}/x@localhost:5432/roteiros_teste`,
     ];
     for (const DATABASE_URL of enderecos) {
       let erro: unknown;

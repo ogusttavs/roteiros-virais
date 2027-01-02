@@ -10,6 +10,7 @@
  */
 import { sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
+import { parse } from "pg-connection-string";
 
 import type { Db } from "../src/db";
 
@@ -66,21 +67,22 @@ export function verificarAmbienteSeguro(env: Ambiente = process.env): void {
     throw new ResetProibidoError("DATABASE_URL nao definida, nada para resetar.");
   }
 
-  let endereco: URL;
+  let host: string;
   let nomeBanco: string;
   try {
-    endereco = new URL(env.DATABASE_URL);
-    nomeBanco = decodeURIComponent(endereco.pathname.replace(/^\//, ""));
+    // A mesma leitura que o `pg` faz: o `?host=` vale mais que o host do endereco, e com dois vale o ultimo.
+    const lido = parse(env.DATABASE_URL);
+    host = lido.host ?? "";
+    nomeBanco = lido.database ?? "";
   } catch {
     // Sem o endereco nem o erro original: os dois levam a senha.
     throw new ResetProibidoError("DATABASE_URL invalida (o endereco nao e mostrado porque leva a senha).");
   }
 
-  // O `pg` usa o `?host=` no lugar do host do endereco, quando vem.
-  const host = endereco.searchParams.get("host") ?? endereco.hostname;
   if (!HOSTS_LOCAIS.has(host)) {
+    // Sem o host na frase: com "@" ou "/" sem codificar, um pedaco da senha cai no lugar dele.
     throw new ResetProibidoError(
-      `db:reset so roda contra um banco local (localhost, 127.0.0.1 ou postgres); DATABASE_URL aponta para "${host}".`,
+      "db:reset so roda contra um banco local (localhost, 127.0.0.1 ou postgres); a DATABASE_URL aponta para outro lugar (se a senha tem @ ou /, codifique).",
     );
   }
 
