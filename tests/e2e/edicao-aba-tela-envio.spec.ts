@@ -288,6 +288,70 @@ test.describe("o envio pela tela, com o servidor de verdade", () => {
       expect((await edicoesDaMarca(conta)).map((e) => e.id)).toEqual([numero]);
     });
 
+    /**
+     * Dois roteiros hoje; o servidor recebe o vídeo inteiro e a internet do aparelho vai embora antes da resposta; com ela de volta, a pessoa troca o roteiro e toca de novo. Devolve a edição que já
+     * tinha chegado.
+     */
+    async function caiuETrocouORoteiro(page: Page, context: BrowserContext, conta: Conta) {
+      await prepararDia(conta);
+      await db().insert(roteiros).values({ clienteId: conta.clienteId, data: hojeISO(), tema: "forno", origem: "livre", objetivo: "alcance", formato: "reels", estilo: "falado", conteudo: { ...CONTEUDO, titulo: "Como limpar o forno" } });
+      await entrar(page, conta);
+      await page.goto("/edicao");
+      await page.getByRole("button", { name: textosEdicaoAba.biblioteca.novoVideo }).click();
+      const folha = page.getByRole("dialog");
+      await expect(folha.getByRole("radio")).toHaveCount(2);
+      const enviar = await escolher(page, grande);
+      const conteudo = readFileSync(grande.caminho);
+      let primeira = true;
+      await page.route("**/api/edicao-aba/*/video", async (rota) => {
+        if (rota.request().method() !== "PUT" || !primeira) return rota.continue();
+        primeira = false;
+        await rota.fetch({ postData: conteudo, timeout: 60_000 });
+        await context.setOffline(true);
+        await rota.abort("connectionreset");
+      });
+
+      await enviar.click();
+      await expect(folha.getByRole("alert")).toBeVisible({ timeout: 45_000 });
+      const [anterior] = await edicoesDaMarca(conta);
+      expect(anterior.estado).toBe("guardado");
+
+      await context.setOffline(false);
+      await folha.locator("label").filter({ has: page.locator('input[type="radio"]:not(:checked)') }).click();
+      await enviar.click();
+      await expect(folha.getByRole("alert")).toContainText(textosEdicaoAba.novo.envio.anteriorChegou, { timeout: 30_000 });
+      return { folha, enviar, anterior };
+    }
+
+    test("caiu com o vídeo já no servidor e a pessoa troca o roteiro: o anterior não abre no lugar, e o novo só vai no toque seguinte", async ({ page, context }) => {
+      const conta = await criarConta("outro-roteiro");
+      const { folha, enviar, anterior } = await caiuETrocouORoteiro(page, context, conta);
+
+      await expect(folha.getByText(/Você usou 1 de \d+ edições/)).toBeVisible();
+      await expect(page).toHaveURL(/\/edicao$/);
+      expect((await edicoesDaMarca(conta)).map((e) => [e.id, e.estado])).toEqual([[anterior.id, "guardado"]]);
+      // A lista de fora também passa a mostrar o anterior.
+      await expect(page.locator(`ul[aria-label="${textosEdicaoAba.biblioteca.titulo}"] > li`)).toHaveCount(1);
+      await semRolagemDeLado(page);
+
+      await enviar.click();
+      await expect(page).toHaveURL(/\/edicao\/[0-9a-f-]{36}$/, { timeout: 60_000 });
+      expect(page.url()).not.toContain(anterior.idPublico);
+      expect((await edicoesDaMarca(conta)).map((e) => e.estado)).toEqual(["guardado", "guardado"]);
+    });
+
+    test("o link do aviso leva ao vídeo anterior, e o Voltar cai na lista sem a folha", async ({ page, context }) => {
+      const conta = await criarConta("link-do-anterior");
+      const { folha, anterior } = await caiuETrocouORoteiro(page, context, conta);
+
+      await folha.getByRole("link", { name: textosEdicaoAba.novo.envio.verAnterior }).click();
+      await expect(page).toHaveURL(new RegExp(`/edicao/${anterior.idPublico}$`));
+
+      await page.goBack();
+      await expect(page).toHaveURL(/\/edicao$/);
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+    });
+
     test("o arquivo que o servidor não aceita mostra o porquê, não gasta edição e a pessoa manda outro", async ({ page }) => {
       const conta = await criarConta("recusado");
       await prepararDia(conta);
