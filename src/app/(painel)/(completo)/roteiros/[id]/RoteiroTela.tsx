@@ -1659,7 +1659,7 @@ export function RoteiroTela({
         <div
           role="group"
           aria-label={textosRoteiro.reprovar.rotuloMotivos}
-          className={[chipStyles.grupo, styles.motivosReprovar].join(" ")}
+          className={styles.motivosReprovar}
           data-motivos-reprovar
         >
           {MOTIVOS_REPROVACAO.map((motivo) => {
