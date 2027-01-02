@@ -1,6 +1,7 @@
 /**
  * E47 PR 2: o que o `ffprobe` diz do vídeo bruto que a pessoa mandou, e se a edição o aceita. `interpretarSondagem` e `recusaDaSondagem` são puras (testadas sem processo); `sondarVideo`
- * chama o `ffprobe` com tempo limite. Nada daqui lê a imagem ou o som: só o cabeçalho do arquivo (`OPCOES_SO_DO_CABECALHO`).
+ * chama o `ffprobe` com tempo limite. Nada daqui decodifica a imagem ou o som: só o cabeçalho (`OPCOES_SO_DO_CABECALHO`) e uma passada contando os
+ * pacotes de cada faixa, que pega o arquivo cujas tabelas mentem.
  *
  * O iPhone grava em pé como 1920x1080 com uma rotação de 90 graus gravada no arquivo (ou 1080x1920 sem rotação, conforme a versão). A imagem que a pessoa vê é a girada; é dela que sai o
  * "1080p" (lado menor) conferido aqui, e é ela que o render vai usar.
@@ -32,9 +33,12 @@ export type Sondagem = {
   faixasDeVideo?: number;
   /** As faixas de vídeo além da principal, sem as capas: a conferência de tamanho vale para todas, porque o ffmpeg abre todas. */
   outrosVideos?: { largura: number; altura: number }[];
+  /** Quantas faixas não têm nenhum pacote (o que acontece quando a tabela de amostras mente e é descartada) e o total de pacotes do arquivo. */
+  faixasSemDados?: number;
+  pacotes?: number;
 };
 
-type Fluxo = { codec_type?: string; width?: number; height?: number; duration?: string; tags?: { rotate?: string }; side_data_list?: { rotation?: number }[]; disposition?: { attached_pic?: number } };
+type Fluxo = { codec_type?: string; width?: number; height?: number; duration?: string; tags?: { rotate?: string }; side_data_list?: { rotation?: number }[]; disposition?: { attached_pic?: number }; nb_read_packets?: string };
 type SaidaDoFfprobe = { streams?: Fluxo[]; format?: { duration?: string } };
 
 function rotacaoDoFluxo(fluxo: Fluxo): number {
@@ -57,7 +61,14 @@ export function interpretarSondagem(saida: string): Sondagem {
   const deVideo = fluxos.filter((f) => f.codec_type === "video");
   // A capa (`attached_pic`) conta como faixa, mas não é o vídeo.
   const [video, ...outros] = deVideo.filter((f) => f.disposition?.attached_pic !== 1 && Number.isFinite(f.width) && Number.isFinite(f.height));
-  const contagem = { faixas: fluxos.length, faixasDeVideo: deVideo.length, outrosVideos: outros.map((f) => ({ largura: f.width as number, altura: f.height as number })) };
+  const pacotesPorFaixa = fluxos.map((f) => Number(f.nb_read_packets) || 0);
+  const contagem = {
+    faixas: fluxos.length,
+    faixasDeVideo: deVideo.length,
+    outrosVideos: outros.map((f) => ({ largura: f.width as number, altura: f.height as number })),
+    faixasSemDados: pacotesPorFaixa.filter((n) => n === 0).length,
+    pacotes: pacotesPorFaixa.reduce((soma, n) => soma + n, 0),
+  };
   const temAudio = fluxos.some((f) => f.codec_type === "audio");
   const duracao = Number(dados.format?.duration ?? video?.duration);
   if (!Number.isFinite(duracao) || duracao <= 0) {
@@ -75,8 +86,9 @@ export function interpretarSondagem(saida: string): Sondagem {
 /** O motivo (a frase está em `textos/edicao.ts`) de a edição não aceitar este vídeo, ou `null` se ele serve. */
 export function recusaDaSondagem(s: Sondagem): CodigoDaEdicao | null {
   if (!s.temVideo) return "sem-video";
-  // Antes de o worker e o render abrirem: arquivo com faixas demais não é de um celular.
+  // Antes de o worker e o render abrirem: arquivo com faixas demais, faixa sem dado nenhum ou amostras demais não é de um celular.
   if ((s.faixas ?? 0) > LIMITES_DA_EDICAO.faixasMax || (s.faixasDeVideo ?? 0) > LIMITES_DA_EDICAO.faixasDeVideoMax) return "nao-abriu";
+  if ((s.faixasSemDados ?? 0) > 0 || (s.pacotes ?? 0) > LIMITES_DA_EDICAO.pacotesMax) return "nao-abriu";
   if (s.duracaoS > LIMITES_DA_EDICAO.duracaoMaxS + LIMITES_DA_EDICAO.duracaoToleranciaS) return "longo";
   if (s.duracaoS < LIMITES_DA_EDICAO.duracaoMinS) return "curto";
   const grande = (v: { largura: number; altura: number }) => Math.min(v.largura, v.altura) > LIMITES_DA_EDICAO.ladoMenorMax || Math.max(v.largura, v.altura) > LIMITES_DA_EDICAO.ladoMaiorMax;
@@ -86,7 +98,7 @@ export function recusaDaSondagem(s: Sondagem): CodigoDaEdicao | null {
 }
 
 export function argumentosDoFfprobe(caminho: string): string[] {
-  return ["-v", "error", ...OPCOES_DE_ENTRADA_SEGURA, ...OPCOES_SO_DO_CABECALHO, "-print_format", "json", "-show_format", "-show_streams", caminho];
+  return ["-v", "error", ...OPCOES_DE_ENTRADA_SEGURA, ...OPCOES_SO_DO_CABECALHO, "-count_packets", "-print_format", "json", "-show_format", "-show_streams", caminho];
 }
 
 const LIMITE_DO_FFPROBE_MS = 30_000;

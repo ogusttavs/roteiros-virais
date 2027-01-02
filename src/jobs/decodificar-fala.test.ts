@@ -2,11 +2,13 @@
  * `decodificarFala` com o ffmpeg de verdade (a CI instala): os áudios são gerados aqui, numa pasta temporária.
  */
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { inflarContagemDeAmostras, mentirTabelas } from "../../tests/fixtures/mentir-tabelas";
 
 import { decodificarFala, ErroAudioIlegivel, ErroAudioLongo, ErroDecodificacao, formatoDaFala } from "./decodificar-fala";
 
@@ -45,6 +47,39 @@ describe("decodificarFala", { timeout: 30_000 }, () => {
     expect(wav.readUInt32LE(24)).toBe(16_000);
     expect(wav.readUInt32LE(40)).toBe(wav.byteLength - 44);
     expect((wav.byteLength - 44) / 32_000).toBe(segundos);
+  });
+
+  // A fala honesta mais pesada que a rota aceita (180 s medidos, 8 MB) continua sendo lida com o teto de memória.
+  it.each([
+    ["longa.webm", ["-c:a", "libopus", "-b:a", "64k"]],
+    ["longa.ogg", ["-c:a", "libopus", "-b:a", "64k"]],
+    ["longa.m4a", ["-c:a", "aac", "-b:a", "128k"]],
+    ["longa-safari.mp4", ["-c:a", "aac", "-b:a", "128k", "-movflags", "frag_keyframe+empty_moov+default_base_moof"]],
+  ])("le %s de 3 minutos inteira", async (nome, codec) => {
+    const { segundos } = await ler(gerar(nome, [...tom(179.9), ...codec]));
+
+    expect(segundos).toBeGreaterThan(179.8);
+  });
+
+  it("le um mp3 de 3 minutos com uma capa grande embutida", async () => {
+    const capa = gerar("capa.png", ["-f", "lavfi", "-i", "nullsrc=s=1400x1400,geq=random(1)*255:128:128", "-frames:v", "1"]);
+    const som = gerar("sem-capa.mp3", [...tom(179.9), "-c:a", "libmp3lame", "-b:a", "128k"]);
+    const caminho = gerar("com-capa.mp3", ["-i", som, "-i", capa, "-map", "0:a", "-map", "1:v", "-c", "copy", "-id3v2_version", "3", "-disposition:v", "attached_pic"]);
+
+    const { segundos } = await ler(caminho);
+
+    expect(segundos).toBeGreaterThan(179.8);
+    expect(statSync(caminho).size).toBeGreaterThan(4_000_000);
+    expect(statSync(caminho).size).toBeLessThan(8 * 1024 * 1024);
+  });
+
+  it("tabela de amostras que mente: o indice e negado e o arquivo e recusado, em vez de gastar a memoria", async () => {
+    const base = gerar("base.m4a", [...tom(179.9), "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart"]);
+    await expect(ler(inflarContagemDeAmostras(base, join(pasta, "inflado.m4a"), 500_000))).rejects.toThrow(ErroAudioIlegivel);
+
+    const curta = gerar("curta.m4a", [...tom(0.1), "-c:a", "aac"]);
+    const quatro = gerar("quatro.mp4", ["-i", curta, "-map", "0:a", "-map", "0:a", "-map", "0:a", "-map", "0:a", "-c", "copy", "-movflags", "+faststart"]);
+    await expect(ler(mentirTabelas(quatro, join(pasta, "quatro-mentira.mp4"), 2_700_000))).rejects.toThrow(ErroAudioIlegivel);
   });
 
   it("audio longo bem comprimido (cabe com folga em 8 MB): recusa como longo", async () => {

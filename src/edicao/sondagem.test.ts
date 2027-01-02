@@ -10,19 +10,20 @@ function saida(opcoes: { largura?: number; altura?: number; duracao?: string; ro
   if (video) {
     fluxos.push({
       codec_type: "video",
+      nb_read_packets: "300",
       width: largura,
       height: altura,
       ...(opcoes.rotacaoTag ? { tags: { rotate: opcoes.rotacaoTag } } : {}),
       ...(opcoes.rotacaoLado !== undefined ? { side_data_list: [{ side_data_type: "Display Matrix", rotation: opcoes.rotacaoLado }] } : {}),
     });
   }
-  if (audio) fluxos.push({ codec_type: "audio" });
+  if (audio) fluxos.push({ codec_type: "audio", nb_read_packets: "400" });
   return JSON.stringify({ streams: fluxos, format: { duration: duracao } });
 }
 
 describe("interpretarSondagem", () => {
   it("vídeo em pé comum: duração, tamanho, som", () => {
-    expect(interpretarSondagem(saida({}))).toEqual({ duracaoS: 42.5, largura: 1080, altura: 1920, rotacao: 0, temVideo: true, temAudio: true, faixas: 2, faixasDeVideo: 1, outrosVideos: [] });
+    expect(interpretarSondagem(saida({}))).toEqual({ duracaoS: 42.5, largura: 1080, altura: 1920, rotacao: 0, temVideo: true, temAudio: true, faixas: 2, faixasDeVideo: 1, outrosVideos: [], faixasSemDados: 0, pacotes: 700 });
   });
 
   it("iPhone em pé: 1920x1080 com rotação de 90 vira 1080x1920 como a pessoa vê (rotação nova e antiga)", () => {

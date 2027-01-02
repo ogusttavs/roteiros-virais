@@ -3,15 +3,18 @@
  * Os arquivos são gerados aqui, numa pasta temporária.
  */
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { mentirPedacos, mentirTabelas } from "../../tests/fixtures/mentir-tabelas";
+
 import { prepararAudio } from "./audio";
 import { OPCOES_DE_DECODIFICACAO_SEGURA, OPCOES_DE_ENTRADA_SEGURA } from "./entrada-segura";
-import { lerHdrDoBruto } from "./render";
+import { lerHdrDoBruto, renderizar } from "./render";
+import { montarCasoSintetico } from "./sintetica-video";
 import { ErroDeSondagem, recusaDaSondagem, sondarVideo } from "./sondagem";
 
 let pasta: string;
@@ -77,6 +80,37 @@ describe("o que um celular grava continua sendo lido", { timeout: 90_000 }, () =
     await expect(recusa(caminho)).resolves.toBe("qualidade-alta");
   });
 
+  it("3 minutos a 240 quadros por segundo em HDR, com 12 faixas: a sondagem e a leitura do HDR aceitam", async () => {
+    const pedaco = gerar("um-segundo.mp4", [
+      ...["-f", "lavfi", "-i", "testsrc2=size=320x240:rate=240:duration=1", "-c:v", "libx265", "-preset", "ultrafast", "-pix_fmt", "yuv420p10le", "-tag:v", "hvc1"],
+      ...["-x265-params", "log-level=error:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc"],
+    ]);
+    const longo = gerar("longo.m4a", ["-f", "lavfi", "-i", "sine=sample_rate=48000:duration=181", "-c:a", "aac", "-b:a", "32k"]);
+    const caminho = gerar("camera-lenta.mov", ["-stream_loop", "181", "-i", pedaco, "-i", longo, "-map", "0:v", ...vezes(10, "1:a"), "-c", "copy", "-timecode", "00:00:00:00", "-t", "180.9"]);
+
+    const s = await sondarVideo(caminho);
+
+    expect(s).toMatchObject({ faixas: 12, faixasDeVideo: 1, faixasSemDados: 0 });
+    expect(s.pacotes).toBeGreaterThan(120_000);
+    expect(recusaDaSondagem(s)).toBeNull();
+    await expect(lerHdrDoBruto(caminho)).resolves.toBe("hlg");
+  });
+
+  it("exatamente 20 faixas (o que o envio aceita): passa na sondagem, no worker e no render", async () => {
+    const caso = montarCasoSintetico(12);
+    const base = gerar("base20.mp4", [...imagem("320x240", Math.ceil(caso.duracaoDoBrutoS)), ...som(300, Math.ceil(caso.duracaoDoBrutoS)), ...h264, "-c:a", "aac"]);
+    const caminho = gerar("vinte-faixas.mp4", ["-i", base, "-map", "0:v", ...vezes(19, "0:a"), "-c", "copy"]);
+
+    const s = await sondarVideo(caminho);
+
+    expect(s.faixas).toBe(20);
+    expect(recusaDaSondagem(s)).toBeNull();
+    await expect(lerHdrDoBruto(caminho)).resolves.toBeNull();
+    await expect(prepararAudio(caminho, pasta)).resolves.toMatchObject({ wav: join(pasta, "audio.wav") });
+    await renderizar({ perfil: "previa", bruto: caminho, saida: arquivo("previa.mp4"), edl: caso.edl, blocos: caso.legenda.blocos, titulo: caso.titulo, hdr: null });
+    expect(statSync(arquivo("previa.mp4")).size).toBeGreaterThan(10_000);
+  });
+
   it("o maior video aceito (1080x2560 e 2560x1080, comum e HDR) e decodificado com as opcoes do worker e do render", () => {
     const quadros = (tamanho: string) => ["-f", "lavfi", "-i", `color=c=gray:size=${tamanho}:rate=30:duration=0.1`];
     const emPe = gerar("maior-em-pe.mp4", [...quadros("1080x2560"), ...h264]);
@@ -117,12 +151,38 @@ describe("arquivo que nao e de celular", { timeout: 90_000 }, () => {
     await expect(recusa(caminho)).resolves.toBe("nao-abriu");
   });
 
-  it("faixas demais no total: nao abre; muito alem disso, o ffprobe nem termina de abrir", async () => {
-    const vinteEUma = gerar("vinte.mp4", ["-i", video, "-i", audio, "-map", "0:v", ...vezes(20, "1:a"), "-c", "copy"]);
-    const quarenta = gerar("quarenta.mp4", ["-i", video, "-i", audio, "-map", "0:v", ...vezes(39, "1:a"), "-c", "copy"]);
+  it("21 faixas: o ffprobe nem termina de abrir (o servico responde que o video nao abriu)", async () => {
+    const vinteEUma = gerar("vinte-e-uma.mp4", ["-i", video, "-i", audio, "-map", "0:v", ...vezes(20, "1:a"), "-c", "copy"]);
 
-    await expect(recusa(vinteEUma)).resolves.toBe("nao-abriu");
-    await expect(sondarVideo(quarenta)).rejects.toThrow(ErroDeSondagem);
+    await expect(sondarVideo(vinteEUma)).rejects.toThrow(ErroDeSondagem);
+  });
+
+  it("tabelas de amostras que mentem: o indice e negado, nenhuma faixa entrega pacote e o arquivo e recusado", async () => {
+    const base = gerar("base-mentira.mp4", ["-i", video, "-i", audio, "-map", "0:v", ...vezes(19, "1:a"), "-c", "copy", "-movflags", "+faststart"]);
+    const mentiroso = mentirTabelas(base, arquivo("mentiroso.mp4"), 1_390_000);
+
+    const s = await sondarVideo(mentiroso);
+
+    expect(s.faixasSemDados).toBe(20);
+    expect(recusaDaSondagem(s)).toBe("nao-abriu");
+  });
+
+  it("indice que cabe no teto mas declara amostras demais: recusado pela soma", async () => {
+    const base = gerar("base-soma.mp4", ["-i", video, "-i", audio, "-map", "0:v", ...vezes(3, "1:a"), "-c", "copy", "-movflags", "+faststart"]);
+    const mentiroso = mentirTabelas(base, arquivo("soma.mp4"), 150_000);
+
+    const s = await sondarVideo(mentiroso);
+
+    expect(s.pacotes).toBeGreaterThan(500_000);
+    expect(recusaDaSondagem(s)).toBe("nao-abriu");
+  });
+
+  it("MP4 em pedacos que declara amostras demais: nao abre", async () => {
+    const base = gerar("pedacos-base.mp4", [...imagem("320x240"), ...som(), ...h264, "-c:a", "aac", "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-frag_duration", "500000"]);
+    // Por faixa, o indice pedido passa de 4 MB e fica abaixo dos 16 MB de antes; a soma fica abaixo do limite de pacotes.
+    const mentiroso = mentirPedacos(base, arquivo("pedacos-mentira.mp4"), 30_000);
+
+    await expect(recusa(mentiroso).catch(() => "nao-abriu")).resolves.toBe("nao-abriu");
   });
 
   it("arquivo que declara 1080p e traz quadros maiores dentro: passa no envio, mas o worker e o render nao decodificam os quadros", async () => {

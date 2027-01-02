@@ -26,8 +26,8 @@ export class ErroDecodificacao extends Error {}
 const AMOSTRAS_POR_SEGUNDO = 16_000;
 const BYTES_POR_SEGUNDO = AMOSTRAS_POR_SEGUNDO * 2;
 export const LIMITE_DA_DECODIFICACAO_MS = 10_000;
-/** Nenhum áudio pede um bloco de memória deste tamanho; um arquivo feito para estourar a memória para aqui. */
-const MAIOR_BLOCO_DE_MEMORIA = 64 * 1024 * 1024;
+/** Nenhum áudio pede um bloco de memória deste tamanho; um arquivo feito para estourar a memória para aqui (uma tabela de amostras que mente fazia um arquivo de 6 kB usar 400 MB). */
+const MAIOR_BLOCO_DE_MEMORIA = 8 * 1024 * 1024;
 /**
  * O ffmpeg, ao ABRIR o arquivo, decodifica todas as faixas para conhecê-las, mesmo as que o `-map` descarta: 500 faixas de áudio num arquivo de
  * 137 kB usavam 2 GB, e 16 faixas de vídeo 8K, 1,2 GB (o contêiner tem 1,5 GB). Uma gravação tem uma faixa só, e só destes formatos: com os dois
