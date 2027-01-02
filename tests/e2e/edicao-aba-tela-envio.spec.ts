@@ -268,6 +268,26 @@ test.describe("o envio pela tela, com o servidor de verdade", () => {
       await chegouInteiro(page, conta, grande);
     });
 
+    test("o vídeo chegou inteiro e a resposta se perdeu: a tela pergunta ao servidor e abre o vídeo, sem culpar a internet", async ({ page }) => {
+      const conta = await criarConta("resposta-perdida");
+      await prepararDia(conta);
+      await entrar(page, conta);
+      await abrirNovoVideo(page);
+      const enviar = await escolher(page, grande);
+      const conteudo = readFileSync(grande.caminho);
+      await page.route("**/api/edicao-aba/*/video", async (rota) => {
+        if (rota.request().method() !== "PUT") return rota.continue();
+        // O servidor recebe o arquivo inteiro e confere; o navegador só vê a conexão cair.
+        await rota.fetch({ postData: conteudo, timeout: 60_000 });
+        await rota.abort("connectionreset");
+      });
+
+      await enviar.click();
+
+      const numero = await chegouInteiro(page, conta, grande);
+      expect((await edicoesDaMarca(conta)).map((e) => e.id)).toEqual([numero]);
+    });
+
     test("o arquivo que o servidor não aceita mostra o porquê, não gasta edição e a pessoa manda outro", async ({ page }) => {
       const conta = await criarConta("recusado");
       await prepararDia(conta);

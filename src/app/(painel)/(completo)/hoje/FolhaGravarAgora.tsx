@@ -29,6 +29,7 @@ import type { DadosDoLongo } from "@/servicos/roteiro-longo";
 import { textosMomento } from "@/textos/momento";
 import { textosPesquisa } from "@/textos/pesquisa";
 import { AreaTexto } from "@/ui/componentes/AreaTexto";
+import { AvisoDoTetoDeVoz } from "@/ui/componentes/AvisoDoTetoDeVoz";
 import { Botao } from "@/ui/componentes/Botao";
 import { CampoComFala } from "@/ui/componentes/CampoComFala";
 import { CampoPesquisar } from "@/ui/componentes/CampoPesquisar";
@@ -244,6 +245,7 @@ export function FolhaGravarAgora({
     previa,
     previaPorReconhecimentoDoAparelho,
     avisoPreviaComoReserva,
+    avisoDoTeto,
     iniciarGravacao,
     pararGravacao,
   } = useGravadorDeAudio({
@@ -454,6 +456,7 @@ export function FolhaGravarAgora({
                 {erroAudio}
               </p>
             ) : null}
+            <AvisoDoTetoDeVoz frase={avisoDoTeto} />
           </>
         )}
 

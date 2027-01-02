@@ -9,7 +9,9 @@ export type ArquivoParaEnviar = { chave: string; arquivo: File };
 
 export type ResultadoDoEnvio =
   | { ok: true }
-  | { ok: false; motivo: "cancelado" | "rede" }
+  | { ok: false; motivo: "cancelado" }
+  /** A conexão caiu. `enviouTudo`: o navegador já tinha mandado o arquivo inteiro, e o servidor pode tê-lo recebido; antes disso ele não tem como ter. */
+  | { ok: false; motivo: "rede"; enviouTudo: boolean }
   /** O servidor respondeu e recusou. `codigo` e `erro` vêm do corpo da resposta, quando ele é o do aplicativo (401, 402 e 403 não têm código). */
   | { ok: false; motivo: "recusado"; status: number; codigo: string | null; erro: string | null };
 
@@ -46,9 +48,15 @@ export function enviarVideos({ videoId, arquivos, aoProgredir, sinal }: PedidoDe
 
     xhr.open("PUT", `/api/edicao-aba/${encodeURIComponent(videoId)}/video`);
     xhr.setRequestHeader("Content-Type", primeiro.arquivo.type || "video/mp4");
+    let enviouTudo = false;
     xhr.upload.onprogress = (evento) => {
+      if (!evento.lengthComputable || evento.total <= 0) return;
+      if (evento.loaded >= evento.total) enviouTudo = true;
       // Só vai a 100 quando o servidor confirma: até lá ele ainda confere o arquivo.
-      if (evento.lengthComputable && evento.total > 0) aoProgredir(0, Math.min(99, Math.floor((evento.loaded / evento.total) * 100)));
+      aoProgredir(0, Math.min(99, Math.floor((evento.loaded / evento.total) * 100)));
+    };
+    xhr.upload.onload = () => {
+      enviouTudo = true;
     };
     xhr.onload = () => {
       if (xhr.status >= 200 && xhr.status < 300) {
@@ -57,8 +65,8 @@ export function enviarVideos({ videoId, arquivos, aoProgredir, sinal }: PedidoDe
       }
       terminar({ ok: false, motivo: "recusado", status: xhr.status, ...lerCorpo(xhr.responseText) });
     };
-    xhr.onerror = () => terminar({ ok: false, motivo: "rede" });
-    xhr.ontimeout = () => terminar({ ok: false, motivo: "rede" });
+    xhr.onerror = () => terminar({ ok: false, motivo: "rede", enviouTudo });
+    xhr.ontimeout = () => terminar({ ok: false, motivo: "rede", enviouTudo });
     xhr.onabort = () => terminar({ ok: false, motivo: "cancelado" });
 
     sinal.addEventListener("abort", parar, { once: true });

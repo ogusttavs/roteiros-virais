@@ -6,6 +6,7 @@ import { useState, type Ref, type TextareaHTMLAttributes } from "react";
 import { textosComuns } from "@/textos/comuns";
 
 import { AreaTexto } from "./AreaTexto";
+import { AvisoDoTetoDeVoz } from "./AvisoDoTetoDeVoz";
 import styles from "./CampoComFala.module.css";
 import { LIMITE_SEGUNDOS_PADRAO, useGravadorDeAudio } from "./useGravadorDeAudio";
 
@@ -105,9 +106,10 @@ export function CampoComFala({ value, onChange, nomeArquivo, disabled, ...resto 
         <p className={styles.aviso} role="status">
           {aviso === "substituido" ? t.textoSubstituido : t.textoSomado}
         </p>
-      ) : (
+      ) : gravador.avisoDoTeto ? null : (
         <p className={styles.dicaFalar}>{t.dica}</p>
       )}
+      <AvisoDoTetoDeVoz frase={gravador.avisoDoTeto} />
       {(gravando || transcrevendo) && gravador.previa.trim().length > 0 ? (
         <p className={styles.previaFala} aria-live="off">
           {gravador.previa}
