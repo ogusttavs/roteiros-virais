@@ -27,6 +27,13 @@ const BYTES_POR_SEGUNDO = AMOSTRAS_POR_SEGUNDO * 2;
 export const LIMITE_DA_DECODIFICACAO_MS = 10_000;
 /** Nenhum áudio pede um bloco de memória deste tamanho; um arquivo feito para estourar a memória para aqui. */
 const MAIOR_BLOCO_DE_MEMORIA = 64 * 1024 * 1024;
+/**
+ * O ffmpeg, ao ABRIR o arquivo, decodifica todas as faixas para conhecê-las, mesmo as que o `-map` descarta: 500 faixas de áudio num arquivo de
+ * 137 kB usavam 2 GB, e 16 faixas de vídeo 8K, 1,2 GB (o contêiner tem 1,5 GB). Uma gravação tem uma faixa só, e só destes formatos: com os dois
+ * limites juntos os mesmos arquivos ficam em 20 MB.
+ */
+const FAIXAS_MAXIMAS = "4";
+const DECODIFICADORES_DA_FALA = "opus,vorbis,aac,mp3,mp3float";
 
 /** O que as telas gravam (webm no Chrome e no Android, mp4 no Safari, ogg no Firefox), mais mp3 e aac. */
 export function formatoDaFala(bytes: Uint8Array): "matroska" | "mov" | "ogg" | "mp3" | "aac" | null {
@@ -75,7 +82,7 @@ export async function decodificarFala(
 
   const argumentos = [
     ...["-nostdin", "-v", "fatal", "-max_alloc", String(MAIOR_BLOCO_DE_MEMORIA), "-threads", "1"],
-    ...["-protocol_whitelist", "file", "-f", formato, "-i", caminho],
+    ...["-protocol_whitelist", "file", "-max_streams", FAIXAS_MAXIMAS, "-codec_whitelist", DECODIFICADORES_DA_FALA, "-f", formato, "-i", caminho],
     ...["-map", "0:a:0", "-af", "asetpts=N/SR/TB", "-ac", "1", "-ar", String(AMOSTRAS_POR_SEGUNDO), "-t", String(limiteSegundos + 1)],
     ...["-f", "s16le", "pipe:1"],
   ];

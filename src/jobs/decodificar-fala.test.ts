@@ -34,6 +34,8 @@ describe("decodificarFala", { timeout: 30_000 }, () => {
     ["fala.ogg", ["-c:a", "libopus"]],
     ["fala.mp3", ["-c:a", "libmp3lame"]],
     ["fala.aac", ["-c:a", "aac", "-f", "adts"]],
+    ["safari.mp4", ["-c:a", "aac", "-movflags", "frag_keyframe+empty_moov+default_base_moof"]],
+    ["vorbis.ogg", ["-c:a", "libvorbis"]],
   ])("le %s e devolve um WAV de 16 kHz com a duracao contada em amostras", async (nome, codec) => {
     const { wav, segundos } = await ler(gerar(nome, [...tom(3), ...codec]));
 
@@ -91,6 +93,37 @@ describe("decodificarFala", { timeout: 30_000 }, () => {
     writeFileSync(curto, Buffer.from("abc"));
 
     for (const caminho of [lixo, mudo, curto]) await expect(ler(caminho)).rejects.toThrow(ErroAudioIlegivel);
+  });
+
+  /** Várias faixas iguais num arquivo só, sem recodificar. */
+  const repetir = (nome: string, origem: string, vezes: number, extras: string[] = []) =>
+    gerar(nome, ["-i", origem, ...extras, ...Array.from({ length: vezes }, () => ["-map", "0:0"]).flat(), "-c", "copy"]);
+
+  it("muitas faixas de audio: o arquivo e recusado sem decodificar (um so de 137 kB com 500 faixas levava 2 GB)", async () => {
+    const uma = gerar("uma.m4a", [...tom(1), "-c:a", "aac"]);
+
+    await expect(ler(repetir("seis.m4a", uma, 6))).rejects.toThrow(ErroAudioIlegivel);
+  });
+
+  it("muitas faixas de video ao lado do audio: recusado sem decodificar (16 videos 8K levavam 1,2 GB)", async () => {
+    const video = gerar("v.mp4", ["-f", "lavfi", "-i", "testsrc=duration=1:size=64x64", "-c:v", "mpeg4"]);
+    const som = gerar("s.m4a", [...tom(1), "-c:a", "aac"]);
+    const muitos = gerar("muitos.mp4", ["-i", video, "-i", som, ...Array.from({ length: 8 }, () => ["-map", "0:v"]).flat(), "-map", "1:a", "-c", "copy"]);
+
+    await expect(ler(muitos)).rejects.toThrow(ErroAudioIlegivel);
+  });
+
+  it("formato que a tela nao grava (FLAC, que custa muita memoria) nao e decodificado", async () => {
+    await expect(ler(gerar("flac.webm", [...tom(1), "-c:a", "flac", "-f", "matroska"]))).rejects.toThrow(ErroAudioIlegivel);
+  });
+
+  it("video ao lado do audio nao e decodificado e o audio e lido", async () => {
+    const junto = gerar("junto.mp4", ["-f", "lavfi", "-i", "testsrc=duration=2:size=64x64", ...tom(2), "-c:v", "libx264", "-c:a", "aac"]);
+
+    const { segundos } = await ler(junto);
+
+    expect(segundos).toBeGreaterThan(1.9);
+    expect(segundos).toBeLessThan(2.2);
   });
 
   it("passou do prazo: o ffmpeg e morto e o erro e do servidor, nao do audio", async () => {
