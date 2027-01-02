@@ -95,6 +95,26 @@ describe("o envio que parou de mandar", () => {
     expect((await stat(onde.destino)).size).toBe(2 * 1024 * 1024);
   });
 
+  it("a conta-gotas (um byte de vez em quando) termina como lento, sem deixar nada no disco", async () => {
+    const onde = caminhos("gotas");
+
+    await expect(
+      gravarFluxoNoDisco({ corpo: corpoAosPoucos(100, 1, 40, "fecha"), ...onde, tamanho: 100, janelaDoRitmoMs: 200, ritmoMinimoBytesPorS: 1000 }),
+    ).rejects.toThrow("o envio ficou lento demais");
+
+    expect(disco.abertos[0].closed).toBe(true);
+    expect((await readdir(pasta)).filter((n) => n.startsWith("gotas."))).toEqual([]);
+  });
+
+  it("o disco lento não derruba pelo ritmo: só a espera pelo navegador entra na conta", async () => {
+    disco.atrasoDaEscritaMs = 300;
+    const onde = caminhos("disco-e-ritmo");
+
+    await gravarFluxoNoDisco({ corpo: corpoAosPoucos(6, 1024 * 1024, 20, "fecha"), ...onde, tamanho: 6 * 1024 * 1024, janelaDoRitmoMs: 30, ritmoMinimoBytesPorS: 5_000_000 });
+
+    expect((await stat(onde.destino)).size).toBe(6 * 1024 * 1024);
+  });
+
   it("não sobra relógio ligado depois de um envio que deu certo nem de um cancelado", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 

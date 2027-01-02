@@ -34,6 +34,7 @@ export type CodigoDeRecusa =
 
 /** O que fica guardado como motivo de uma publicação que não terminou. */
 export type CodigoDeFalha =
+  | "outro-envio"
   | "formato"
   | "nao-preparou"
   | "limite-do-dia"
@@ -95,6 +96,7 @@ export const textosPublicar = {
     demorou: "O Instagram está demorando mais que o normal para preparar o vídeo. Tente de novo em alguns minutos.",
     "nao-confirmou": "Não conseguimos confirmar se o vídeo foi publicado. Antes de tentar de novo, abra o seu Instagram e confira, para não publicar duas vezes.",
     "envio-interrompido": "O envio do vídeo foi interrompido. Tente de novo com uma conexão estável.",
+    "outro-envio": "Já tem outro vídeo desta marca subindo. Espere ele terminar e tente de novo.",
     "envio-parado": "O envio anterior não terminou. Escolha o vídeo de novo.",
     cancelada: "Você cancelou a publicação. Nada foi publicado no Instagram. Escolha o vídeo de novo para tentar outra vez.",
   } satisfies Record<CodigoDeFalha, string | ((tipo: TipoDePublicacao) => string)>,

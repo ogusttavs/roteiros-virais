@@ -50,9 +50,10 @@ import { db, getPool } from "@/db";
 import { clientes, contasConectadas, membrosMarca, nichos, publicacoes, roteiros, user, videosCliente } from "@/db/schema";
 import { config } from "@/lib/config";
 import { cifrarToken, contextoDoToken } from "@/lib/meta-token";
+import { reservarEnvioDeVideo } from "@/lib/reserva-de-envio";
 import { caminhoDoVideo, criarCodigoDoVideo, VALIDADE_DO_ENDERECO_MS } from "@/lib/video-temporario";
 import { cancelarEnvio, conferirPublicacao, iniciarPublicacao, receberVideo } from "@/servicos/publicar-instagram";
-import { fraseDeRecusa } from "@/textos/publicar";
+import { fraseDeRecusa, textosPublicar } from "@/textos/publicar";
 
 import { resetarSchema } from "../../scripts/resetar-schema";
 
@@ -681,6 +682,122 @@ describe("dois envios do mesmo vídeo ao mesmo tempo (revisão do Fable de 27/10
     expect(bytes.length).toBe(400_000);
     expect(new Set(bytes).size).toBe(1);
     expect(partesNaPasta()).toHaveLength(0);
+  });
+});
+
+describe("um envio de vídeo por marca de cada vez (30/12/2026)", () => {
+  /** Manda metade e espera `liberar()`: o envio fica em curso o tempo que o teste quiser. */
+  function corpoSegurado() {
+    let liberar!: () => void;
+    const portao = new Promise<void>((resolver) => (liberar = resolver));
+    let metade = false;
+    const corpo = new ReadableStream<Uint8Array>({
+      async pull(controle) {
+        if (!metade) {
+          metade = true;
+          controle.enqueue(new Uint8Array(5).fill(1));
+          return;
+        }
+        await portao;
+        controle.enqueue(new Uint8Array(5).fill(1));
+        controle.close();
+      },
+    });
+    return { corpo, liberar };
+  }
+  const partes = () => readdirSync(pasta).filter((n) => n.endsWith(".parte"));
+  async function ateGravar(quantos: number) {
+    for (let i = 0; i < 100 && partes().length < quantos; i += 1) await new Promise((resolver) => setTimeout(resolver, 20));
+    expect(partes()).toHaveLength(quantos);
+  }
+  async function iniciar(roteiroId: number, extra: Partial<Parameters<typeof iniciarPublicacao>[0]> = {}) {
+    const inicio = await iniciarPublicacao(entradaDeIniciar({ roteiroId, tamanhoBytes: 10, ...extra }), deps());
+    if (!inicio.ok) throw new Error(`nao iniciou: ${inicio.frase}`);
+    return inicio.publicacaoId;
+  }
+  const daMarcaA = (publicacaoId: number, corpo: ReadableStream<Uint8Array>) => receberVideo({ usuarioId: "pv-dono-a", clienteId: marcaA, publicacaoId, corpo, tamanhoDoPedido: 10 }, deps());
+
+  it("a segunda publicação da marca é recusada com a frase e vira falha; a primeira segue; a outra marca passa; depois o roteiro recusado sobe", async () => {
+    const outroRoteiro = (await criarRoteiro(marcaA)).id;
+    const um = await iniciar(roteiroA);
+    const dois = await iniciar(outroRoteiro);
+    const segurado = corpoSegurado();
+    const primeiro = daMarcaA(um, segurado.corpo);
+    await ateGravar(1);
+
+    const frase = textosPublicar.falha["outro-envio"];
+    expect(await daMarcaA(dois, fluxoDe(new Uint8Array(10).fill(2)))).toEqual({ ok: false, codigo: "outro-envio", frase, status: 409 });
+    expect(await linha(dois)).toMatchObject({ estado: "falhou", motivo: frase });
+    expect((await linha(um)).estado).toBe("enviando");
+    expect(partes()).toHaveLength(1);
+    expect(dasChamadas("container")).toHaveLength(0);
+
+    const daB = await iniciar(roteiroB, { usuarioId: "pv-dono-b", clienteId: marcaB });
+    expect(await receberVideo({ usuarioId: "pv-dono-b", clienteId: marcaB, publicacaoId: daB, corpo: fluxoDe(new Uint8Array(10).fill(3)), tamanhoDoPedido: 10 }, deps())).toEqual({ ok: true });
+
+    segurado.liberar();
+    expect(await primeiro).toEqual({ ok: true });
+
+    // A vaga da marca voltou, e o roteiro da recusada não ficou preso em "já está sendo publicado".
+    const tresDeNovo = await iniciar(outroRoteiro);
+    expect(await daMarcaA(tresDeNovo, fluxoDe(new Uint8Array(10).fill(4)))).toEqual({ ok: true });
+  });
+
+  it("sem vaga de envio: a publicação vira falha com a frase e o roteiro não fica preso; o mesmo vídeo já subindo não é mexido", async () => {
+    const frase = fraseDeRecusa("nao-comecou");
+    const um = await iniciar(roteiroA);
+    const alheia = await reservarEnvioDeVideo(9100, 1, "teste", { trava: 9101, id: 1 });
+    const outraAlheia = await reservarEnvioDeVideo(9100, 2, "teste", { trava: 9101, id: 2 });
+    expect(await daMarcaA(um, fluxoDe(new Uint8Array(10).fill(2)))).toEqual({ ok: false, codigo: "nao-comecou", frase, status: 503 });
+    expect(await linha(um)).toMatchObject({ estado: "falhou", motivo: frase });
+    if (typeof outraAlheia === "object") await outraAlheia.soltar();
+
+    // Uma vaga livre: o roteiro sobe de novo, e o mesmo vídeo mandado outra vez com as vagas cheias não o derruba.
+    const dois = await iniciar(roteiroA);
+    const segurado = corpoSegurado();
+    const primeiro = daMarcaA(dois, segurado.corpo);
+    await ateGravar(1);
+    expect(await daMarcaA(dois, fluxoDe(new Uint8Array(10).fill(3)))).toMatchObject({ ok: false, codigo: "envio-em-curso", status: 409 });
+    expect((await linha(dois)).estado).toBe("enviando");
+    segurado.liberar();
+    expect(await primeiro).toEqual({ ok: true });
+    if (typeof alheia === "object") await alheia.soltar();
+  });
+
+  it("uma marca insistindo com números que não existem, ou com o da publicação de outra, não toma a vaga de ninguém", async () => {
+    let parar = false;
+    const respostas = new Set<number>();
+    const daB = await iniciar(roteiroB, { usuarioId: "pv-dono-b", clienteId: marcaB });
+    const insistir = async (i: number) => {
+      while (!parar) {
+        const r = await daMarcaA(i % 2 ? daB : 900_000 + i, fluxoDe(new Uint8Array(10)));
+        if (!r.ok) respostas.add(r.status);
+      }
+    };
+    const lacos = Array.from({ length: 6 }, (_, i) => insistir(i));
+    try {
+      let publicacao = daB;
+      for (let vez = 0; vez < 15; vez += 1) {
+        expect(await receberVideo({ usuarioId: "pv-dono-b", clienteId: marcaB, publicacaoId: publicacao, corpo: fluxoDe(new Uint8Array(10).fill(3)), tamanhoDoPedido: 10 }, deps())).toEqual({ ok: true });
+        await db().delete(publicacoes).where(eq(publicacoes.clienteId, marcaB));
+        publicacao = await iniciar(roteiroB, { usuarioId: "pv-dono-b", clienteId: marcaB });
+      }
+    } finally {
+      parar = true;
+      await Promise.all(lacos);
+    }
+    expect([...respostas]).toEqual([404]);
+  }, 30_000);
+
+  it("o mesmo vídeo mandado de novo continua sendo recusado sem virar falha", async () => {
+    const um = await iniciar(roteiroA);
+    const segurado = corpoSegurado();
+    const primeiro = daMarcaA(um, segurado.corpo);
+    await ateGravar(1);
+    expect(await daMarcaA(um, fluxoDe(new Uint8Array(10).fill(2)))).toMatchObject({ ok: false, codigo: "envio-em-curso" });
+    expect((await linha(um)).estado).toBe("enviando");
+    segurado.liberar();
+    expect(await primeiro).toEqual({ ok: true });
   });
 });
 

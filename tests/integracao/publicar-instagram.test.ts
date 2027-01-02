@@ -664,6 +664,81 @@ describe("receberVideo", () => {
 // Conferir e publicar
 // ---------------------------------------------------------------------------
 
+describe("pela via do Facebook, o navegador que para de mandar (30/12/2026)", () => {
+  /** Um corpo do navegador que o teste controla; anota se alguém tentou cancelá-lo (não pode). */
+  function corpoDoNavegador(blocos: number[][], fim: "para" | "termina") {
+    const estado = { cancelado: false, entregues: 0 };
+    const corpo = new ReadableStream<Uint8Array>({
+      pull(c) {
+        const bloco = blocos[estado.entregues];
+        if (bloco) {
+          estado.entregues += 1;
+          c.enqueue(new Uint8Array(bloco));
+          return;
+        }
+        if (fim === "termina") c.close();
+        else return new Promise<void>(() => undefined);
+      },
+      cancel() {
+        estado.cancelado = true;
+      },
+    });
+    return { corpo, estado };
+  }
+
+  it("passado o prazo sem chegar byte: envio interrompido, a conta ligada não leva a culpa, o corpo não é cancelado e a vaga volta", async () => {
+    const inicio = await iniciarPublicacao(entradaDeIniciar({ roteiroId: roteiroA, tamanhoBytes: 5 }), deps());
+    if (!inicio.ok) throw new Error("nao iniciou");
+    const contaAntes = await db().select().from(contasConectadas);
+    const navegador = corpoDoNavegador([[1, 2]], "para");
+    const r = await receberVideo({ usuarioId: "pi-dono-a", clienteId: marcaA, publicacaoId: inicio.publicacaoId, corpo: navegador.corpo, tamanhoDoPedido: 5 }, { ...deps(), prazoSemBytesMs: 200 });
+    expect(r).toMatchObject({ ok: false, codigo: "envio-interrompido", status: 400 });
+    expect(await linha(inicio.publicacaoId)).toMatchObject({ estado: "falhou", motivo: fraseDeFalha("envio-interrompido") });
+    expect(await db().select().from(contasConectadas)).toEqual(contaAntes);
+    expect(navegador.estado.cancelado).toBe(false);
+
+    const outra = await iniciarPublicacao(entradaDeIniciar({ roteiroId: roteiroA, tamanhoBytes: 5 }), deps());
+    if (!outra.ok) throw new Error(`nao iniciou de novo: ${outra.frase}`);
+    expect(await receberVideo({ usuarioId: "pi-dono-a", clienteId: marcaA, publicacaoId: outra.publicacaoId, corpo: fluxoDe([1, 2, 3, 4, 5]), tamanhoDoPedido: 5 }, deps())).toEqual({ ok: true });
+  });
+
+  it("a conexão do navegador que cai no meio é envio interrompido, não falta de resposta do Instagram", async () => {
+    const inicio = await iniciarPublicacao(entradaDeIniciar({ roteiroId: roteiroA, tamanhoBytes: 5 }), deps());
+    if (!inicio.ok) throw new Error("nao iniciou");
+    let mandou = false;
+    const corpo = new ReadableStream<Uint8Array>({
+      pull(c) {
+        if (mandou) return void c.error(new Error("aborted"));
+        mandou = true;
+        c.enqueue(new Uint8Array([1, 2]));
+      },
+    });
+    const r = await receberVideo({ usuarioId: "pi-dono-a", clienteId: marcaA, publicacaoId: inicio.publicacaoId, corpo, tamanhoDoPedido: 5 }, deps());
+    expect(r).toMatchObject({ ok: false, codigo: "envio-interrompido", status: 400 });
+    expect(await linha(inicio.publicacaoId)).toMatchObject({ estado: "falhou", motivo: fraseDeFalha("envio-interrompido") });
+  });
+
+  it("a Meta recusa no meio: o resto do corpo é lido até o fim, sem cancelar o pedido do navegador, e a falha é a da Meta", async () => {
+    const inicio = await iniciarPublicacao(entradaDeIniciar({ roteiroId: roteiroA, tamanhoBytes: 8 }), deps());
+    if (!inicio.ok) throw new Error("nao iniciou");
+    const anterior = mockFetch.getMockImplementation()!;
+    mockFetch.mockImplementation(async (entrada: URL | string, init?: RequestInit) => {
+      if (new URL(String(entrada)).host !== "rupload.facebook.com") return anterior(entrada, init);
+      // Como o fetch de verdade numa falha: lê um pedaço e larga o corpo.
+      const leitor = (init?.body as ReadableStream<Uint8Array>).getReader();
+      await leitor.read();
+      await leitor.cancel();
+      return json({ debug_info: { retriable: false, message: JSON.stringify({ error: { code: 352 } }) } }, 400);
+    });
+    const navegador = corpoDoNavegador([[1, 2], [3, 4], [5, 6], [7, 8]], "termina");
+    const r = await receberVideo({ usuarioId: "pi-dono-a", clienteId: marcaA, publicacaoId: inicio.publicacaoId, corpo: navegador.corpo, tamanhoDoPedido: 8 }, deps());
+    expect(r).toMatchObject({ ok: false, status: 502 });
+    expect(await linha(inicio.publicacaoId)).toMatchObject({ estado: "falhou", codigoMeta: 352 });
+    await vi.waitFor(() => expect(navegador.estado.entregues).toBe(4));
+    expect(navegador.estado.cancelado).toBe(false);
+  });
+});
+
 describe("conferirPublicacao", () => {
   const em = (segundos: number) => ({ agora: () => new Date(agoraFixo.getTime() + segundos * 1000), agendar: vi.fn(async () => undefined) });
 
