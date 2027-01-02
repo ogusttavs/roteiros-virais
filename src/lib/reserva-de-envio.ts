@@ -27,11 +27,16 @@ const TETOS: Record<Fila, number> = { video: MAXIMO_DE_RESERVAS_DE_VIDEO, geraca
  * teto para cada cópia.
  */
 const emCurso = ((globalThis as { __rvReservas?: Record<Fila, number> }).__rvReservas ??= { video: 0, geracao: 0 });
+/**
+ * As marcas com um vídeo chegando neste processo, e qual item. Conferida ANTES de tomar vaga e sem banco: a mesma conta pedindo de novo nunca ocupa, nem por um instante, a vaga de outra marca. A trava
+ * da marca no Postgres continua valendo entre processos.
+ */
+const marcasEmCurso = ((globalThis as { __rvMarcasEnviando?: Map<string, number> }).__rvMarcasEnviando ??= new Map());
 
 export type ReservaDeEnvio = "ocupada" | "indisponivel" | { soltar: () => Promise<void> };
 
-/** A segunda trava, por marca: com ela ocupada, o item não é enviado. `aoRecusar` roda ainda com o item reservado, então nenhum outro envio dele está em curso. */
-export type TravaDaMarca = { trava: number; id: number; aoRecusar?: () => Promise<unknown> };
+/** A segunda trava, por marca: com ela ocupada, o item não é enviado, e a vaga não fica presa enquanto quem chamou registra a recusa. */
+export type TravaDaMarca = { trava: number; id: number };
 
 /** A reserva de uma geração. `trava` é a primeira parte do par (separa uma família de itens de outra); `itemId` é a segunda; `rotulo` só aparece no log. */
 export async function reservarEnvioPorTrava(trava: number, itemId: number, rotulo: string): Promise<ReservaDeEnvio> {
@@ -41,7 +46,30 @@ export async function reservarEnvioPorTrava(trava: number, itemId: number, rotul
 
 /** A reserva do recebimento de um vídeo: a mesma coisa, na fila de vídeo, mais a trava da marca. `"sem-vaga"` é a fila cheia (nada foi tocado no banco). */
 export async function reservarEnvioDeVideo(trava: number, itemId: number, rotulo: string, marca: TravaDaMarca): Promise<ReservaDeEnvio | "marca-ocupada" | "sem-vaga"> {
-  return reservar("video", trava, itemId, rotulo, marca);
+  const chave = `${marca.trava}:${marca.id}`;
+  const itemEmCurso = marcasEmCurso.get(chave);
+  if (itemEmCurso !== undefined) return itemEmCurso === itemId ? "ocupada" : "marca-ocupada";
+  marcasEmCurso.set(chave, itemId);
+  let reserva: Awaited<ReturnType<typeof reservar>> | undefined;
+  try {
+    reserva = await reservar("video", trava, itemId, rotulo, marca);
+  } finally {
+    if (typeof reserva !== "object") marcasEmCurso.delete(chave);
+  }
+  if (typeof reserva !== "object") return reserva;
+  const { soltar } = reserva;
+  let solta = false;
+  return {
+    soltar: async () => {
+      if (solta) return;
+      solta = true;
+      try {
+        await soltar();
+      } finally {
+        marcasEmCurso.delete(chave);
+      }
+    },
+  };
 }
 
 async function reservar(fila: Fila, trava: number, itemId: number, rotulo: string, marca?: TravaDaMarca): Promise<ReservaDeEnvio | "marca-ocupada" | "sem-vaga"> {
@@ -78,7 +106,6 @@ async function reservar(fila: Fila, trava: number, itemId: number, rotulo: strin
     if (marca) {
       const daMarca = await conexao.query<{ ok: boolean }>("select pg_try_advisory_lock($1, $2) as ok", [marca.trava, marca.id]);
       if (!daMarca.rows[0]?.ok) {
-        await marca.aoRecusar?.().catch((erro) => logger.warn({ err: erro, itemId }, `${rotulo}: nao foi possivel registrar a recusa`));
         await conexao.query("select pg_advisory_unlock($1, $2)", [trava, itemId]);
         devolver();
         return "marca-ocupada";

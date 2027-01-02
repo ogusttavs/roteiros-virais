@@ -757,12 +757,37 @@ describe("um envio de vídeo por marca de cada vez (30/12/2026)", () => {
     const segurado = corpoSegurado();
     const primeiro = daMarcaA(dois, segurado.corpo);
     await ateGravar(1);
-    expect(await daMarcaA(dois, fluxoDe(new Uint8Array(10).fill(3)))).toMatchObject({ ok: false, status: 503 });
+    expect(await daMarcaA(dois, fluxoDe(new Uint8Array(10).fill(3)))).toMatchObject({ ok: false, codigo: "envio-em-curso", status: 409 });
     expect((await linha(dois)).estado).toBe("enviando");
     segurado.liberar();
     expect(await primeiro).toEqual({ ok: true });
     if (typeof alheia === "object") await alheia.soltar();
   });
+
+  it("uma marca insistindo com números que não existem, ou com o da publicação de outra, não toma a vaga de ninguém", async () => {
+    let parar = false;
+    const respostas = new Set<number>();
+    const daB = await iniciar(roteiroB, { usuarioId: "pv-dono-b", clienteId: marcaB });
+    const insistir = async (i: number) => {
+      while (!parar) {
+        const r = await daMarcaA(i % 2 ? daB : 900_000 + i, fluxoDe(new Uint8Array(10)));
+        if (!r.ok) respostas.add(r.status);
+      }
+    };
+    const lacos = Array.from({ length: 6 }, (_, i) => insistir(i));
+    try {
+      let publicacao = daB;
+      for (let vez = 0; vez < 15; vez += 1) {
+        expect(await receberVideo({ usuarioId: "pv-dono-b", clienteId: marcaB, publicacaoId: publicacao, corpo: fluxoDe(new Uint8Array(10).fill(3)), tamanhoDoPedido: 10 }, deps())).toEqual({ ok: true });
+        await db().delete(publicacoes).where(eq(publicacoes.clienteId, marcaB));
+        publicacao = await iniciar(roteiroB, { usuarioId: "pv-dono-b", clienteId: marcaB });
+      }
+    } finally {
+      parar = true;
+      await Promise.all(lacos);
+    }
+    expect([...respostas]).toEqual([404]);
+  }, 30_000);
 
   it("o mesmo vídeo mandado de novo continua sendo recusado sem virar falha", async () => {
     const um = await iniciar(roteiroA);

@@ -44,28 +44,40 @@ describe("a reserva de envio", () => {
     for (const reserva of [carrossel, ganchos, terceira, video]) await soltar(reserva);
   });
 
-  it("com a marca ocupada recusa, chama a recusa ainda com o item reservado e solta o item", async () => {
+  it("com a marca ocupada recusa sem tomar a outra vaga, e a marca volta quando o primeiro acaba", async () => {
     const marca = { trava: 9003, id: 7 };
     const dono = await primeira.reservarEnvioDeVideo(9002, 1, "teste", marca);
-    let durante: unknown;
-    const recusado = await primeira.reservarEnvioDeVideo(9002, 2, "teste", {
-      ...marca,
-      aoRecusar: async () => {
-        durante = await primeira.reservarEnvioPorTrava(9002, 2, "teste");
-      },
-    });
-    expect(recusado).toBe("marca-ocupada");
-    expect(durante).toBe("ocupada");
+    expect(typeof dono).toBe("object");
+    // Uma rajada da mesma marca, com o mesmo item e com outros, no mesmo instante em que outra marca pede a vaga que sobra.
+    const rajada = Array.from({ length: 20 }, (_, i) => primeira.reservarEnvioDeVideo(9002, 1 + (i % 3), "teste", marca));
+    const outraMarca = primeira.reservarEnvioDeVideo(9002, 50, "teste", { trava: 9003, id: 8 });
+    expect(await Promise.all(rajada)).toEqual(Array.from({ length: 20 }, (_, i) => (i % 3 === 0 ? "ocupada" : "marca-ocupada")));
+    expect(typeof (await outraMarca)).toBe("object");
+    await soltar(await outraMarca);
+
+    // O item recusado não ficou com trava.
     const item = await primeira.reservarEnvioPorTrava(9002, 2, "teste");
     expect(typeof item).toBe("object");
     await soltar(item);
-
-    // Uma recusa que quebra não prende nada.
-    expect(await primeira.reservarEnvioDeVideo(9002, 3, "teste", { ...marca, aoRecusar: () => Promise.reject(new Error("falhou de proposito")) })).toBe("marca-ocupada");
 
     await soltar(dono);
     const agora = await primeira.reservarEnvioDeVideo(9002, 2, "teste", marca);
     expect(typeof agora).toBe("object");
     await soltar(agora);
+  });
+
+  it("a trava da marca vale também entre processos: com ela tomada por outra conexão, recusa e devolve vaga, item e marca", async () => {
+    const marca = { trava: 9007, id: 1 };
+    const outroProcesso = await getPool().connect();
+    try {
+      await outroProcesso.query("select pg_advisory_lock($1, $2)", [marca.trava, marca.id]);
+      for (let vez = 0; vez < primeira.MAXIMO_DE_RESERVAS_DE_VIDEO + 1; vez += 1) expect(await primeira.reservarEnvioDeVideo(9008, 1, "teste", marca)).toBe("marca-ocupada");
+      await outroProcesso.query("select pg_advisory_unlock($1, $2)", [marca.trava, marca.id]);
+      const agora = await primeira.reservarEnvioDeVideo(9008, 1, "teste", marca);
+      expect(typeof agora).toBe("object");
+      await soltar(agora);
+    } finally {
+      outroProcesso.release();
+    }
   });
 });

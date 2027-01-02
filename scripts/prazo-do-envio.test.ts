@@ -17,7 +17,13 @@ const UUID = randomUUID();
 
 /** Responde na hora quando o endereço tem "recusa"; senão lê o corpo inteiro e devolve quantos bytes chegaram. */
 const SERVIDOR = `
+const pedidos = [];
 const s = require("node:http").createServer((req, res) => {
+  if (req.url === "/vivos") {
+    return setImmediate(() => { global.gc(); setImmediate(() => { global.gc(); res.end("vivos " + pedidos.filter((p) => p.deref()).length + " de " + pedidos.length); }); });
+  }
+  pedidos.push(new WeakRef(req));
+  req.on("error", () => undefined);
   if (req.url.includes("recusa")) { res.writeHead(401); return res.end("nao"); }
   let n = 0;
   req.on("data", (d) => (n += d.length));
@@ -27,7 +33,7 @@ s.listen(0, "127.0.0.1", () => console.log("porta " + s.address().port + " reque
 `;
 
 function subir(env: Record<string, string>) {
-  const filho = spawn(process.execPath, ["--require", PRELOAD, "-e", SERVIDOR], { env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "inherit"] });
+  const filho = spawn(process.execPath, ["--expose-gc", "--require", PRELOAD, "-e", SERVIDOR], { env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "inherit"] });
   let saida = "";
   const pronto = new Promise<{ porta: number; saida: string }>((resolver) => {
     filho.stdout.on("data", (d) => {
@@ -110,6 +116,28 @@ describe("o prazo do envio", () => {
     expect(r.resposta).toContain("401");
     expect(r.resposta).not.toContain("408");
     expect(r.ms).toBeLessThan(PRAZO_COMUM_MS * 4);
+  });
+
+  it("o pedido abandonado no meio sai da memória quando a conexão cai, sem esperar o prazo", async () => {
+    const servidor = subir({ PRAZO_DO_PEDIDO_MS: "", PRAZO_DO_ENVIO_MS: "" });
+    const { porta: outraPorta } = await servidor.pronto;
+    const abandonar = (caminho: string) =>
+      new Promise<void>((resolver) => {
+        const socket = connect(outraPorta, "127.0.0.1", () => {
+          socket.write(`PUT ${caminho} HTTP/1.1\r\nHost: localhost\r\nContent-Length: 1000\r\n\r\nxx`);
+          setTimeout(() => socket.destroy(), 50);
+        });
+        socket.on("error", () => undefined);
+        socket.on("close", () => resolver());
+      });
+    await Promise.all(Array.from({ length: 60 }, (_, i) => abandonar(["/api/saude", "/api/edicao/12/video", "/api/edicao/12/video?recusa"][i % 3])));
+    await new Promise((resolver) => setTimeout(resolver, 300));
+    const texto = await (await fetch(`http://127.0.0.1:${outraPorta}/vivos`)).text();
+    servidor.filho.kill();
+    const [, vivos, total] = /vivos (\d+) de (\d+)/.exec(texto) ?? [];
+    expect(Number(total)).toBe(60);
+    // O último pedido pode ainda estar nas mãos do próprio Node; os outros 59 não.
+    expect(Number(vivos)).toBeLessThan(5);
   });
 
   it("sem nada no ambiente: 30 minutos para receber vídeo, 5 nos outros pedidos e os cabeçalhos continuam em 60 segundos", async () => {

@@ -382,16 +382,28 @@ export async function receberVideo(entrada: EntradaDoVideo, deps: DepsDaPublicac
   });
 
   if (!(await ehDonoDaMarca(usuarioId, clienteId))) return semStatus("so-dono", 403);
+  // Antes de tomar uma vaga: só uma publicação DESTA marca, ainda subindo, chega à reserva. Sem isso, pedidos com um número qualquer ocupariam as vagas (e a trava do envio) das outras marcas.
+  const [alvo] = await db()
+    .select({ estado: publicacoes.estado, tipo: publicacoes.tipo })
+    .from(publicacoes)
+    .where(and(eq(publicacoes.id, publicacaoId), eq(publicacoes.clienteId, clienteId)));
+  if (!alvo) return semStatus("nao-achou", 404);
+  if (alvo.estado !== "enviando") return semStatus("em-andamento", 409, alvo.tipo);
   // Um envio por publicação por vez. Quem chega com outro já em curso recebe a recusa SEM tocar em nada: não grava, não abre contêiner, não derruba a publicação e não apaga o arquivo que a Meta baixa.
   // E um por marca, para uma conta só não ocupar as vagas de envio de todas. A recusada por isso vira falha na hora: senão o roteiro dela ficaria "já está sendo publicado" até o prazo de envio parado.
-  const reserva = await reservarEnvio(publicacaoId, clienteId, () => recusarPorOutroEnvio(publicacaoId, clienteId, relogio(deps)));
+  const reserva = await reservarEnvio(publicacaoId, clienteId);
+  const recusar = (motivo: string) =>
+    recusarSemEnviar(publicacaoId, clienteId, motivo, relogio(deps)).catch((erro) => logger.warn({ err: erro, publicacaoId }, "publicar: nao foi possivel registrar a recusa"));
   if (reserva === "ocupada") return semStatus("envio-em-curso", 409);
   if (reserva === "indisponivel") return semStatus("nao-comecou", 503);
   if (reserva === "sem-vaga") {
-    await recusarSemVaga(publicacaoId, clienteId, relogio(deps)).catch((erro) => logger.warn({ err: erro, publicacaoId }, "publicar: nao foi possivel registrar a recusa"));
+    await recusar(fraseDeRecusa("nao-comecou"));
     return semStatus("nao-comecou", 503);
   }
-  if (reserva === "marca-ocupada") return semStatus("outro-envio", 409);
+  if (reserva === "marca-ocupada") {
+    await recusar(fraseDeFalha("outro-envio", alvo.tipo));
+    return semStatus("outro-envio", 409);
+  }
   try {
     return await receberVideoReservado(entrada, deps, semStatus);
   } finally {
@@ -404,31 +416,23 @@ const TRAVA_DO_ENVIO = 5619;
 const TRAVA_DO_ENVIO_DA_MARCA = 5621;
 
 /** A reserva do envio de uma publicação: uma trava de aviso do Postgres por publicação e outra pela marca (`lib/reserva-de-envio.ts`, com vagas contadas para o pool do painel nunca ficar sem conexão). */
-function reservarEnvio(publicacaoId: number, clienteId: number, aoRecusar: () => Promise<unknown>) {
-  return reservarEnvioDeVideo(TRAVA_DO_ENVIO, publicacaoId, "publicar", { trava: TRAVA_DO_ENVIO_DA_MARCA, id: clienteId, aoRecusar });
+function reservarEnvio(publicacaoId: number, clienteId: number) {
+  return reservarEnvioDeVideo(TRAVA_DO_ENVIO, publicacaoId, "publicar", { trava: TRAVA_DO_ENVIO_DA_MARCA, id: clienteId });
 }
 
 /**
- * Sem vaga de envio agora: a publicação vira falha, senão o roteiro ficaria "já está sendo publicado" até o prazo de envio parado. Só se ninguém estiver enviando este mesmo vídeo (a trava dele
+ * Sem vaga de envio agora, ou com outro vídeo da marca subindo: a publicação vira falha, senão o roteiro ficaria "já está sendo publicado" até o prazo de envio parado. Só se ninguém estiver enviando este mesmo vídeo (a trava dele
  * livre). Uma conexão só, do começo ao fim: aqui as vagas estão cheias e o pool não sobra.
  */
-async function recusarSemVaga(publicacaoId: number, clienteId: number, agora: Date): Promise<void> {
+async function recusarSemEnviar(publicacaoId: number, clienteId: number, motivo: string, agora: Date): Promise<void> {
   await db().transaction(async (tx) => {
     const { rows } = await tx.execute<{ ok: boolean }>(sql`select pg_try_advisory_xact_lock(${TRAVA_DO_ENVIO}, ${publicacaoId}) as ok`);
     if (!rows[0]?.ok) return;
     await tx
       .update(publicacoes)
-      .set({ estado: "falhou", motivo: fraseDeRecusa("nao-comecou"), terminadaEm: agora, atualizadaEm: agora })
+      .set({ estado: "falhou", motivo, terminadaEm: agora, atualizadaEm: agora })
       .where(and(eq(publicacoes.id, publicacaoId), eq(publicacoes.clienteId, clienteId), eq(publicacoes.estado, "enviando")));
   });
-}
-
-async function recusarPorOutroEnvio(publicacaoId: number, clienteId: number, agora: Date): Promise<void> {
-  const [linha] = await db()
-    .select()
-    .from(publicacoes)
-    .where(and(eq(publicacoes.id, publicacaoId), eq(publicacoes.clienteId, clienteId), eq(publicacoes.estado, "enviando")));
-  if (linha) await falhar(linha, { codigo: "outro-envio" }, agora, ["enviando"]);
 }
 
 async function receberVideoReservado(

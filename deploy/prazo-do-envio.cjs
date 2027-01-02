@@ -24,15 +24,23 @@ const ROTA_DE_ENVIO = /^\/api\/(?:(?:publicar|edicao)\/\d+|edicao-aba\/[0-9a-fA-
 
 /** O mesmo que o Node faz no prazo dele: 408 se nada foi respondido, e a conexão cai. */
 function cortarSeNaoChegar(req, res, ms) {
-  if (req.complete) return;
+  const { socket } = req;
+  if (req.complete || socket.destroyed) return;
   const corte = setTimeout(() => {
+    desarmar();
     if (req.complete) return;
-    const { socket } = req;
     if (res.headersSent) socket.destroy();
     else socket.end("HTTP/1.1 408 Request Timeout\r\nConnection: close\r\n\r\n", () => socket.destroy());
   }, ms);
   corte.unref();
-  req.once("end", () => clearTimeout(corte));
+  // Quem abandona o pedido no meio nunca chega ao `end`: sem ouvir a conexão cair, o relógio seguraria o pedido inteiro na memória até vencer, e uma rajada sem login derrubaria o servidor.
+  const desarmar = () => {
+    clearTimeout(corte);
+    req.off("end", desarmar);
+    socket.off("close", desarmar);
+  };
+  req.once("end", desarmar);
+  socket.once("close", desarmar);
 }
 
 function aoPedido(req, res) {
