@@ -83,6 +83,39 @@ export function limparCampoPerfil(valor: string, plataforma: Plataforma): string
   return normalizarHandle(semBarrasNoFim(aparado), plataforma);
 }
 
+/** Um endereço das redes, com ou sem "https://" (há quem cole "instagram.com/loja" no campo). */
+const ENDERECO_DE_REDE = /^(?:https?:\/\/)?(?:www\.|m\.)?(instagram|youtube|tiktok)\.com\//i;
+
+/** O nome da conta dentro do caminho de um endereço; vazio quando o endereço não diz de quem é. */
+function nomeNoCaminho(partes: string[], plataforma: Plataforma): string {
+  const [primeiro = "", segundo = ""] = partes;
+  const prefixo = primeiro.toLowerCase();
+  if (plataforma === "youtube" && ["channel", "c", "user"].includes(prefixo)) return segundo;
+  if (plataforma === "instagram") {
+    // Stories e o link de compartilhar trazem o nome depois; publicação e destaque não dizem de quem são.
+    if (prefixo === "stories" || prefixo === "_u") return segundo.toLowerCase() === "highlights" ? "" : segundo;
+    if (["p", "reel", "reels", "tv", "explore"].includes(prefixo)) return "";
+  }
+  return primeiro;
+}
+
+/**
+ * A mesma conta escrita de jeitos diferentes ("@Loja", "loja", "instagram.com/loja/reels") vira a mesma chave. Serve só para COMPARAR: nunca
+ * grave nem mande à rede o que sai daqui. Um endereço de outra rede não é lido como perfil desta.
+ *
+ * Limite: "youtube.com/channel/UC…" vira o id do canal, e do id não se tira o "@" dele (nem o contrário). Onde a rede já devolveu os dois (a
+ * promoção para a base do setor), quem chama compara pelos dois.
+ */
+export function chaveDoPerfil(valor: string, plataforma: Plataforma): string {
+  // A tela grava com "@" na frente do que foi colado, mesmo quando é um endereço ("@youtube.com/c/Nome"): o "@" sai antes de ler.
+  let texto = valor.trim().slice(0, TAMANHO_MAXIMO_DO_CAMPO_DE_PERFIL).replace(/^@+/, "");
+  const endereco = ENDERECO_DE_REDE.exec(texto);
+  if (endereco && endereco[1].toLowerCase() === plataforma) {
+    texto = nomeNoCaminho(texto.slice(endereco[0].length).split(/[?#]/)[0].split("/").filter(Boolean), plataforma);
+  }
+  return semBarrasNoFim(texto.replace(/\s+/g, "")).replace(/^@+/, "").toLowerCase();
+}
+
 /** O que cabe no campo de um perfil (um endereço inteiro cola nele): acima disto o servidor recusa e a limpeza devolve vazio. */
 export const TAMANHO_MAXIMO_DO_CAMPO_DE_PERFIL = 300;
 

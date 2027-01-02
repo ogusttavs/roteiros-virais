@@ -37,7 +37,7 @@ ENV GIT_SHA=$GIT_SHA
 ENV NODE_ENV=production
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
-# curl para o healthcheck do Compose; ffmpeg so pelo ffprobe, que a edicao de video (E47 PR 2) usa para conferir duracao, qualidade e som do video que a pessoa envia
+# curl para o healthcheck do Compose. O pacote ffmpeg traz o ffprobe (a edicao de video confere duracao, qualidade e som do video enviado) e o ffmpeg (o app decodifica a fala gravada antes de mandar para a transcricao)
 RUN apt-get update \
   && apt-get install -y --no-install-recommends curl ca-certificates ffmpeg \
   && rm -rf /var/lib/apt/lists/* \

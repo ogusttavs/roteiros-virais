@@ -125,7 +125,7 @@ beforeEach(async () => {
   vi.mocked(baixarLegendaYoutube).mockReset();
   vi.mocked(baixarAudio).mockReset().mockImplementation(async () => audioDe());
   vi.mocked(apagarAudio).mockReset().mockResolvedValue(undefined);
-  vi.mocked(transcreverAudio).mockReset().mockResolvedValue({ texto: "texto transcrito pela groq", idiomaDetectado: "pt", semFala: false });
+  vi.mocked(transcreverAudio).mockReset().mockResolvedValue({ texto: "texto transcrito pela groq", idiomaDetectado: "pt", semFala: false, duracaoS: 30 });
   relogio = 0;
   config.regras.transcricoesPorDia = 2;
   config.regras.transcricoesPorDiaComMarca = 2;

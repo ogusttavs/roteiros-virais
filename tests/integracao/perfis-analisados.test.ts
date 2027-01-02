@@ -3,10 +3,11 @@
  * a leitura para o briefing e para o admin do setor, e as duas funcoes que enfileiram a
  * conferencia (de um perfil citado e da propria marca).
  */
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { db, getPool } from "@/db";
-import { clientes, nichos, perfisAnalisados, perfisCitados, user } from "@/db/schema";
+import { clientes, contasConectadas, nichos, perfisAnalisados, perfisCitados, user } from "@/db/schema";
 import { boss, FILAS } from "@/jobs/fila";
 import {
   enfileirarAnaliseDaPropriaMarca,
@@ -173,6 +174,74 @@ describe("listarPerfisIndicados", () => {
 
     const lista = await listarPerfisIndicados(nichoId);
     expect(lista.some((p) => p.handle === "deoutrosetor")).toBe(false);
+  });
+});
+
+describe("listarPerfisIndicados: o perfil de uma marca nunca entra na base do setor (secao 4 dos termos)", () => {
+  type Perfis = { instagram?: string; tiktok?: string; youtube?: string };
+
+  async function comPerfis(clienteId: number, perfis: Perfis): Promise<void> {
+    await db()
+      .update(clientes)
+      .set({ perfis: { instagram: null, tiktok: null, youtube: null, ...perfis } })
+      .where(eq(clientes.id, clienteId));
+  }
+
+  async function indicar(clienteId: number, origem: "citado" | "propria_marca", rede: "instagram" | "youtube", handle: string): Promise<void> {
+    await db().insert(perfisAnalisados).values({ clienteId, perfilCitadoId: null, origem, rede, handle, qualificaParaSetor: true });
+  }
+
+  const indicados = async (): Promise<string[]> => (await listarPerfisIndicados(nichoId)).map((p) => p.handle);
+
+  it("nao lista o perfil da propria marca, mesmo qualificado", async () => {
+    const clienteId = await criarCliente("trava-propria", true);
+    await indicar(clienteId, "propria_marca", "youtube", "@canal-proprio");
+
+    expect(await indicados()).not.toContain("@canal-proprio");
+  });
+
+  it("nao lista quando a marca cita o proprio perfil, escrito de outro jeito", async () => {
+    const clienteId = await criarCliente("trava-se-cita", true);
+    await comPerfis(clienteId, { instagram: "https://www.instagram.com/Loja.Propria/?hl=pt" });
+    await indicar(clienteId, "citado", "instagram", "loja.propria");
+
+    expect(await indicados()).not.toContain("loja.propria");
+  });
+
+  it("nao lista o perfil de outra marca do app, seja da mesma conta ou de outro dono", async () => {
+    const quemCita = await criarCliente("trava-quem-cita", true);
+    const [{ usuarioId }] = await db().select({ usuarioId: clientes.usuarioId }).from(clientes).where(eq(clientes.id, quemCita));
+    const [irma] = await db().insert(clientes).values({ usuarioId, nome: "[teste] outra marca da mesma conta" }).returning();
+    await comPerfis(irma.id, { youtube: "CanalDaIrma" });
+    const deOutroDono = await criarCliente("trava-outro-dono");
+    await comPerfis(deOutroDono, { instagram: "@marca.de.outro" });
+    await indicar(quemCita, "citado", "youtube", "@canaldairma");
+    await indicar(quemCita, "citado", "instagram", "marca.de.outro");
+
+    const lista = await indicados();
+    expect(lista).not.toContain("@canaldairma");
+    expect(lista).not.toContain("marca.de.outro");
+  });
+
+  it("nao lista o Instagram que uma marca ligou ao app, mesmo sem ela ter informado o perfil", async () => {
+    const ligou = await criarCliente("trava-ligou");
+    await db().insert(contasConectadas).values({ clienteId: ligou, contaId: "ig-de-teste-1", nome: "Marca.Ligada", metaUsuarioId: "meta-de-teste-1", tokenCifrado: "cifrado-de-teste" });
+    const quemCita = await criarCliente("trava-cita-ligada", true);
+    await indicar(quemCita, "citado", "instagram", "marca.ligada");
+
+    expect(await indicados()).not.toContain("marca.ligada");
+  });
+
+  it("continua listando o concorrente citado que nao e de marca nenhuma, ate com o mesmo nome em outra rede", async () => {
+    const outra = await criarCliente("trava-outra-rede");
+    await comPerfis(outra, { youtube: "@mesmo-nome" });
+    const quemCita = await criarCliente("trava-concorrente", true);
+    await indicar(quemCita, "citado", "instagram", "concorrente.de.verdade");
+    await indicar(quemCita, "citado", "instagram", "mesmo-nome");
+
+    const lista = await indicados();
+    expect(lista).toContain("concorrente.de.verdade");
+    expect(lista).toContain("mesmo-nome");
   });
 });
 

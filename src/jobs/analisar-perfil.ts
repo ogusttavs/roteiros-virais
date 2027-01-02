@@ -26,6 +26,7 @@ import { ErroMetaApi, erroMetaEhDaConta } from "@/jobs/meta-api";
 import { logger } from "@/lib/log";
 import { marcaPodeReceberTarefa, registrarMarcasPuladas, resumoDasMarcasPuladas } from "@/servicos/assinatura-tarefas";
 import { perfilDoCliente } from "@/servicos/briefing";
+import { ehPerfilDeMarca, perfisDasMarcas } from "@/servicos/perfis-analisados";
 
 import { upsertConta, upsertVideo } from "./coleta-comum";
 import {
@@ -229,6 +230,10 @@ export async function rodarAnalisarPerfil(payload: PayloadAnalisarPerfil): Promi
 export async function virarContaDoSetor(perfilAnalisadoId: number): Promise<{ contaId: number }> {
   const [linha] = await db().select().from(perfisAnalisados).where(eq(perfisAnalisados.id, perfilAnalisadoId));
   if (!linha) throw new Error("perfil analisado nao encontrado.");
+  // Seção 4 dos termos, antes de qualquer chamada à rede: chamar a ação direto não passa por cima da lista que esconde estes perfis.
+  const marcas = await perfisDasMarcas();
+  const recusaDeMarca = "este perfil e de uma marca do aplicativo e nunca entra na base do setor.";
+  if (ehPerfilDeMarca(linha, marcas)) throw new Error(recusaDeMarca);
   if (!linha.qualificaParaSetor) throw new Error("este perfil nao passou na regua do setor.");
 
   const [cliente] = await db().select({ nichoId: clientes.nichoId }).from(clientes).where(eq(clientes.id, linha.clienteId));
@@ -236,6 +241,9 @@ export async function virarContaDoSetor(perfilAnalisadoId: number): Promise<{ co
 
   const confirmado = linha.rede === "youtube" ? await confirmarYoutube(linha.handle) : await confirmarInstagram(linha.handle);
   if (!confirmado) throw new Error("o perfil nao esta mais disponivel na rede.");
+  // No YouTube a rede devolve o id do canal e o "@": a marca pode ter gravado um, e quem citou, o outro.
+  const nomesNaRede = [confirmado.handle, confirmado.apelido ?? ""];
+  if (nomesNaRede.some((handle) => ehPerfilDeMarca({ origem: linha.origem, rede: linha.rede, handle }, marcas))) throw new Error(recusaDeMarca);
 
   const contaId = await upsertConta(
     {

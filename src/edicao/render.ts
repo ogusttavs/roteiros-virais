@@ -12,9 +12,10 @@ import { join } from "node:path";
 
 import { limiteDoRenderMs } from "@/config/edicao";
 import { executarComLimite, ErroTempoLimite, type ExecutorDeProcesso } from "@/jobs/processo";
+import { ambienteDoFfmpeg } from "@/lib/ambiente-do-ffmpeg";
 
 import { montarAss } from "./ass";
-import { OPCOES_DE_ENTRADA_SEGURA } from "./entrada-segura";
+import { OPCOES_DE_ENTRADA_SEGURA, OPCOES_SO_DO_CABECALHO } from "./entrada-segura";
 import { montarGrafoDoRender, type HdrDoBruto, type PerfilDeRender } from "./render-grafo";
 import type { BlocoLegenda, Edl } from "./tipos";
 
@@ -41,7 +42,7 @@ export async function lerHdrDoBruto(caminho: string, executar?: ExecutorDeProces
   try {
     const { stdout } = await executarComLimite(
       "ffprobe",
-      ["-v", "error", ...OPCOES_DE_ENTRADA_SEGURA, "-select_streams", "v:0", "-show_entries", "stream=color_transfer", "-of", "default=nw=1:nk=1", caminho],
+      ["-v", "error", ...OPCOES_DE_ENTRADA_SEGURA, ...OPCOES_SO_DO_CABECALHO, "-select_streams", "v:0", "-show_entries", "stream=color_transfer", "-of", "default=nw=1:nk=1", caminho],
       30_000,
       executar,
     );
@@ -75,7 +76,7 @@ type SaidaDoFfmpeg = { codigo: number | null; sinal: NodeJS.Signals | null; fimD
 /** Roda o ffmpeg, lê o `-progress` da saída padrão e mata o processo se passar do limite. */
 function rodarFfmpeg(argumentos: string[], cwd: string, duracaoS: number, limiteMs: number, aoProgredir?: (porcento: number) => void): Promise<SaidaDoFfmpeg> {
   return new Promise((resolver, rejeitar) => {
-    const filho = spawn("ffmpeg", argumentos, { cwd, stdio: ["ignore", "pipe", "pipe"] });
+    const filho = spawn("ffmpeg", argumentos, { cwd, env: ambienteDoFfmpeg(), stdio: ["ignore", "pipe", "pipe"] });
     let fimDoErro = "";
     let buffer = "";
     let ultimoAviso = 0;

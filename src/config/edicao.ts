@@ -15,6 +15,11 @@ export const LIMITES_DA_EDICAO = {
   ladoMenorMax: 1080,
   /** Teto do lado maior, só para vídeo esticado demais (os aparelhos de hoje gravam até 2400 em 1080p). */
   ladoMaiorMax: 2560,
+  /** Um celular grava poucas faixas (vídeo, som, áudio espacial, metadados; o modo cinema do iPhone tem uma segunda de vídeo). Muito mais que isto é arquivo montado para gastar memória. */
+  faixasMax: 20,
+  faixasDeVideoMax: 4,
+  /** Pacotes do arquivo inteiro. O pior caso honesto (3 minutos a 240 quadros por segundo, com som e dados) fica perto de 200 mil; muito além disso é tabela montada para gastar memória. */
+  pacotesMax: 500_000,
   /** Edições novas por conta em cada mês de Brasília. Uma que falhou antes de gastar (formato recusado, erro nosso) não conta. */
   edicoesPorMes: 30,
 } as const;

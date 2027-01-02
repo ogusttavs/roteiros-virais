@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { argumentosDoAudio } from "./audio";
-import { comecaComoMp4OuMov } from "./entrada-segura";
-import { argumentosDoFfprobe, ErroDeSondagem, interpretarSondagem, recusaDaSondagem, sondarVideo } from "./sondagem";
+import { comecaComoMp4OuMov, OPCOES_DE_DECODIFICACAO_SEGURA, OPCOES_DE_ENTRADA_SEGURA, OPCOES_SO_DO_CABECALHO } from "./entrada-segura";
+import { argumentosDoFfprobe, conferirDeclarado, ErroDeSondagem, interpretarSondagem, recusaDaSondagem, sondarVideo } from "./sondagem";
 
 function saida(opcoes: { largura?: number; altura?: number; duracao?: string; rotacaoLado?: number; rotacaoTag?: string; audio?: boolean; video?: boolean }): string {
   const { largura = 1080, altura = 1920, duracao = "42.5", audio = true, video = true } = opcoes;
@@ -10,19 +10,20 @@ function saida(opcoes: { largura?: number; altura?: number; duracao?: string; ro
   if (video) {
     fluxos.push({
       codec_type: "video",
+      nb_read_packets: "300",
       width: largura,
       height: altura,
       ...(opcoes.rotacaoTag ? { tags: { rotate: opcoes.rotacaoTag } } : {}),
       ...(opcoes.rotacaoLado !== undefined ? { side_data_list: [{ side_data_type: "Display Matrix", rotation: opcoes.rotacaoLado }] } : {}),
     });
   }
-  if (audio) fluxos.push({ codec_type: "audio" });
+  if (audio) fluxos.push({ codec_type: "audio", nb_read_packets: "400" });
   return JSON.stringify({ streams: fluxos, format: { duration: duracao } });
 }
 
 describe("interpretarSondagem", () => {
   it("vídeo em pé comum: duração, tamanho, som", () => {
-    expect(interpretarSondagem(saida({}))).toEqual({ duracaoS: 42.5, largura: 1080, altura: 1920, rotacao: 0, temVideo: true, temAudio: true });
+    expect(interpretarSondagem(saida({}))).toEqual({ duracaoS: 42.5, largura: 1080, altura: 1920, rotacao: 0, temVideo: true, temAudio: true, faixas: 2, faixasDeVideo: 1, outrosVideos: [], faixasSemDados: 0, pacotes: 700, tipos: ["video", "audio"] });
   });
 
   it("iPhone em pé: 1920x1080 com rotação de 90 vira 1080x1920 como a pessoa vê (rotação nova e antiga)", () => {
@@ -75,15 +76,68 @@ describe("recusaDaSondagem", () => {
   });
 });
 
+describe("conferirDeclarado", () => {
+  const declarado = (faixas: number[], soltas = 0, ilegivel = false) => ({ faixas, soltas, ilegivel });
+
+  it("vídeo e som ficam fora da soma (PCM declara milhões de amostras); dados, legenda e fragmentos entram", () => {
+    expect(conferirDeclarado(declarado([5400, 8_700_000, 7, 2], 100), ["video", "audio", "data", "subtitle"])).toEqual({ amostrasSemConta: 109, estruturaIlegivel: false });
+  });
+
+  it("faixa que só um dos dois vê, ou leitura que desistiu: sem conferência", () => {
+    expect(conferirDeclarado(declarado([10]), ["video", "audio"]).estruturaIlegivel).toBe(true);
+    expect(conferirDeclarado(declarado([10, 10, 10]), ["video", "audio"]).estruturaIlegivel).toBe(true);
+    expect(conferirDeclarado(declarado([10, 10], 0, true), ["video", "audio"]).estruturaIlegivel).toBe(true);
+  });
+
+  it("recusa como arquivo que não abre quando passa do teto de pacotes ou não se confere", () => {
+    const base = { duracaoS: 60, largura: 1080, altura: 1920, rotacao: 0, temVideo: true, temAudio: true };
+    expect(recusaDaSondagem({ ...base, amostrasSemConta: 500_000 })).toBeNull();
+    expect(recusaDaSondagem({ ...base, amostrasSemConta: 500_001 })).toBe("nao-abriu");
+    expect(recusaDaSondagem({ ...base, estruturaIlegivel: true })).toBe("nao-abriu");
+  });
+
+  it("faixa de dados vazia não recusa; vídeo ou som vazio recusa, e a capa vazia não", () => {
+    const fluxos = (vazia: string, extra: object = {}) =>
+      JSON.stringify({
+        streams: [
+          { codec_type: "video", width: 1080, height: 1920, nb_read_packets: "300" },
+          { codec_type: "audio", nb_read_packets: "400" },
+          { codec_type: vazia, width: 100, height: 100, ...extra },
+        ],
+        format: { duration: "10" },
+      });
+    for (const tipo of ["data", "subtitle"]) expect(recusaDaSondagem(interpretarSondagem(fluxos(tipo)))).toBeNull();
+    for (const tipo of ["video", "audio"]) expect(recusaDaSondagem(interpretarSondagem(fluxos(tipo)))).toBe("nao-abriu");
+    expect(recusaDaSondagem(interpretarSondagem(fluxos("video", { disposition: { attached_pic: 1 } })))).toBeNull();
+  });
+});
+
 describe("sondarVideo", () => {
   it("chama o ffprobe com os argumentos certos e interpreta a saída", async () => {
     let chamado: { comando: string; argumentos: string[] } | null = null;
-    const s = await sondarVideo("/volume/ed-1.video", async (comando, argumentos) => {
-      chamado = { comando, argumentos };
-      return { stdout: saida({}), stderr: "" };
-    });
+    const s = await sondarVideo(
+      "/volume/ed-1.video",
+      async (comando, argumentos) => {
+        chamado = { comando, argumentos };
+        return { stdout: saida({}), stderr: "" };
+      },
+      async () => ({ faixas: [300, 400], soltas: 0, ilegivel: false }),
+    );
     expect(chamado).toEqual({ comando: "ffprobe", argumentos: argumentosDoFfprobe("/volume/ed-1.video") });
     expect(s.duracaoS).toBe(42.5);
+    expect(recusaDaSondagem(s)).toBeNull();
+  });
+
+  it("se as caixas do arquivo não podem ser lidas, vira ErroDeSondagem sem o caminho", async () => {
+    const erro = await sondarVideo(
+      "/segredo/ed-1.video",
+      async () => ({ stdout: saida({}), stderr: "" }),
+      async () => {
+        throw new Error("ENOENT /segredo/ed-1.video");
+      },
+    ).catch((e: unknown) => e);
+    expect(erro).toBeInstanceOf(ErroDeSondagem);
+    expect((erro as Error).message).not.toContain("/segredo");
   });
 
   it("falha do processo vira ErroDeSondagem sem o caminho do arquivo", async () => {
@@ -100,10 +154,15 @@ describe("entrada segura (A2, 26/11/2026)", () => {
     const a = argumentosDoFfprobe("/v/a.video");
     expect(a.join(" ")).toContain("-protocol_whitelist file -f mov");
     expect(a.indexOf("-protocol_whitelist")).toBeLessThan(a.indexOf("/v/a.video"));
+    for (const opcao of OPCOES_SO_DO_CABECALHO) expect(a.indexOf(opcao)).toBeLessThan(a.indexOf("/v/a.video"));
+    expect(a).toEqual(expect.arrayContaining([...OPCOES_SO_DO_CABECALHO]));
+  });
+  it("o ffprobe e o ffmpeg do editor abrem sem os capítulos", () => {
+    expect(OPCOES_DE_ENTRADA_SEGURA.join(" ")).toContain("-ignore_chapters 1");
   });
   it("o ffmpeg do áudio leva o formato fixo e a lista de protocolos antes do -i", () => {
     const a = argumentosDoAudio("/v/a.video", "/t/a.wav", "/t/a.pcm");
-    expect(a.slice(a.indexOf("-protocol_whitelist"), a.indexOf("-i") + 2)).toEqual(["-protocol_whitelist", "file", "-f", "mov", "-i", "/v/a.video"]);
+    expect(a.slice(a.indexOf("-max_alloc"), a.indexOf("-i") + 2)).toEqual([...OPCOES_DE_DECODIFICACAO_SEGURA, ...OPCOES_DE_ENTRADA_SEGURA, "-i", "/v/a.video"]);
   });
   it("só começa como MP4 ou MOV o que tem uma caixa conhecida nos bytes 4 a 8", () => {
     const caixa = (nome: string) => new Uint8Array([0, 0, 0, 24, ...Buffer.from(nome)]);

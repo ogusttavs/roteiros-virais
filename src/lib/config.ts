@@ -123,6 +123,13 @@ export const config = {
     tiktokYtdlpLimiteS: envNumero("TIKTOK_YTDLP_LIMITE_S", 60),
     /** Tempo limite de UMA transcrição na Groq (todas as tentativas do SDK juntas), em segundos (M5c). */
     groqLimiteS: envNumero("GROQ_LIMITE_S", 60),
+    /**
+     * Teto diário de segundos de fala transcrita por marca (`servicos/teto-de-fala.ts`), contados como a Groq cobra (no mínimo 10 s por pedido: um pedaço de prévia de 5 s conta 10). 4 horas.
+     * O pior dia de uso de verdade: as treze respostas do briefing faladas no máximo (2 min), refeitas uma vez, em aparelho sem reconhecimento de fala (prévia em pedaços): 13 x 2 x 6 min =
+     * 156 min; mais dez gravações de momento ou agenda iguais: 60 min; 216 min ao todo. A 4 h por dia, uma marca gasta na Groq até uns US$ 0,16: a duração é medida no servidor antes de a
+     * Groq ouvir (`jobs/decodificar-fala.ts`).
+     */
+    falaSegundosPorDia: envNumero("FALA_SEGUNDOS_POR_DIA", 14_400),
   },
   coleta: {
     youtubeKey: env("YOUTUBE_API_KEY"),

@@ -21,17 +21,27 @@ Abra http://localhost:3000. Sem chave de IA o sistema responde em modo simulado
 (`AI_PROVIDER=mock`), o suficiente para ver as telas e rodar os testes.
 
 `npm run db:reset` derruba o schema, migra e semeia de novo, para voltar ao estado de
-desenvolvimento do zero. O seed cria um administrador e um cliente de teste por nicho,
+desenvolvimento do zero (no `roteiros_dev` ele pede confirmacao, ver abaixo). O seed cria um administrador e um cliente de teste por nicho,
 todos com a senha `ExemploSenha123` (so funciona local, o seed nunca roda em producao).
 
 ### Os tres bancos (etapa 11, ajuste 1)
 
-`roteiros_dev` (o padrao do `.env.example`) e o do dia a dia, reset e teste podem apagar a
-vontade. `roteiros_teste` e um segundo banco isolado para rodar teste sem mexer no que voce
-esta explorando manualmente no `roteiros_dev` no momento. O nome `roteiros`, sem sufixo, e
-reservado para um banco de trabalho com dado real (por exemplo, coletado com credito de API de
-verdade); `resetarSchema` recusa esse nome exato no codigo, para reset por engano parar de ser
-possivel mesmo esquecendo a regra.
+`roteiros_dev` (o padrao do `.env.example`) e o do dia a dia. `roteiros_teste` e um segundo
+banco isolado para rodar teste sem mexer no que voce esta explorando manualmente no
+`roteiros_dev` no momento. O nome `roteiros`, sem sufixo, e reservado para um banco de trabalho
+com dado real (por exemplo, coletado com credito de API de verdade).
+
+`resetarSchema` (usado pelo `db:reset`, pelos testes e pelo e2e) so apaga banco de teste: nome
+terminado em `_teste`, `_revisao` ou `_ci` (e variacoes, como `roteiros_teste_aba`), ou o
+`postgres` da CI. O `roteiros_dev` so e apagado com a confirmacao na linha do comando:
+
+```bash
+DB_RESET_CONFIRMA=roteiros_dev npm run db:reset
+```
+
+No PowerShell: `$env:DB_RESET_CONFIRMA="roteiros_dev"; npm run db:reset`. Nao grave essa
+variavel no `.env`, senao a trava deixa de valer. `npm run test` e `npm run test:e2e` tambem
+apagam o banco para onde `DATABASE_URL` aponta: rode os dois com a URL de um banco `_teste`.
 
 ## Qualidade
 

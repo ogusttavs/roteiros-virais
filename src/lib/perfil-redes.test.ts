@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { comArroba, limparCampoPerfil, perfilPareceValido, semBarrasNoFim, TAMANHO_MAXIMO_DO_CAMPO_DE_PERFIL } from "./perfil-redes";
+import { chaveDoPerfil, comArroba, limparCampoPerfil, perfilPareceValido, semBarrasNoFim, TAMANHO_MAXIMO_DO_CAMPO_DE_PERFIL } from "./perfil-redes";
 
 describe("comArroba", () => {
   it("Instagram e TikTok guardam sem arroba: ganha um", () => {
@@ -85,5 +85,53 @@ describe("semBarrasNoFim", () => {
     expect(semBarrasNoFim("///")).toBe("");
     expect(semBarrasNoFim("")).toBe("");
     expect(semBarrasNoFim("sem barra")).toBe("sem barra");
+  });
+});
+
+describe("chaveDoPerfil (a mesma conta escrita de jeitos diferentes)", () => {
+  it("arroba, maiuscula, espaco, barra e endereco, com ou sem https, dao a mesma chave", () => {
+    for (const escrito of ["@Loja.Exemplo", "loja.exemplo", "  Loja.Exemplo  ", "loja.exemplo/", "https://www.instagram.com/Loja.Exemplo/?hl=pt", "instagram.com/loja.exemplo", "www.instagram.com/loja.exemplo/reels/"]) {
+      expect(chaveDoPerfil(escrito, "instagram")).toBe("loja.exemplo");
+    }
+  });
+
+  it("YouTube: @ ou endereco do canal viram a mesma chave; o endereco por id fica com o id", () => {
+    expect(chaveDoPerfil("@CanalExemplo", "youtube")).toBe("canalexemplo");
+    expect(chaveDoPerfil("https://youtube.com/@canalexemplo/videos", "youtube")).toBe("canalexemplo");
+    expect(chaveDoPerfil("youtube.com/channel/UCabc123", "youtube")).toBe("ucabc123");
+    expect(chaveDoPerfil("youtube.com/c/CanalExemplo", "youtube")).toBe("canalexemplo");
+  });
+
+  it("TikTok: com o @ no endereco", () => {
+    expect(chaveDoPerfil("https://www.tiktok.com/@Loja.Exemplo?lang=pt", "tiktok")).toBe("loja.exemplo");
+  });
+
+  it("endereco de outra rede nao e lido como perfil desta, e vazio continua vazio", () => {
+    expect(chaveDoPerfil("https://youtube.com/@canal", "instagram")).not.toBe("canal");
+    expect(chaveDoPerfil("", "instagram")).toBe("");
+    expect(chaveDoPerfil("   @  ", "youtube")).toBe("");
+    expect(chaveDoPerfil("instagram.com/", "instagram")).toBe("");
+  });
+
+  it("le o que a tela grava quando colam um endereco (um @ na frente dele)", () => {
+    for (const colado of ["youtube.com/@CanalExemplo", "youtube.com/c/CanalExemplo", "https://www.youtube.com/user/CanalExemplo"]) {
+      const gravado = limparCampoPerfil(colado, "youtube");
+      expect(chaveDoPerfil(gravado, "youtube"), gravado).toBe("canalexemplo");
+    }
+  });
+
+  it("link de stories ou de compartilhar do Instagram: o nome vem depois", () => {
+    expect(chaveDoPerfil("instagram.com/stories/loja.exemplo/3001", "instagram")).toBe("loja.exemplo");
+    expect(chaveDoPerfil(limparCampoPerfil("https://www.instagram.com/_u/loja.exemplo?igsh=1", "instagram"), "instagram")).toBe("loja.exemplo");
+  });
+
+  it("link que nao diz de quem e (publicacao, destaque) nao vira o nome de ninguem", () => {
+    for (const link of ["instagram.com/p/Abc123", "instagram.com/reel/Abc123", "instagram.com/stories/highlights/3001"]) {
+      expect(chaveDoPerfil(link, "instagram"), link).toBe("");
+    }
+  });
+
+  it("nomes parecidos continuam diferentes", () => {
+    expect(chaveDoPerfil("minha.loja", "instagram")).not.toBe(chaveDoPerfil("minhaloja", "instagram"));
   });
 });

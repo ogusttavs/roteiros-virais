@@ -66,6 +66,7 @@ import { iniciarEdicao, mesDeBrasilia, receberVideoDaEdicao, usoDoMes } from "@/
 import { fraseDaEdicao } from "@/textos/edicao";
 
 import { resetarSchema } from "../../scripts/resetar-schema";
+import { mentirTabelas } from "../fixtures/mentir-tabelas";
 
 const { POST: abrirRota } = await import("@/app/api/edicao/route");
 const { GET: lerRota } = await import("@/app/api/edicao/[id]/route");
@@ -108,8 +109,12 @@ async function gerarVideos(): Promise<Record<string, Buffer>> {
   // A2 (26/11/2026): a lista do ffmpeg com nome de vídeo; e uma caixa `ftyp` de verdade seguida de lixo (passa pelos bytes, o ffprobe é quem recusa).
   await writeFile(g("lista.mp4"), Buffer.from("ffconcat version 1.0\nfile 'ed-1.video'\n"));
   await writeFile(g("ftyp-quebrado.mp4"), Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftypisom"), Buffer.alloc(200, 7)]));
+  // Mais faixas do que o ffprobe abre, e um vídeo bom cujas tabelas de amostras mentem.
+  ffmpeg("-i", g("bom.mp4"), "-map", "0:v", ...Array.from({ length: 20 }, () => ["-map", "0:a"]).flat(), "-c", "copy", g("faixas-demais.mp4"));
+  ffmpeg("-i", g("bom.mp4"), "-c", "copy", "-movflags", "+faststart", g("rapido.mp4"));
+  mentirTabelas(g("rapido.mp4"), g("mentiroso.mp4"), 1_390_000);
   const saida: Record<string, Buffer> = {};
-  for (const nome of ["bom", "quatro-k", "mudo", "curto", "longo", "girado", "falso", "lista", "ftyp-quebrado"]) saida[nome] = await readFile(g(`${nome}.mp4`));
+  for (const nome of ["bom", "quatro-k", "mudo", "curto", "longo", "girado", "falso", "lista", "ftyp-quebrado", "faixas-demais", "mentiroso"]) saida[nome] = await readFile(g(`${nome}.mp4`));
   return saida;
 }
 
@@ -431,6 +436,8 @@ describe("vídeo recusado", () => {
     { nome: "um arquivo que não é vídeo", video: "falso", codigo: "arquivo-tipo" },
     { nome: "uma lista do ffmpeg com extensão de vídeo", video: "lista", codigo: "arquivo-tipo" },
     { nome: "começa como MP4 mas o ffprobe não abre", video: "ftyp-quebrado", codigo: "nao-abriu" },
+    { nome: "21 faixas", video: "faixas-demais", codigo: "nao-abriu" },
+    { nome: "tabela de amostras que mente", video: "mentiroso", codigo: "nao-abriu" },
   ];
 
   for (const caso of casos) {

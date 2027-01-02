@@ -16,7 +16,7 @@ import { resetarSchema } from "../../scripts/resetar-schema";
 const mockFetch = vi.fn();
 vi.stubGlobal("fetch", mockFetch);
 
-type Canal = { id: string; country?: string; playlistId: string; respostaUploadsComErro?: string };
+type Canal = { id: string; apelido?: string; country?: string; playlistId: string; respostaUploadsComErro?: string };
 type VideoFixture = { id: string; publicadoHaDias?: number; duracaoS?: number; views?: string; idioma?: string; titulo: string };
 
 function respostaJson(corpo: unknown, status = 200): Response {
@@ -47,7 +47,7 @@ function mockYoutube(handleParaCanal: Record<string, Canal | null>, videosPorCan
         items: [
           {
             id: canal.id,
-            snippet: { title: `[exemplo] canal ${canal.id}`, country: canal.country },
+            snippet: { title: `[exemplo] canal ${canal.id}`, customUrl: canal.apelido, country: canal.country },
             contentDetails: { relatedPlaylists: { uploads: canal.playlistId } },
           },
         ],
@@ -305,7 +305,7 @@ describe("virarContaDoSetor", () => {
       { "@viranaoqualificado": { id: "canal-vira-nao-qualificado", country: "BR", playlistId: "pl-vira-nao-qualificado" } },
       { "canal-vira-nao-qualificado": videosBonsPadrao("vira-nao-qualificado") },
     );
-    await rodarAnalisarPerfil(payload(clienteId, "@viranaoqualificado"));
+    await rodarAnalisarPerfil(payload(clienteId, "@viranaoqualificado", { origem: "citado", tipoCitado: "concorrente" }));
     const linha = await linhaAnalisada(clienteId, "@viranaoqualificado");
 
     await expect(virarContaDoSetor(linha!.id)).rejects.toThrow("nao passou na regua do setor");
@@ -317,20 +317,74 @@ describe("virarContaDoSetor", () => {
       { "@virasemsetor": { id: "canal-vira-sem-setor", country: "BR", playlistId: "pl-vira-sem-setor" } },
       { "canal-vira-sem-setor": videosBonsPadrao("vira-sem-setor") },
     );
-    await rodarAnalisarPerfil(payload(clienteId, "@virasemsetor"));
+    await rodarAnalisarPerfil(payload(clienteId, "@virasemsetor", { origem: "citado", tipoCitado: "concorrente" }));
     await db().update(perfisAnalisados).set({ qualificaParaSetor: true }).where(and(eq(perfisAnalisados.clienteId, clienteId), eq(perfisAnalisados.handle, "@virasemsetor")));
     const linha = await linhaAnalisada(clienteId, "@virasemsetor");
 
     await expect(virarContaDoSetor(linha!.id)).rejects.toThrow("nao tem um setor");
   });
 
-  it("promove: cria a conta vigiada do setor com origem indicada, grava os videos, marca viraDoSetorEm", async () => {
+  it("recusa o perfil da propria marca mesmo qualificado, sem perguntar nada a rede (secao 4 dos termos)", async () => {
+    const clienteId = await criarClienteComNicho("vira-propria", nichoLimpezaId);
+    mockYoutube(
+      { "@virapropria": { id: "canal-vira-propria", country: "BR", playlistId: "pl-vira-propria" } },
+      { "canal-vira-propria": videosBonsPadrao("vira-propria") },
+    );
+    await rodarAnalisarPerfil(payload(clienteId, "@virapropria"));
+    await db().update(perfisAnalisados).set({ qualificaParaSetor: true }).where(and(eq(perfisAnalisados.clienteId, clienteId), eq(perfisAnalisados.handle, "@virapropria")));
+    const linha = await linhaAnalisada(clienteId, "@virapropria");
+    mockFetch.mockClear();
+
+    await expect(virarContaDoSetor(linha!.id)).rejects.toThrow("de uma marca do aplicativo");
+
+    expect(mockFetch).not.toHaveBeenCalled();
+    expect(await db().select().from(contas).where(eq(contas.handle, "canal-vira-propria"))).toHaveLength(0);
+  });
+
+  it("recusa o perfil citado que e o canal de uma marca do app, escrito de outro jeito", async () => {
+    const dona = await criarClienteComNicho("vira-dona-do-canal", nichoLimpezaId);
+    await db().update(clientes).set({ perfis: { instagram: null, tiktok: null, youtube: "https://www.youtube.com/@CanalDaDona" } }).where(eq(clientes.id, dona));
+    const quemCita = await criarClienteComNicho("vira-quem-cita", nichoLimpezaId);
+    mockYoutube(
+      { "@canaldadona": { id: "canal-vira-da-dona", country: "BR", playlistId: "pl-vira-da-dona" } },
+      { "canal-vira-da-dona": videosBonsPadrao("vira-da-dona") },
+    );
+    await rodarAnalisarPerfil(payload(quemCita, "@canaldadona", { origem: "citado", tipoCitado: "concorrente" }));
+    const linha = await linhaAnalisada(quemCita, "@canaldadona");
+    expect(linha?.qualificaParaSetor).toBe(true);
+    mockFetch.mockClear();
+
+    await expect(virarContaDoSetor(linha!.id)).rejects.toThrow("de uma marca do aplicativo");
+
+    expect(mockFetch).not.toHaveBeenCalled();
+    expect(await db().select().from(contas).where(eq(contas.handle, "canal-vira-da-dona"))).toHaveLength(0);
+  });
+
+  it.each([
+    ["a marca gravou o endereco /channel/ e outra cita o @", "@youtube.com/channel/UCdaDonaPorId", "@canalporid", { id: "UCdaDonaPorId" }],
+    ["a marca gravou o @ e outra cita o id do canal", "@CanalRealDaDona", "UCporApelido", { id: "UCporApelido", apelido: "@CanalRealDaDona" }],
+  ])("recusa na promocao pelo que a rede devolve do canal: %s", async (_caso, gravado, citado, canal) => {
+    const prefixo = `vira-${canal.id.toLowerCase()}`;
+    const dona = await criarClienteComNicho(`${prefixo}-dona`, nichoLimpezaId);
+    await db().update(clientes).set({ perfis: { instagram: null, tiktok: null, youtube: gravado } }).where(eq(clientes.id, dona));
+    const quemCita = await criarClienteComNicho(`${prefixo}-cita`, nichoLimpezaId);
+    mockYoutube({ [citado]: { ...canal, country: "BR", playlistId: `pl-${prefixo}` } }, { [canal.id]: videosBonsPadrao(prefixo) });
+    await rodarAnalisarPerfil(payload(quemCita, citado, { origem: "citado", tipoCitado: "concorrente" }));
+    const linha = await linhaAnalisada(quemCita, citado);
+    expect(linha?.qualificaParaSetor).toBe(true);
+
+    await expect(virarContaDoSetor(linha!.id)).rejects.toThrow("de uma marca do aplicativo");
+
+    expect(await db().select().from(contas).where(eq(contas.handle, canal.id))).toHaveLength(0);
+  });
+
+  it("promove o concorrente citado: cria a conta vigiada do setor com origem indicada, grava os videos, marca viraDoSetorEm", async () => {
     const clienteId = await criarClienteComNicho("vira-ok", nichoLimpezaId);
     mockYoutube(
       { "@viraok": { id: "canal-vira-ok", country: "BR", playlistId: "pl-vira-ok" } },
       { "canal-vira-ok": videosBonsPadrao("vira-ok") },
     );
-    await rodarAnalisarPerfil(payload(clienteId, "@viraok"));
+    await rodarAnalisarPerfil(payload(clienteId, "@viraok", { origem: "citado", tipoCitado: "concorrente" }));
     const linhaAntes = await linhaAnalisada(clienteId, "@viraok");
     expect(linhaAntes?.qualificaParaSetor).toBe(true);
     expect(linhaAntes?.viraDoSetorEm).toBeNull();
