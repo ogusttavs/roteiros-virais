@@ -40,6 +40,7 @@ import { CampoDoPedido } from "./_pecas/CampoDoPedido";
 import { Capa } from "./_pecas/Capa";
 import { corDaCapa } from "./_pecas/capa-cor";
 import { cancelarAction, criarAction, lerVideoAction } from "./acoes";
+import { conferirEnvio, ENVIO_EM_ABERTO_ATE_MS, ESPERA_POR_RESPOSTA_MS, perguntarPeloVideo, type PerguntaEmVoo, type SituacaoDoEnvio } from "./conferir-envio";
 import { enviarVideos, lerDuracaoDoVideo, type ArquivoParaEnviar, type ResultadoDoEnvio } from "./enviar-videos";
 import { enviarVideosDeExemplo } from "./enviar-videos-de-exemplo";
 import styles from "./NovoVideo.module.css";
@@ -105,6 +106,8 @@ export function NovoVideo({ aberto, aoFechar, fecharENavegar, aoMudarOcupado, co
   const [fase, setFase] = useState<"preencher" | "enviando">("preencher");
   const [criando, setCriando] = useState(false);
   const [subindo, setSubindo] = useState(false);
+  /** A conexão caiu no envio e a tela está perguntando ao servidor o que houve. */
+  const [conferindo, setConferindo] = useState(false);
   const [erro, setErro] = useState<AvisoDeErro | null>(null);
   const [progresso, setProgresso] = useState<number[]>([]);
   const arquivos = useRef(new Map<string, File>());
@@ -116,8 +119,10 @@ export function NovoVideo({ aberto, aoFechar, fecharENavegar, aoMudarOcupado, co
   /** Trava o clique duplo: o estado só muda na próxima pintura, e o segundo toque pode chegar antes. */
   const emCurso = useRef(false);
   const tentativa = useRef(0);
-  /** O pedido da tentativa anterior que ninguém confirmou desfeito (a rede caiu, a pessoa cancelou): é resolvido antes de pedir outro. */
-  const pendente = useRef<{ videoId: string; arquivo: File | undefined } | null>(null);
+  /** O pedido da tentativa anterior que ninguém confirmou desfeito (a rede caiu, a pessoa cancelou): é resolvido antes de pedir outro. `caiuEm`: a conexão caiu depois que o arquivo foi inteiro. */
+  const pendente = useRef<{ videoId: string; arquivo: File | undefined; caiuEm?: number } | null>(null);
+  const perguntaEmVoo: PerguntaEmVoo = useRef(null);
+  const desmontado = useRef(false);
 
   // O que o servidor de verdade aceita hoje vem no contexto, e a tela só oferece isso.
   const { videosPorEdicao, roteiroObrigatorio, jeitos: jeitosLigados } = contexto.ligado;
@@ -126,7 +131,7 @@ export function NovoVideo({ aberto, aoFechar, fecharENavegar, aoMudarOcupado, co
   const tituloDoEnvio = um ? t.um.envioTitulo : t.envio.titulo;
 
   // Fechar ou recarregar a página com o pedido indo ou o arquivo subindo pergunta antes.
-  const ocupadoNoServidor = criando || subindo;
+  const ocupadoNoServidor = criando || subindo || conferindo;
   useEffect(() => {
     if (!ocupadoNoServidor) return;
     function avisar(evento: BeforeUnloadEvent) {
@@ -137,7 +142,13 @@ export function NovoVideo({ aberto, aoFechar, fecharENavegar, aoMudarOcupado, co
     return () => window.removeEventListener("beforeunload", avisar);
   }, [ocupadoNoServidor]);
   // Saiu da tela com o envio andando: ele para.
-  useEffect(() => () => aborto.current?.abort(), []);
+  useEffect(() => {
+    desmontado.current = false;
+    return () => {
+      desmontado.current = true;
+      aborto.current?.abort();
+    };
+  }, []);
 
   // O botão com o foco sai da tela quando o envio começa ou volta: o foco vai para o botão do rodapé de agora, para o teclado e o leitor de tela não se perderem.
   useEffect(() => {
@@ -220,16 +231,57 @@ export function NovoVideo({ aberto, aoFechar, fecharENavegar, aoMudarOcupado, co
       .catch(() => aoNaoConfirmar?.());
   }
 
-  /** O vídeo de uma tentativa anterior já chegou ao servidor (a resposta é que se perdeu)? */
+  const perguntar = (videoId: string, limiteMs: number, sinal?: AbortSignal) => perguntarPeloVideo(perguntaEmVoo, videoId, lerVideoAction, limiteMs, sinal);
+
+  /** O vídeo de uma tentativa anterior já chegou ao servidor (a resposta é que se perdeu)? Sem resposta, o pedido que vem a seguir decide. */
   async function chegouAoServidor(videoId: string): Promise<boolean> {
+    return (await perguntar(videoId, ESPERA_POR_RESPOSTA_MS)).tipo === "chegou";
+  }
+
+  /** A pessoa cancelou o envio (antes de terminar, ou enquanto a tela conferia). */
+  function avisarCancelado(videoId: string, arquivo: File | undefined, desta: number) {
+    setFase("preencher");
+    setErro({ frase: t.envio.cancelado });
+    desfazerDepois(videoId, arquivo, () => {
+      if (tentativa.current === desta) setErro({ frase: t.envio.canceladoSemDesfazer });
+    });
+  }
+
+  /** A conexão caiu no envio: pergunta ao servidor o que houve antes de dizer qualquer coisa. Só desfaz o que com certeza não chegou inteiro. */
+  async function depoisDaQueda(videoId: string, arquivo: File | undefined, enviouTudo: boolean) {
+    const desta = tentativa.current;
+    const controle = new AbortController();
+    aborto.current = controle;
+    // Guardado antes de perguntar: se algo interromper aqui, o próximo toque resolve.
+    pendente.current = { videoId, arquivo, caiuEm: enviouTudo ? Date.now() : undefined };
+    setConferindo(true);
+    let situacao: SituacaoDoEnvio;
     try {
-      const lido = await lerVideoAction(videoId);
-      return lido?.ok === true && lido.dado.video.estado !== "enviando" && lido.dado.video.estado !== "falhou";
-    } catch (falha) {
-      unstable_rethrow(falha);
-      // Sem resposta, o pedido que vem a seguir decide.
-      return false;
+      situacao = await conferirEnvio({ perguntar: (limiteMs) => perguntar(videoId, limiteMs, controle.signal), enviouTudo, sinal: controle.signal });
+    } finally {
+      aborto.current = null;
+      setConferindo(false);
     }
+    if (situacao.tipo === "chegou") return abrirVideo(videoId);
+    // Quem saiu da tela não cancelou nada: o vídeo pode ter chegado.
+    if (situacao.tipo === "parada") return desmontado.current ? undefined : avisarCancelado(videoId, arquivo, desta);
+    setFase("preencher");
+    if (situacao.tipo === "sumiu") {
+      pendente.current = null;
+      return setErro({ frase: fraseDaEdicao("envio-cancelado") });
+    }
+    // O servidor recusou o vídeo por outro motivo: vale o dele, e não há o que desfazer.
+    if (situacao.tipo === "falhou" && situacao.falha && situacao.falha !== "envio-interrompido") {
+      pendente.current = null;
+      return setErro({ frase: fraseDaEdicao(situacao.falha) });
+    }
+    // O app só diz que está sem conexão quando o servidor não respondeu.
+    const avisarDaQueda = (frase: string) => setErro({ frase: situacao.tipo === "sem-resposta" ? tratarFalha(new TypeError("Failed to fetch"), t.envio.falhou, frase) : frase });
+    // Pode estar inteiro no servidor: nada é desfeito, e o próximo toque confere de novo.
+    if (enviouTudo && situacao.tipo === "recebendo") return setErro({ frase: t.envio.aindaRecebendo });
+    if (enviouTudo && situacao.tipo === "sem-resposta") return avisarDaQueda(t.envio.semConferir);
+    avisarDaQueda(t.envio.caiu);
+    desfazerDepois(videoId, arquivo);
   }
 
   /**
@@ -286,18 +338,12 @@ export function NovoVideo({ aberto, aoFechar, fecharENavegar, aoMudarOcupado, co
     setSubindo(false);
 
     if (resultado.ok) return abrirVideo(videoId);
-    setFase("preencher");
     const arquivo = lista[0]?.arquivo;
+    // A tela segue no envio enquanto confere o que houve.
+    if (resultado.motivo === "rede") return depoisDaQueda(videoId, arquivo, resultado.enviouTudo);
+    setFase("preencher");
     if (resultado.motivo === "recusado") return tratarRecusa(videoId, arquivo, resultado);
-    if (resultado.motivo === "rede") {
-      setErro({ frase: tratarFalha(new TypeError("Failed to fetch"), t.envio.falhou, t.envio.caiu) });
-      return desfazerDepois(videoId, arquivo);
-    }
-    const desta = tentativa.current;
-    setErro({ frase: t.envio.cancelado });
-    desfazerDepois(videoId, arquivo, () => {
-      if (tentativa.current === desta) setErro({ frase: t.envio.canceladoSemDesfazer });
-    });
+    avisarCancelado(videoId, arquivo, tentativa.current);
   }
 
   async function enviar() {
@@ -317,8 +363,16 @@ export function NovoVideo({ aberto, aoFechar, fecharENavegar, aoMudarOcupado, co
     try {
       const arquivoAtual = lista[0]?.arquivo;
       const anterior = pendente.current;
-      // A resposta do envio anterior pode ter se perdido com o vídeo já no servidor: abre em vez de mandar (e gastar) de novo.
-      if (anterior && anterior.arquivo === arquivoAtual && (await chegouAoServidor(anterior.videoId))) return abrirVideo(anterior.videoId);
+      if (anterior && anterior.arquivo === arquivoAtual) {
+        const situacao = await perguntar(anterior.videoId, ESPERA_POR_RESPOSTA_MS);
+        // A resposta do envio anterior pode ter se perdido com o vídeo já no servidor: abre em vez de mandar (e gastar) de novo.
+        if (situacao.tipo === "chegou") return abrirVideo(anterior.videoId);
+        // O arquivo foi inteiro e o servidor ainda não acabou: pedir outro agora desfaria um vídeo que pode estar inteiro.
+        const emAberto = anterior.caiuEm !== undefined && Date.now() - anterior.caiuEm < ENVIO_EM_ABERTO_ATE_MS;
+        if (emAberto && situacao.tipo === "recebendo") return setErro({ frase: t.envio.aindaRecebendo });
+        // Com a pergunta anterior ainda no ar, qualquer outra ação entraria na fila atrás dela e prenderia o botão.
+        if (situacao.tipo === "sem-resposta" && (emAberto || perguntaEmVoo.current)) return setErro({ frase: anterior.caiuEm === undefined ? t.envio.caiu : t.envio.semConferir });
+      }
       // Pedir de novo o mesmo pedido devolve o mesmo vídeo enquanto o arquivo não começou a subir, sem gastar outra edição.
       let resposta = await criarAction(pedido);
       if (resposta && !resposta.ok && resposta.codigo === "em-andamento" && pendente.current) {
@@ -411,23 +465,26 @@ export function NovoVideo({ aberto, aoFechar, fecharENavegar, aoMudarOcupado, co
               {rascunho.videos.map((v, i) => {
                 const p = progresso[i] ?? 0;
                 const aVez = progresso.findIndex((x) => x < 100);
-                const estado = p >= 100 ? t.envio.enviado : i > aVez && p === 0 ? t.envio.esperando : t.envio.enviando(p);
+                const estado = conferindo ? t.envio.conferindo : p >= 100 ? t.envio.enviado : i > aVez && p === 0 ? t.envio.esperando : t.envio.enviando(p);
                 return (
                   <li key={v.chave} className={styles.envioItem}>
                     <Capa capaUrl={null} cor={corDaCapa(v.chave)} className={styles.miniCapa} />
                     <span>
                       <strong>{dosVideos.nomeDoVideo(i + 1)}</strong>
                       <span className={styles.estadoDoEnvio}>
-                        {p >= 100 ? <Check size={16} strokeWidth={2.5} aria-hidden="true" /> : null}
+                        {p >= 100 && !conferindo ? <Check size={16} strokeWidth={2.5} aria-hidden="true" /> : null}
                         {estado}
                       </span>
-                      {p < 100 ? <Barra valor={p} rotulo={um ? t.um.progresso : t.envio.progresso(i + 1)} /> : null}
+                      {p < 100 && !conferindo ? <Barra valor={p} rotulo={um ? t.um.progresso : t.envio.progresso(i + 1)} /> : null}
                     </span>
                   </li>
                 );
               })}
             </ul>
-            <Aviso>{t.envio.naoFechar}</Aviso>
+            {/* A região fica na tela durante todo o envio, para o leitor de tela anunciar quando o texto muda. */}
+            <div role="status">
+              <Aviso>{conferindo ? t.envio.conferindoAviso : t.envio.naoFechar}</Aviso>
+            </div>
           </section>
         ) : (
           <>
