@@ -1,6 +1,6 @@
 /**
  * E47 PR 2: o que o `ffprobe` diz do vídeo bruto que a pessoa mandou, e se a edição o aceita. `interpretarSondagem` e `recusaDaSondagem` são puras (testadas sem processo); `sondarVideo`
- * chama o `ffprobe` com tempo limite. Nada daqui lê a imagem ou o som: só o cabeçalho do arquivo.
+ * chama o `ffprobe` com tempo limite. Nada daqui lê a imagem ou o som: só o cabeçalho do arquivo (`OPCOES_SO_DO_CABECALHO`).
  *
  * O iPhone grava em pé como 1920x1080 com uma rotação de 90 graus gravada no arquivo (ou 1080x1920 sem rotação, conforme a versão). A imagem que a pessoa vê é a girada; é dela que sai o
  * "1080p" (lado menor) conferido aqui, e é ela que o render vai usar.
@@ -9,7 +9,7 @@ import { LIMITES_DA_EDICAO } from "@/config/edicao";
 import { executarComLimite, type ExecutorDeProcesso } from "@/jobs/processo";
 import type { CodigoDaEdicao } from "@/textos/edicao";
 
-import { OPCOES_DE_ENTRADA_SEGURA } from "./entrada-segura";
+import { OPCOES_DE_ENTRADA_SEGURA, OPCOES_SO_DO_CABECALHO } from "./entrada-segura";
 
 export class ErroDeSondagem extends Error {
   constructor(mensagem: string) {
@@ -27,9 +27,14 @@ export type Sondagem = {
   rotacao: number;
   temVideo: boolean;
   temAudio: boolean;
+  /** Todas as faixas do arquivo (vídeo, som e dados) e quantas delas são de vídeo. */
+  faixas?: number;
+  faixasDeVideo?: number;
+  /** As faixas de vídeo além da principal, sem as capas: a conferência de tamanho vale para todas, porque o ffmpeg abre todas. */
+  outrosVideos?: { largura: number; altura: number }[];
 };
 
-type Fluxo = { codec_type?: string; width?: number; height?: number; duration?: string; tags?: { rotate?: string }; side_data_list?: { rotation?: number }[] };
+type Fluxo = { codec_type?: string; width?: number; height?: number; duration?: string; tags?: { rotate?: string }; side_data_list?: { rotation?: number }[]; disposition?: { attached_pic?: number } };
 type SaidaDoFfprobe = { streams?: Fluxo[]; format?: { duration?: string } };
 
 function rotacaoDoFluxo(fluxo: Fluxo): number {
@@ -49,35 +54,39 @@ export function interpretarSondagem(saida: string): Sondagem {
     throw new ErroDeSondagem("o ffprobe nao devolveu um JSON");
   }
   const fluxos = Array.isArray(dados.streams) ? dados.streams : [];
-  const video = fluxos.find((f) => f.codec_type === "video" && Number.isFinite(f.width) && Number.isFinite(f.height));
+  const deVideo = fluxos.filter((f) => f.codec_type === "video");
+  // A capa (`attached_pic`) conta como faixa, mas não é o vídeo.
+  const [video, ...outros] = deVideo.filter((f) => f.disposition?.attached_pic !== 1 && Number.isFinite(f.width) && Number.isFinite(f.height));
+  const contagem = { faixas: fluxos.length, faixasDeVideo: deVideo.length, outrosVideos: outros.map((f) => ({ largura: f.width as number, altura: f.height as number })) };
   const temAudio = fluxos.some((f) => f.codec_type === "audio");
   const duracao = Number(dados.format?.duration ?? video?.duration);
   if (!Number.isFinite(duracao) || duracao <= 0) {
-    if (!video) return { duracaoS: 0, largura: 0, altura: 0, rotacao: 0, temVideo: false, temAudio };
+    if (!video) return { duracaoS: 0, largura: 0, altura: 0, rotacao: 0, temVideo: false, temAudio, ...contagem };
     throw new ErroDeSondagem("o ffprobe nao devolveu uma duracao valida");
   }
-  if (!video) return { duracaoS: duracao, largura: 0, altura: 0, rotacao: 0, temVideo: false, temAudio };
+  if (!video) return { duracaoS: duracao, largura: 0, altura: 0, rotacao: 0, temVideo: false, temAudio, ...contagem };
   const rotacao = rotacaoDoFluxo(video);
   const deLado = rotacao === 90 || rotacao === 270;
   const largura = deLado ? (video.height as number) : (video.width as number);
   const altura = deLado ? (video.width as number) : (video.height as number);
-  return { duracaoS: duracao, largura, altura, rotacao, temVideo: true, temAudio };
+  return { duracaoS: duracao, largura, altura, rotacao, temVideo: true, temAudio, ...contagem };
 }
 
 /** O motivo (a frase está em `textos/edicao.ts`) de a edição não aceitar este vídeo, ou `null` se ele serve. */
 export function recusaDaSondagem(s: Sondagem): CodigoDaEdicao | null {
   if (!s.temVideo) return "sem-video";
+  // Antes de o worker e o render abrirem: arquivo com faixas demais não é de um celular.
+  if ((s.faixas ?? 0) > LIMITES_DA_EDICAO.faixasMax || (s.faixasDeVideo ?? 0) > LIMITES_DA_EDICAO.faixasDeVideoMax) return "nao-abriu";
   if (s.duracaoS > LIMITES_DA_EDICAO.duracaoMaxS + LIMITES_DA_EDICAO.duracaoToleranciaS) return "longo";
   if (s.duracaoS < LIMITES_DA_EDICAO.duracaoMinS) return "curto";
-  const ladoMenor = Math.min(s.largura, s.altura);
-  const ladoMaior = Math.max(s.largura, s.altura);
-  if (ladoMenor > LIMITES_DA_EDICAO.ladoMenorMax || ladoMaior > LIMITES_DA_EDICAO.ladoMaiorMax) return "qualidade-alta";
+  const grande = (v: { largura: number; altura: number }) => Math.min(v.largura, v.altura) > LIMITES_DA_EDICAO.ladoMenorMax || Math.max(v.largura, v.altura) > LIMITES_DA_EDICAO.ladoMaiorMax;
+  if ([s, ...(s.outrosVideos ?? [])].some(grande)) return "qualidade-alta";
   if (!s.temAudio) return "sem-som";
   return null;
 }
 
 export function argumentosDoFfprobe(caminho: string): string[] {
-  return ["-v", "error", ...OPCOES_DE_ENTRADA_SEGURA, "-print_format", "json", "-show_format", "-show_streams", caminho];
+  return ["-v", "error", ...OPCOES_DE_ENTRADA_SEGURA, ...OPCOES_SO_DO_CABECALHO, "-print_format", "json", "-show_format", "-show_streams", caminho];
 }
 
 const LIMITE_DO_FFPROBE_MS = 30_000;

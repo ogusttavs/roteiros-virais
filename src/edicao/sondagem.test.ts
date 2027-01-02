@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { argumentosDoAudio } from "./audio";
-import { comecaComoMp4OuMov } from "./entrada-segura";
+import { comecaComoMp4OuMov, OPCOES_DE_DECODIFICACAO_SEGURA, OPCOES_DE_ENTRADA_SEGURA, OPCOES_SO_DO_CABECALHO } from "./entrada-segura";
 import { argumentosDoFfprobe, ErroDeSondagem, interpretarSondagem, recusaDaSondagem, sondarVideo } from "./sondagem";
 
 function saida(opcoes: { largura?: number; altura?: number; duracao?: string; rotacaoLado?: number; rotacaoTag?: string; audio?: boolean; video?: boolean }): string {
@@ -22,7 +22,7 @@ function saida(opcoes: { largura?: number; altura?: number; duracao?: string; ro
 
 describe("interpretarSondagem", () => {
   it("vídeo em pé comum: duração, tamanho, som", () => {
-    expect(interpretarSondagem(saida({}))).toEqual({ duracaoS: 42.5, largura: 1080, altura: 1920, rotacao: 0, temVideo: true, temAudio: true });
+    expect(interpretarSondagem(saida({}))).toEqual({ duracaoS: 42.5, largura: 1080, altura: 1920, rotacao: 0, temVideo: true, temAudio: true, faixas: 2, faixasDeVideo: 1, outrosVideos: [] });
   });
 
   it("iPhone em pé: 1920x1080 com rotação de 90 vira 1080x1920 como a pessoa vê (rotação nova e antiga)", () => {
@@ -100,10 +100,12 @@ describe("entrada segura (A2, 26/11/2026)", () => {
     const a = argumentosDoFfprobe("/v/a.video");
     expect(a.join(" ")).toContain("-protocol_whitelist file -f mov");
     expect(a.indexOf("-protocol_whitelist")).toBeLessThan(a.indexOf("/v/a.video"));
+    for (const opcao of OPCOES_SO_DO_CABECALHO) expect(a.indexOf(opcao)).toBeLessThan(a.indexOf("/v/a.video"));
+    expect(a).toEqual(expect.arrayContaining([...OPCOES_SO_DO_CABECALHO]));
   });
   it("o ffmpeg do áudio leva o formato fixo e a lista de protocolos antes do -i", () => {
     const a = argumentosDoAudio("/v/a.video", "/t/a.wav", "/t/a.pcm");
-    expect(a.slice(a.indexOf("-protocol_whitelist"), a.indexOf("-i") + 2)).toEqual(["-protocol_whitelist", "file", "-f", "mov", "-i", "/v/a.video"]);
+    expect(a.slice(a.indexOf("-max_alloc"), a.indexOf("-i") + 2)).toEqual([...OPCOES_DE_DECODIFICACAO_SEGURA, ...OPCOES_DE_ENTRADA_SEGURA, "-i", "/v/a.video"]);
   });
   it("só começa como MP4 ou MOV o que tem uma caixa conhecida nos bytes 4 a 8", () => {
     const caixa = (nome: string) => new Uint8Array([0, 0, 0, 24, ...Buffer.from(nome)]);
