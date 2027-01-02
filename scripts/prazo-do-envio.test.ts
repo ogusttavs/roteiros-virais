@@ -40,14 +40,14 @@ function subir(env: Record<string, string>) {
 }
 
 /** Declara `bytes` e manda um a cada 100 ms. Devolve o que o servidor respondeu e em quanto tempo a resposta terminou ou a conexão caiu. */
-function mandarDevagar(porta: number, caminho: string, bytes: number): Promise<{ resposta: string; ms: number }> {
+function mandarDevagar(porta: number, caminho: string, bytes: number, metodo = "PUT"): Promise<{ resposta: string; ms: number }> {
   return new Promise((resolver) => {
     const inicio = Date.now();
     let resposta = "";
     let mandados = 0;
     let relogio: ReturnType<typeof setInterval> | undefined;
     const socket = connect(porta, "127.0.0.1", () => {
-      socket.write(`PUT ${caminho} HTTP/1.1\r\nHost: localhost\r\nContent-Length: ${bytes}\r\n\r\n`);
+      socket.write(`${metodo} ${caminho} HTTP/1.1\r\nHost: localhost\r\nContent-Length: ${bytes}\r\n\r\n`);
       relogio = setInterval(() => {
         if (mandados < bytes && socket.writable) {
           socket.write("x");
@@ -90,7 +90,7 @@ describe("o prazo do envio", () => {
   });
 
   const vizinhos = ["/api/publicar/12", "/api/edicao/12", `/api/edicao-aba/${UUID}`].flatMap((base) => [`${base}/videoX`, `${base}/video/outra`, `${base}//video`]);
-  it.each(["/api/saude", `/api/publicar/${UUID}/video`, `/api/edicao/${UUID}/video`, "/api/publicar//video", "/api/edicao-aba//video", "/api/edicao-aba/a/b/video", "/outra/api/edicao/12/video", ...vizinhos])(
+  it.each(["/api/saude", `/api/publicar/${UUID}/video`, `/api/edicao/${UUID}/video`, "/api/publicar//video", "/api/edicao-aba//video", "/api/edicao-aba/a/b/video", "/api/edicao-aba/a%2Fb/video", "/api/edicao-aba/..%2F..%2Fsaude/video", "/api/edicao-aba/a#b/video", `/api/edicao-aba/${UUID}%2Fb/video`, "/outra/api/edicao/12/video", ...vizinhos])(
     "%s é cortado no prazo comum, com 408", async (caminho) => {
     const r = await mandarDevagar(porta, caminho, 100);
     expect(r.resposta).toContain("408 Request Timeout");
@@ -98,6 +98,12 @@ describe("o prazo do envio", () => {
     expect(r.ms).toBeLessThan(PRAZO_COMUM_MS * 4);
   },
   );
+
+  it("outro método na rota de envio é cortado no prazo comum", async () => {
+    const r = await mandarDevagar(porta, "/api/edicao/12/video", 100, "POST");
+    expect(r.resposta).toContain("408 Request Timeout");
+    expect(r.ms).toBeLessThan(PRAZO_COMUM_MS * 4);
+  });
 
   it("a rota de envio que já respondeu sem ler o corpo volta ao prazo comum", async () => {
     const r = await mandarDevagar(porta, "/api/edicao/12/video?recusa", 100);

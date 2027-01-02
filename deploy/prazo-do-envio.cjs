@@ -19,8 +19,8 @@ const PRAZO_DO_PEDIDO_MS = prazo("PRAZO_DO_PEDIDO_MS", 5 * 60 * 1000);
 /** Depois de responder, o mínimo que se espera antes de cortar, para a resposta chegar ao navegador. */
 const FOLGA_DEPOIS_DA_RESPOSTA_MS = prazo("PRAZO_DA_FOLGA_MS", Math.min(30 * 1000, PRAZO_DO_PEDIDO_MS));
 
-/** As rotas que recebem o arquivo do vídeo como corpo do pedido. Em publicar e edicao o id é um número; na aba é o id público (UUID): um trecho sem barra, como no matcher do middleware. */
-const ROTA_DE_ENVIO = /^\/api\/(?:(?:publicar|edicao)\/\d+|edicao-aba\/[^/?]+)\/video(?:\?|$)/;
+/** As rotas que recebem o arquivo do vídeo como corpo do pedido. Em publicar e edicao o id é um número; na aba é o id público (UUID), e só ele: um trecho com `%2F` passaria pelo middleware, que segura o corpo inteiro na memória, com os 30 minutos. */
+const ROTA_DE_ENVIO = /^\/api\/(?:(?:publicar|edicao)\/\d+|edicao-aba\/[0-9a-fA-F-]{36})\/video(?:\?|$)/;
 
 /** O mesmo que o Node faz no prazo dele: 408 se nada foi respondido, e a conexão cai. */
 function cortarSeNaoChegar(req, res, ms) {
@@ -38,7 +38,7 @@ function cortarSeNaoChegar(req, res, ms) {
 function aoPedido(req, res) {
   const temCorpo = req.headers["transfer-encoding"] !== undefined || Number(req.headers["content-length"] ?? 0) > 0;
   if (!temCorpo) return;
-  if (!ROTA_DE_ENVIO.test(req.url ?? "")) {
+  if (req.method !== "PUT" || !ROTA_DE_ENVIO.test(req.url ?? "")) {
     cortarSeNaoChegar(req, res, PRAZO_DO_PEDIDO_MS);
     return;
   }
