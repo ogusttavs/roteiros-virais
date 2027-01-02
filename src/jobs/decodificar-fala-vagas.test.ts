@@ -4,10 +4,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const { rodando, execFileFalso } = vi.hoisted(() => {
-  const rodando: { env: Record<string, string | undefined> | undefined; soltar: () => void }[] = [];
-  const execFileFalso = (_comando: string, _argumentos: string[], opcoes: { env?: Record<string, string | undefined> }, pronto: (erro: null, saida: { stdout: Buffer; stderr: string }) => void) => {
+  const rodando: { argumentos: string[]; env: Record<string, string | undefined> | undefined; soltar: () => void }[] = [];
+  const execFileFalso = (_comando: string, argumentos: string[], opcoes: { env?: Record<string, string | undefined> }, pronto: (erro: null, saida: { stdout: Buffer; stderr: string }) => void) => {
     // Um segundo de som (16 kHz, um canal, 16 bits).
-    rodando.push({ env: opcoes.env, soltar: () => pronto(null, { stdout: Buffer.alloc(32_000), stderr: "" }) });
+    rodando.push({ argumentos, env: opcoes.env, soltar: () => pronto(null, { stdout: Buffer.alloc(32_000), stderr: "" }) });
   };
   return { rodando, execFileFalso };
 });
@@ -90,6 +90,20 @@ describe("vagas de decodificacao", () => {
     expect(rodando[0].env?.PATH).toBe(process.env.PATH);
     await soltarTudo();
     await pedido;
+  });
+
+  it("a fala em MP4 abre sem os capitulos; nos outros formatos a opcao nem existe", async () => {
+    const mp4 = Buffer.from([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0, 0, 0, 0]);
+    const doMp4 = decodificarFala("fala.mp4", mp4, 180, { marca: 1 });
+    const doWebm = pedir(2);
+    await assentar();
+
+    const [a, b] = rodando.map((r) => r.argumentos.join(" "));
+    expect(a).toContain("-ignore_chapters 1");
+    expect(a.indexOf("-ignore_chapters")).toBeLessThan(a.indexOf("-i "));
+    expect(b).not.toContain("-ignore_chapters");
+    await soltarTudo();
+    await Promise.all([doMp4, doWebm]);
   });
 
   it("fila cheia: recusa na hora, sem esperar", async () => {

@@ -9,7 +9,7 @@ import { join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { mentirPedacos, mentirTabelas } from "../../tests/fixtures/mentir-tabelas";
+import { comprimirMoov, esvaziarFaixa, mentirNaFaixa, mentirPedacos, mentirTabelas } from "../../tests/fixtures/mentir-tabelas";
 
 import { prepararAudio } from "./audio";
 import { OPCOES_DE_DECODIFICACAO_SEGURA, OPCOES_DE_ENTRADA_SEGURA } from "./entrada-segura";
@@ -43,6 +43,17 @@ afterAll(() => {
 });
 
 const recusa = async (caminho: string) => recusaDaSondagem(await sondarVideo(caminho));
+
+/** Vídeo e som do tamanho do caso de render, e dois capítulos para embutir. */
+function baseComSom(nome: string, extras: string[] = []): string {
+  const segundos = Math.ceil(montarCasoSintetico(12).duracaoDoBrutoS);
+  return gerar(nome, [...imagem("320x240", segundos), ...som(300, segundos), ...h264, "-c:a", "aac", ...extras]);
+}
+function comCapitulos(nome: string, base: string): string {
+  const capitulo = (inicio: number, titulo: string) => ["[CHAPTER]", "TIMEBASE=1/1000", `START=${inicio}`, `END=${inicio + 2000}`, `title=${titulo}`];
+  writeFileSync(arquivo("capitulos.txt"), [";FFMETADATA1", ...capitulo(0, "abertura"), ...capitulo(2000, "fim"), ""].join("\n"));
+  return gerar(nome, ["-i", base, "-i", arquivo("capitulos.txt"), "-map", "0", "-map_metadata", "1", "-map_chapters", "1", "-c", "copy"]);
+}
 
 describe("o que um celular grava continua sendo lido", { timeout: 90_000 }, () => {
   it("iPhone em pe, HEVC HDR, com duas faixas de som e uma de dados: tamanho, giro, som, duracao e HDR", async () => {
@@ -134,6 +145,31 @@ describe("o que um celular grava continua sendo lido", { timeout: 90_000 }, () =
     const quadro = ffmpeg([...OPCOES_DE_DECODIFICACAO_SEGURA, ...OPCOES_DE_ENTRADA_SEGURA, "-i", caminho, "-filter_complex", "[0:v]format=gray[v]", "-map", "[v]", "-frames:v", "1", "-f", "rawvideo", "-"]);
     expect(quadro.byteLength).toBe(320 * 240);
   });
+
+  it.each([
+    ["MP4 com capítulos", () => comCapitulos("capitulos.mp4", baseComSom("antes-dos-capitulos.mp4"))],
+    ["MOV com faixa de timecode", () => baseComSom("timecode.mov", ["-timecode", "00:00:00:00"])],
+    ["MOV com faixa de dados criada e vazia", () => esvaziarFaixa(baseComSom("antes-de-esvaziar.mov", ["-timecode", "00:00:00:00"]), arquivo("dados-vazios.mov"), "tmcd")],
+    [
+      "vídeo com capa",
+      () => {
+        const capa = gerar("capa-pequena.jpg", ["-f", "lavfi", "-i", "color=c=red:size=600x600", "-frames:v", "1"]);
+        return gerar("com-capa-pequena.mp4", ["-i", baseComSom("antes-da-capa.mp4"), "-i", capa, "-map", "0", "-map", "1", "-c", "copy", "-disposition:v:1", "attached_pic"]);
+      },
+    ],
+  ])("%s: passa na sondagem, no worker e no render", async (_nome, gerarCaso) => {
+    const caso = montarCasoSintetico(12);
+    const caminho = gerarCaso();
+
+    const s = await sondarVideo(caminho);
+
+    expect(s).toMatchObject({ faixasSemDados: 0, estruturaIlegivel: false });
+    expect(recusaDaSondagem(s)).toBeNull();
+    await expect(prepararAudio(caminho, pasta)).resolves.toMatchObject({ wav: join(pasta, "audio.wav") });
+    const saida = arquivo(`previa-${caminho.split(/[\\/]/).pop()}.mp4`);
+    await renderizar({ perfil: "previa", bruto: caminho, saida, edl: caso.edl, blocos: caso.legenda.blocos, titulo: caso.titulo, hdr: null });
+    expect(statSync(saida).size).toBeGreaterThan(10_000);
+  });
 });
 
 describe("arquivo que nao e de celular", { timeout: 90_000 }, () => {
@@ -183,6 +219,42 @@ describe("arquivo que nao e de celular", { timeout: 90_000 }, () => {
     const mentiroso = mentirPedacos(base, arquivo("pedacos-mentira.mp4"), 30_000);
 
     await expect(recusa(mentiroso).catch(() => "nao-abriu")).resolves.toBe("nao-abriu");
+  });
+
+  it.each([
+    ["só na faixa de timecode", "tmcd", () => baseComSom("mentira-dados.mov", ["-timecode", "00:00:00:00"])],
+    ["só na faixa de capítulos", "text", () => comCapitulos("mentira-capitulos.mp4", baseComSom("antes-da-mentira.mp4"))],
+  ])("tabela que mente %s: os pacotes não denunciam, a contagem declarada sim", async (_onde, faixa, gerarBase) => {
+    const base = gerarBase();
+    const mentiroso = mentirNaFaixa(base, `${base}.mentira.mp4`, faixa, 600_000);
+
+    const s = await sondarVideo(mentiroso);
+
+    expect(s.faixasSemDados).toBe(0);
+    expect(s.pacotes).toBeLessThan(500_000);
+    expect(s.amostrasSemConta).toBeGreaterThan(500_000);
+    expect(recusaDaSondagem(s)).toBe("nao-abriu");
+  });
+
+  it("moov comprimido (cmov): o ffmpeg abre, a leitura das caixas não, e o arquivo é recusado", async () => {
+    const mentiroso = comprimirMoov(baseComSom("sem-comprimir.mp4"), arquivo("comprimido.mp4"));
+
+    const s = await sondarVideo(mentiroso);
+
+    expect(s).toMatchObject({ temVideo: true, temAudio: true, estruturaIlegivel: true });
+    expect(recusaDaSondagem(s)).toBe("nao-abriu");
+  });
+
+  it("MP4 em pedaços com índice (sidx): o ffprobe não lê os pedaços que mentem, a contagem declarada sim", async () => {
+    const base = gerar("indice.mp4", [...imagem("320x240", 8), ...som(300, 8), ...h264, "-g", "30", "-c:a", "aac", "-movflags", "frag_keyframe+empty_moov+default_base_moof+global_sidx"]);
+    await expect(recusa(base)).resolves.toBeNull();
+    const mentiroso = mentirPedacos(base, arquivo("indice-mentira.mp4"), 200_000);
+
+    const s = await sondarVideo(mentiroso);
+
+    expect(s.faixasSemDados).toBe(0);
+    expect(s.amostrasSemConta).toBeGreaterThan(500_000);
+    expect(recusaDaSondagem(s)).toBe("nao-abriu");
   });
 
   it("arquivo que declara 1080p e traz quadros maiores dentro: passa no envio, mas o worker e o render nao decodificam os quadros", async () => {

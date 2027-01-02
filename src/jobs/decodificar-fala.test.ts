@@ -61,6 +61,14 @@ describe("decodificarFala", { timeout: 30_000 }, () => {
     expect(segundos).toBeGreaterThan(179.8);
   });
 
+  it("le um m4a com capitulos", async () => {
+    const base = gerar("sem-capitulos.m4a", [...tom(3), "-c:a", "aac"]);
+    writeFileSync(join(pasta, "capitulos.txt"), ";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=1500\ntitle=um\n");
+    const { segundos } = await ler(gerar("com-capitulos.m4a", ["-i", base, "-i", join(pasta, "capitulos.txt"), "-map", "0", "-map_metadata", "1", "-map_chapters", "1", "-c", "copy"]));
+
+    expect(segundos).toBeGreaterThan(2.9);
+  });
+
   it("le um mp3 de 3 minutos com uma capa grande embutida", async () => {
     const capa = gerar("capa.png", ["-f", "lavfi", "-i", "nullsrc=s=1400x1400,geq=random(1)*255:128:128", "-frames:v", "1"]);
     const som = gerar("sem-capa.mp3", [...tom(179.9), "-c:a", "libmp3lame", "-b:a", "128k"]);

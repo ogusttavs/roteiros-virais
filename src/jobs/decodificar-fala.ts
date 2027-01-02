@@ -85,7 +85,10 @@ export async function decodificarFala(
 
   const argumentos = [
     ...["-nostdin", "-v", "fatal", "-max_alloc", String(MAIOR_BLOCO_DE_MEMORIA), "-threads", "1"],
-    ...["-protocol_whitelist", "file", "-max_streams", FAIXAS_MAXIMAS, "-codec_whitelist", DECODIFICADORES_DA_FALA, "-f", formato, "-i", caminho],
+    ...["-protocol_whitelist", "file", "-max_streams", FAIXAS_MAXIMAS, "-codec_whitelist", DECODIFICADORES_DA_FALA],
+    // Os capítulos não servem à fala, e o ffmpeg cria um registro para cada um ao abrir um MP4 (capítulos mentirosos: 183 MB). A opção só existe para este formato.
+    ...(formato === "mov" ? ["-ignore_chapters", "1"] : []),
+    ...["-f", formato, "-i", caminho],
     ...["-map", "0:a:0", "-af", "asetpts=N/SR/TB", "-ac", "1", "-ar", String(AMOSTRAS_POR_SEGUNDO), "-t", String(limiteSegundos + 1)],
     ...["-f", "s16le", "pipe:1"],
   ];

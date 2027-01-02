@@ -330,6 +330,9 @@ async function receberComVaga(entrada: EntradaDoVideoDaEdicao, sinal: AbortSigna
   }
   const recusaDoVideo = recusaDaSondagem(sondagem);
   if (recusaDoVideo) {
+    // `nao-abriu` aqui é uma das contagens; sem os números não dá para saber qual, nem ver um vídeo honesto sendo recusado.
+    const { faixas, faixasDeVideo, faixasSemDados, pacotes, amostrasSemConta, estruturaIlegivel } = sondagem;
+    if (recusaDoVideo === "nao-abriu") logger.warn({ clienteId, edicaoId, faixas, faixasDeVideo, faixasSemDados, pacotes, amostrasSemConta, estruturaIlegivel }, "edicao: video recusado pela contagem");
     await apagarArquivoDaEdicao(relativo);
     await falhar(edicaoId, clienteId, recusaDoVideo, agora);
     return semStatus(recusaDoVideo, 422);
