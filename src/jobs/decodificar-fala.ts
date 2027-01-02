@@ -68,6 +68,13 @@ function cabecalhoWav(bytesDeSom: number): Buffer {
   return cabecalho;
 }
 
+/** O ffmpeg lê um arquivo de quem está do outro lado: recebe só o que precisa para rodar, nunca as chaves que o aplicativo tem no ambiente. */
+function ambienteDoFfmpeg(): NodeJS.ProcessEnv {
+  const { PATH, SystemRoot } = process.env;
+  // O tipo do Next exige `NODE_ENV`, que o ffmpeg não usa.
+  return { PATH, ...(SystemRoot ? { SystemRoot } : {}) } as unknown as NodeJS.ProcessEnv;
+}
+
 /**
  * Decodifica o primeiro áudio do arquivo até um segundo além do limite (o bastante para saber que passou, sem decodificar horas) e devolve o
  * WAV com a duração contada em amostras. `asetpts` refaz o relógio pelas amostras: um salto no relógio do arquivo não esconde nem inventa som.
@@ -93,7 +100,7 @@ export async function decodificarFala(
   try {
     ({ stdout: som } = await comVezDeDecodificar(
       marca,
-      () => execFileAsync("ffmpeg", argumentos, { encoding: "buffer", maxBuffer: (limiteSegundos + 2) * BYTES_POR_SEGUNDO, timeout: prazoMs, killSignal: "SIGKILL" }),
+      () => execFileAsync("ffmpeg", argumentos, { encoding: "buffer", env: ambienteDoFfmpeg(), maxBuffer: (limiteSegundos + 2) * BYTES_POR_SEGUNDO, timeout: prazoMs, killSignal: "SIGKILL" }),
       esperaMs,
     ));
   } catch (erro) {

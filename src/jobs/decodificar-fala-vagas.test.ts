@@ -4,10 +4,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const { rodando, execFileFalso } = vi.hoisted(() => {
-  const rodando: { soltar: () => void }[] = [];
-  const execFileFalso = (_comando: string, _argumentos: string[], _opcoes: object, pronto: (erro: null, saida: { stdout: Buffer; stderr: string }) => void) => {
+  const rodando: { env: Record<string, string | undefined> | undefined; soltar: () => void }[] = [];
+  const execFileFalso = (_comando: string, _argumentos: string[], opcoes: { env?: Record<string, string | undefined> }, pronto: (erro: null, saida: { stdout: Buffer; stderr: string }) => void) => {
     // Um segundo de som (16 kHz, um canal, 16 bits).
-    rodando.push({ soltar: () => pronto(null, { stdout: Buffer.alloc(32_000), stderr: "" }) });
+    rodando.push({ env: opcoes.env, soltar: () => pronto(null, { stdout: Buffer.alloc(32_000), stderr: "" }) });
   };
   return { rodando, execFileFalso };
 });
@@ -34,6 +34,7 @@ async function soltarTudo(): Promise<void> {
 
 afterEach(async () => {
   await soltarTudo();
+  vi.unstubAllEnvs();
   rodando.length = 0;
   soltos = 0;
 });
@@ -76,6 +77,18 @@ describe("vagas de decodificacao", () => {
     expect(rodando).toHaveLength(4);
     await soltarTudo();
     await expect(depois).resolves.toMatchObject({ segundos: 1 });
+  });
+
+  it("o ffmpeg nao recebe as chaves do aplicativo: so o caminho dos programas (e o SystemRoot, no Windows)", async () => {
+    vi.stubEnv("GROQ_API_KEY", "chave-de-teste");
+    vi.stubEnv("DATABASE_URL", "postgres://teste.invalido/teste");
+    const pedido = pedir(1);
+    await assentar();
+
+    expect(Object.keys(rodando[0].env ?? {}).sort()).toEqual(process.env.SystemRoot ? ["PATH", "SystemRoot"] : ["PATH"]);
+    expect(rodando[0].env?.PATH).toBe(process.env.PATH);
+    await soltarTudo();
+    await pedido;
   });
 
   it("fila cheia: recusa na hora, sem esperar", async () => {
