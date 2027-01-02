@@ -5,10 +5,11 @@
  * `confirmarInstagram`, a tarefa de IA) moram em `src/jobs/analisar-perfil.ts`, camada que fala
  * com API externa; aqui só leitura do banco e o disparo do job, como todo serviço do projeto.
  */
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNotNull, isNull } from "drizzle-orm";
 
 import { db } from "@/db";
-import { clientes, perfisAnalisados, perfisCitados, type PerfisCliente } from "@/db/schema";
+import { clientes, contasConectadas, perfisAnalisados, perfisCitados, type PerfisCliente, type Plataforma } from "@/db/schema";
+import { chaveDoPerfil } from "@/lib/perfil-redes";
 
 import { FILAS, boss, garantirBossPronto } from "../jobs/fila";
 
@@ -27,8 +28,35 @@ export async function leiturasDoCliente(clienteId: number): Promise<PerfilAnalis
   return linhas.map((l) => ({ ...l.perfil, tipoCitado: l.tipoCitado ?? null }));
 }
 
+const REDES_DO_PERFIL = ["instagram", "tiktok", "youtube"] as const;
+
+/**
+ * Todo perfil que é de uma marca do aplicativo (o informado nela e o Instagram que ela ligou), como "rede:chave". Seção 4 dos termos: o que é
+ * de uma marca (o que ela grava e os números dos vídeos dela) não aparece para outra. Por isso o perfil de uma marca nunca vira conta da base do
+ * setor: nem quando ela mesma o cita, nem quando quem cita é outra marca, da mesma conta ou de outro dono.
+ */
+export async function perfisDasMarcas(): Promise<Set<string>> {
+  const [informados, ligadas] = await Promise.all([
+    db().select({ perfis: clientes.perfis }).from(clientes).where(isNotNull(clientes.perfis)),
+    db().select({ rede: contasConectadas.plataforma, nome: contasConectadas.nome }).from(contasConectadas),
+  ]);
+  const chaves = new Set<string>();
+  const juntar = (rede: Plataforma, valor: string | null | undefined) => {
+    const chave = chaveDoPerfil(valor ?? "", rede);
+    if (chave) chaves.add(`${rede}:${chave}`);
+  };
+  for (const { perfis } of informados) for (const rede of REDES_DO_PERFIL) juntar(rede, perfis?.[rede]);
+  for (const { rede, nome } of ligadas) juntar(rede as Plataforma, nome);
+  return chaves;
+}
+
+/** O perfil analisado é de uma marca do aplicativo (`marcas` vem de `perfisDasMarcas`). */
+export function ehPerfilDeMarca(linha: Pick<PerfilAnalisado, "origem" | "rede" | "handle">, marcas: Set<string>): boolean {
+  return linha.origem === "propria_marca" || marcas.has(`${linha.rede}:${chaveDoPerfil(linha.handle, linha.rede)}`);
+}
+
 /** Admin do setor (parte 3): perfis indicados por clientes deste nicho, que passaram na régua e
- * ainda não viraram conta. */
+ * ainda não viraram conta. Perfil de marca do aplicativo nunca entra (`perfisDasMarcas`). */
 export async function listarPerfisIndicados(
   nichoId: number,
 ): Promise<(PerfilAnalisado & { clienteNome: string })[]> {
@@ -43,7 +71,8 @@ export async function listarPerfisIndicados(
         isNull(perfisAnalisados.viraDoSetorEm),
       ),
     );
-  return linhas.map((l) => ({ ...l.perfil, clienteNome: l.clienteNome }));
+  const marcas = await perfisDasMarcas();
+  return linhas.filter((l) => !ehPerfilDeMarca(l.perfil, marcas)).map((l) => ({ ...l.perfil, clienteNome: l.clienteNome }));
 }
 
 /** Dispara a análise de um perfil citado, sem esperar (mesmo padrão de `resolverMetaIgId` em
