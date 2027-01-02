@@ -16,7 +16,7 @@ import { resetarSchema } from "../../scripts/resetar-schema";
 const mockFetch = vi.fn();
 vi.stubGlobal("fetch", mockFetch);
 
-type Canal = { id: string; country?: string; playlistId: string; respostaUploadsComErro?: string };
+type Canal = { id: string; apelido?: string; country?: string; playlistId: string; respostaUploadsComErro?: string };
 type VideoFixture = { id: string; publicadoHaDias?: number; duracaoS?: number; views?: string; idioma?: string; titulo: string };
 
 function respostaJson(corpo: unknown, status = 200): Response {
@@ -47,7 +47,7 @@ function mockYoutube(handleParaCanal: Record<string, Canal | null>, videosPorCan
         items: [
           {
             id: canal.id,
-            snippet: { title: `[exemplo] canal ${canal.id}`, country: canal.country },
+            snippet: { title: `[exemplo] canal ${canal.id}`, customUrl: canal.apelido, country: canal.country },
             contentDetails: { relatedPlaylists: { uploads: canal.playlistId } },
           },
         ],
@@ -358,6 +358,24 @@ describe("virarContaDoSetor", () => {
 
     expect(mockFetch).not.toHaveBeenCalled();
     expect(await db().select().from(contas).where(eq(contas.handle, "canal-vira-da-dona"))).toHaveLength(0);
+  });
+
+  it.each([
+    ["a marca gravou o endereco /channel/ e outra cita o @", "@youtube.com/channel/UCdaDonaPorId", "@canalporid", { id: "UCdaDonaPorId" }],
+    ["a marca gravou o @ e outra cita o id do canal", "@CanalRealDaDona", "UCporApelido", { id: "UCporApelido", apelido: "@CanalRealDaDona" }],
+  ])("recusa na promocao pelo que a rede devolve do canal: %s", async (_caso, gravado, citado, canal) => {
+    const prefixo = `vira-${canal.id.toLowerCase()}`;
+    const dona = await criarClienteComNicho(`${prefixo}-dona`, nichoLimpezaId);
+    await db().update(clientes).set({ perfis: { instagram: null, tiktok: null, youtube: gravado } }).where(eq(clientes.id, dona));
+    const quemCita = await criarClienteComNicho(`${prefixo}-cita`, nichoLimpezaId);
+    mockYoutube({ [citado]: { ...canal, country: "BR", playlistId: `pl-${prefixo}` } }, { [canal.id]: videosBonsPadrao(prefixo) });
+    await rodarAnalisarPerfil(payload(quemCita, citado, { origem: "citado", tipoCitado: "concorrente" }));
+    const linha = await linhaAnalisada(quemCita, citado);
+    expect(linha?.qualificaParaSetor).toBe(true);
+
+    await expect(virarContaDoSetor(linha!.id)).rejects.toThrow("de uma marca do aplicativo");
+
+    expect(await db().select().from(contas).where(eq(contas.handle, canal.id))).toHaveLength(0);
   });
 
   it("promove o concorrente citado: cria a conta vigiada do setor com origem indicada, grava os videos, marca viraDoSetorEm", async () => {

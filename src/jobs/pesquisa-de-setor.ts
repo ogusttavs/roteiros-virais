@@ -74,6 +74,8 @@ export type ContaConfirmada = {
   plataforma: Rede;
   /** Para YouTube, o id do canal (a chave real em `contas.handle`), não o @handle que a sugestão deu. */
   handle: string;
+  /** No YouTube, o "@" do canal, que a rede devolve junto do id. */
+  apelido?: string | null;
   nome: string | null;
   url: string | null;
   seguidores: number | null;
@@ -164,6 +166,7 @@ export async function confirmarYoutube(handleOuNome: string, opcoes: OpcoesConfi
   return {
     plataforma: "youtube",
     handle: canal.id,
+    apelido: canal.snippet.customUrl ?? null,
     nome: canal.snippet.title || null,
     url: `https://www.youtube.com/channel/${canal.id}`,
     seguidores: null,

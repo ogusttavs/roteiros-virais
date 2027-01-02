@@ -113,6 +113,24 @@ describe("chaveDoPerfil (a mesma conta escrita de jeitos diferentes)", () => {
     expect(chaveDoPerfil("instagram.com/", "instagram")).toBe("");
   });
 
+  it("le o que a tela grava quando colam um endereco (um @ na frente dele)", () => {
+    for (const colado of ["youtube.com/@CanalExemplo", "youtube.com/c/CanalExemplo", "https://www.youtube.com/user/CanalExemplo"]) {
+      const gravado = limparCampoPerfil(colado, "youtube");
+      expect(chaveDoPerfil(gravado, "youtube"), gravado).toBe("canalexemplo");
+    }
+  });
+
+  it("link de stories ou de compartilhar do Instagram: o nome vem depois", () => {
+    expect(chaveDoPerfil("instagram.com/stories/loja.exemplo/3001", "instagram")).toBe("loja.exemplo");
+    expect(chaveDoPerfil(limparCampoPerfil("https://www.instagram.com/_u/loja.exemplo?igsh=1", "instagram"), "instagram")).toBe("loja.exemplo");
+  });
+
+  it("link que nao diz de quem e (publicacao, destaque) nao vira o nome de ninguem", () => {
+    for (const link of ["instagram.com/p/Abc123", "instagram.com/reel/Abc123", "instagram.com/stories/highlights/3001"]) {
+      expect(chaveDoPerfil(link, "instagram"), link).toBe("");
+    }
+  });
+
   it("nomes parecidos continuam diferentes", () => {
     expect(chaveDoPerfil("minha.loja", "instagram")).not.toBe(chaveDoPerfil("minhaloja", "instagram"));
   });
