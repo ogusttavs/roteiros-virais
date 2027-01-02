@@ -1,0 +1,17 @@
+.aviso {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--espaco-2);
+  align-items: start;
+  margin: var(--espaco-2) 0 0;
+  padding: var(--espaco-3);
+  border-radius: var(--raio-sm);
+  background: var(--cor-superficie-recuada);
+  font-size: var(--tamanho-rodape);
+  color: var(--cor-texto);
+}
+
+.aviso svg {
+  margin-top: 1px;
+  color: var(--cor-texto-suave);
+}

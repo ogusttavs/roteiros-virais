@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import type { DiaAgenda, DiaNaoEntendido } from "@/servicos/plano";
 import { textosPlano } from "@/textos/plano";
 import { AreaTexto } from "@/ui/componentes/AreaTexto";
+import { AvisoDoTetoDeVoz } from "@/ui/componentes/AvisoDoTetoDeVoz";
 import { Botao } from "@/ui/componentes/Botao";
 import { Folha } from "@/ui/componentes/Folha";
 import { GravadorDeAudio } from "@/ui/componentes/GravadorDeAudio";
@@ -188,6 +189,7 @@ export function FolhaPlanejarDias({ aoFechar }: Props) {
               avisoPreviaComoReserva={gravador.avisoPreviaComoReserva}
             />
           )}
+          <AvisoDoTetoDeVoz frase={gravador.avisoDoTeto} />
 
           <div className={styles.divisor}>{textosPlano.ouEscrevaAgenda}</div>
 
@@ -208,6 +210,7 @@ export function FolhaPlanejarDias({ aoFechar }: Props) {
       ) : (
         <>
           <p className={styles.subtitulo}>{textosPlano.subtituloRevisao}</p>
+          <AvisoDoTetoDeVoz frase={gravador.avisoDoTeto} />
           <div className={styles.listaDias}>
             {dias.map((dia, indice) => (
               <div key={`${dia.data}-${indice}`} className={styles.diaCartao}>

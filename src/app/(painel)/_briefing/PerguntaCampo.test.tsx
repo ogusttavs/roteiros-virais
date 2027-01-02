@@ -13,12 +13,14 @@ import { ErroDeAcao } from "@/lib/resultado-acao";
 import { textosBriefing } from "@/textos/briefing";
 
 let onTranscritoCapturado: ((texto: string, duracaoS: number) => void | Promise<void>) | null = null;
+/** O aviso de teto de voz que o gancho de mentira devolve (a frase vem do servidor). */
+let avisoDoTeto: string | null = null;
 
 vi.mock("@/ui/componentes/useGravadorDeAudio", () => ({
   LIMITE_SEGUNDOS_PADRAO: 120,
   useGravadorDeAudio: (opcoes: { onTranscrito: (texto: string, duracaoS: number) => void | Promise<void> }) => {
     onTranscritoCapturado = opcoes.onTranscrito;
-    return { fase: "inicial", segundos: 0, semMicrofone: false, erro: null, iniciarGravacao: vi.fn(), pararGravacao: vi.fn() };
+    return { fase: "inicial", segundos: 0, semMicrofone: false, erro: null, avisoDoTeto, iniciarGravacao: vi.fn(), pararGravacao: vi.fn() };
   },
 }));
 
@@ -56,6 +58,7 @@ const PERGUNTA: PerguntaBriefing = {
 afterEach(() => {
   cleanup();
   onTranscritoCapturado = null;
+  avisoDoTeto = null;
   vi.restoreAllMocks();
 });
 
@@ -373,5 +376,18 @@ describe("PerguntaCampo, o teto de caracteres da resposta (T14)", () => {
     const aviso = screen.getByTestId("aviso-de-tamanho");
     expect(aviso.textContent).toContain(textosBriefing.pergunta.passouDoTeto(20_000));
     expect(aviso.getAttribute("role")).toBe("status");
+  });
+});
+
+describe("PerguntaCampo no teto do dia de voz", () => {
+  it("mostra a frase do servidor como aviso e o campo, com o que estava escrito, segue utilizável", () => {
+    avisoDoTeto = "Você chegou ao limite de gravação de voz por hoje. Amanhã ele volta; por enquanto, é só escrever.";
+    render(<PerguntaCampo pergunta={PERGUNTA} resposta="o que eu já tinha escrito" avaliacao={null} onSalvarRascunho={vi.fn()} onAvaliar={vi.fn()} onAtualizado={vi.fn()} meta={9} />);
+
+    expect(screen.getByRole("alert").textContent).toBe(avisoDoTeto);
+    expect(screen.queryByText(textosBriefing.pergunta.dicaResponderFalando)).toBeNull();
+    const campo = screen.getByRole("textbox") as HTMLTextAreaElement;
+    expect(campo.value).toBe("o que eu já tinha escrito");
+    expect(campo.disabled).toBe(false);
   });
 });

@@ -672,3 +672,170 @@ describe("M4, item 0c: a previa vale como transcricao quando a definitiva vem va
     expect(result.current.avisoPreviaComoReserva).toBe(false);
   });
 });
+
+/** A frase que a rota manda no teto do dia (`textosMomento.tetoDeFala`, do servidor): o gancho mostra a que vier, sem cópia própria. */
+const FRASE_DO_TETO = "Você chegou ao limite de gravação de voz por hoje. Amanhã ele volta; por enquanto, é só escrever.";
+const respostaDoTeto = () => ({ ok: false, status: 429, json: async () => ({ erro: FRASE_DO_TETO, codigo: "teto_diario" }) });
+const respostaBoa = () => ({ ok: true, status: 200, json: async () => ({ transcricao: "o texto que a pessoa falou" }) });
+
+describe("teto diário de voz (429 com codigo teto_diario)", () => {
+  /** Grava e para: o áudio definitivo é mandado ao parar. */
+  async function gravarEParar(gancho: { current: ReturnType<typeof useGravadorDeAudio> }) {
+    await act(async () => {
+      await gancho.current.iniciarGravacao();
+    });
+    await act(async () => {
+      gancho.current.pararGravacao();
+    });
+  }
+
+  it("no áudio definitivo: devolve a frase do servidor, não o erro de sempre, e não inventa texto", async () => {
+    fetchMock.mockResolvedValue(respostaDoTeto());
+    const onTranscrito = vi.fn();
+    const { result } = renderHook(() => useGravadorDeAudio({ onTranscrito }));
+
+    await gravarEParar(result);
+
+    await waitFor(() => expect(result.current.fase).toBe("inicial"));
+    expect(result.current.avisoDoTeto).toBe(FRASE_DO_TETO);
+    expect(result.current.erro).toBeNull();
+    expect(onTranscrito).not.toHaveBeenCalled();
+  });
+
+  it("com texto já na tela (reconhecimento do aparelho): ele vira a resposta, e a frase do teto aparece junto", async () => {
+    (window as unknown as { SpeechRecognition: unknown }).SpeechRecognition = ReconhecimentoFalsoDeFala;
+    fetchMock.mockResolvedValue(respostaDoTeto());
+    const onTranscrito = vi.fn();
+    const { result } = renderHook(() => useGravadorDeAudio({ onTranscrito }));
+
+    await act(async () => {
+      await result.current.iniciarGravacao();
+    });
+    act(() => {
+      ReconhecimentoFalsoDeFala.ultimo!.onresult!(eventoDeFala("o que eu falei"));
+    });
+    await act(async () => {
+      result.current.pararGravacao();
+    });
+
+    await waitFor(() => expect(onTranscrito).toHaveBeenCalledWith("o que eu falei", expect.any(Number)));
+    expect(result.current.avisoPreviaComoReserva).toBe(true);
+    expect(result.current.avisoDoTeto).toBe(FRASE_DO_TETO);
+    expect(result.current.erro).toBeNull();
+  });
+
+  it("num pedaço da prévia: para de pedir os pedaços e mostra a frase ainda durante a gravação", async () => {
+    vi.useFakeTimers();
+    fetchMock.mockResolvedValue(respostaDoTeto());
+    const { result } = renderHook(() => useGravadorDeAudio({ onTranscrito: vi.fn() }));
+    await act(async () => {
+      await result.current.iniciarGravacao();
+    });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // O principal e o primeiro pedaço: nenhum outro gravador de pedaço é criado.
+    expect(gravadoresCriados).toHaveLength(2);
+    expect(gravadorPrincipal().state).toBe("recording");
+    expect(result.current.fase).toBe("gravando");
+    expect(result.current.avisoDoTeto).toBe(FRASE_DO_TETO);
+  });
+
+  it("com a resposta do teto atrasada e o pedaço seguinte já gravando: ele não é mandado", async () => {
+    vi.useFakeTimers();
+    let responder: () => void = () => {};
+    fetchMock.mockImplementation(() => new Promise((resolve) => (responder = () => resolve(respostaDoTeto()))));
+    const { result } = renderHook(() => useGravadorDeAudio({ onTranscrito: vi.fn() }));
+    await act(async () => {
+      await result.current.iniciarGravacao();
+    });
+
+    // Aos 5s o primeiro pedaço vai (resposta ainda no ar) e o segundo já começa a gravar, como no navegador.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(gravadoresCriados).toHaveLength(3);
+    await act(async () => {
+      responder();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(gravadoresCriados).toHaveLength(3);
+    expect(gravadorPrincipal().state).toBe("recording");
+    expect(result.current.avisoDoTeto).toBe(FRASE_DO_TETO);
+  });
+
+  it("depois do teto, a gravação seguinte não pede prévia, mas manda o áudio definitivo", async () => {
+    vi.useFakeTimers();
+    fetchMock.mockResolvedValue(respostaDoTeto());
+    const { result } = renderHook(() => useGravadorDeAudio({ onTranscrito: vi.fn() }));
+    await gravarEParar(result);
+    fetchMock.mockClear();
+
+    await act(async () => {
+      await result.current.iniciarGravacao();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(12_000);
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    await act(async () => {
+      result.current.pararGravacao();
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect((fetchMock.mock.calls[0][1].body as FormData).get("previa")).toBeNull();
+    expect(result.current.avisoDoTeto).toBe(FRASE_DO_TETO);
+  });
+
+  it("um áudio definitivo que passa limpa o aviso e a prévia volta a pedir", async () => {
+    vi.useFakeTimers();
+    fetchMock.mockResolvedValueOnce(respostaDoTeto()).mockResolvedValue(respostaBoa());
+    const { result } = renderHook(() => useGravadorDeAudio({ onTranscrito: vi.fn() }));
+    await gravarEParar(result);
+    expect(result.current.avisoDoTeto).toBe(FRASE_DO_TETO);
+
+    await gravarEParar(result);
+    expect(result.current.avisoDoTeto).toBeNull();
+    fetchMock.mockClear();
+
+    await act(async () => {
+      await result.current.iniciarGravacao();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("outro 429, sem o código (pedidos demais): continua o erro de sempre e a prévia não se cala", async () => {
+    vi.useFakeTimers();
+    fetchMock.mockResolvedValue({ ok: false, status: 429, json: async () => ({ erro: "muitos pedidos de transcricao em pouco tempo; espere um instante." }) });
+    const { result } = renderHook(() => useGravadorDeAudio({ onTranscrito: vi.fn() }));
+
+    await act(async () => {
+      await result.current.iniciarGravacao();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(11_000);
+    });
+    expect(fetchMock.mock.calls.length).toBeGreaterThan(1);
+    await act(async () => {
+      result.current.pararGravacao();
+    });
+
+    expect(result.current.erro).toBe("falhaTranscricao");
+    expect(result.current.avisoDoTeto).toBeNull();
+  });
+});

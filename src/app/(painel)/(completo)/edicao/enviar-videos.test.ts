@@ -15,7 +15,7 @@ class XhrDeTeste {
   status = 0;
   responseText = "";
   abortado = false;
-  upload: { onprogress: ((evento: { lengthComputable: boolean; loaded: number; total: number }) => void) | null } = { onprogress: null };
+  upload: { onprogress: ((evento: { lengthComputable: boolean; loaded: number; total: number }) => void) | null; onload: (() => void) | null } = { onprogress: null, onload: null };
   onload: (() => void) | null = null;
   onerror: (() => void) | null = null;
   onabort: (() => void) | null = null;
@@ -114,10 +114,22 @@ describe("enviarVideos (o envio de verdade)", () => {
     expect(XhrDeTeste.abertos).toHaveLength(0);
   });
 
-  it("a rede que cai é dita como rede", async () => {
-    const { resultado } = pedido();
+  it("a rede que cai é dita como rede, e o resultado diz se o arquivo já tinha ido inteiro", async () => {
+    const noMeio = pedido();
+    ultimo().upload.onprogress?.({ lengthComputable: true, loaded: 500, total: 1000 });
     ultimo().onerror?.();
-    await expect(resultado).resolves.toEqual({ ok: false, motivo: "rede" });
+    await expect(noMeio.resultado).resolves.toEqual({ ok: false, motivo: "rede", enviouTudo: false });
+
+    const noFim = pedido();
+    ultimo().upload.onload?.();
+    ultimo().onerror?.();
+    await expect(noFim.resultado).resolves.toEqual({ ok: false, motivo: "rede", enviouTudo: true });
+
+    // O navegador pode só dizer pelo andamento que tudo foi.
+    const peloAndamento = pedido();
+    ultimo().upload.onprogress?.({ lengthComputable: true, loaded: 1000, total: 1000 });
+    ultimo().ontimeout?.();
+    await expect(peloAndamento.resultado).resolves.toEqual({ ok: false, motivo: "rede", enviouTudo: true });
   });
 
   it("a recusa do servidor volta com o número, o código e a frase dele", async () => {
