@@ -45,6 +45,7 @@ RUN apt-get update \
 COPY --from=build --chown=app:app /app/.next/standalone ./
 COPY --from=build --chown=app:app /app/.next/static ./.next/static
 COPY --from=build --chown=app:app /app/public ./public
+COPY --from=build --chown=app:app /app/deploy/prazo-do-envio.cjs ./prazo-do-envio.cjs
 # E65: o render do carrossel le a letra do projeto direto do disco (o standalone nao leva src/); sem isto ele cai na letra do sistema
 COPY --from=build --chown=app:app /app/src/ui/fontes ./src/ui/fontes
 # E65 PR 2: os seis fundos abstratos dos slides de texto (JPEG, ate 45 KB cada), lidos do disco pelo render
@@ -74,4 +75,5 @@ RUN mkdir -p /var/publicar && chmod 1777 /var/publicar
 RUN mkdir -p /var/edicao && chmod 1777 /var/edicao
 USER app
 EXPOSE 3000
-CMD ["node", "server.js"]
+# O Node corta pedido que leve mais de 5 minutos para chegar: este arquivo sobe o prazo para 30 so nas rotas que recebem video (deploy/prazo-do-envio.cjs)
+CMD ["node", "--require", "./prazo-do-envio.cjs", "server.js"]
